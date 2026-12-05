@@ -25,7 +25,7 @@ class Stage(nn.Module):
         self.hidden = hidden
 
     def forward(self, x: Tensor) -> Tensor:
-        return nn.Linear(self.hidden, self.hidden)(nn.GELU()(nn.Linear(self.width, self.hidden)(x)))
+        return nn.LayerNorm(self.hidden)(nn.GELU()(nn.Linear(self.width, self.hidden)(x)))
 
 
 class Written(nn.Module):
@@ -35,10 +35,10 @@ class Written(nn.Module):
         super().__init__()
         self.first = nn.Linear(width, hidden)
         self.activation = nn.GELU()
-        self.second = nn.Linear(hidden, hidden)
+        self.norm = nn.LayerNorm(hidden)
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.second(self.activation(self.first(x)))
+        return self.norm(self.activation(self.first(x)))
 
 
 class Head(nn.Module):

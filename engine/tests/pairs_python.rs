@@ -3891,19 +3891,28 @@ fn turns_a_table_and_a_match_on_its_key_build_the_same_classes_under_the_same_ke
     assert_eq!(arms("turns.stack.by_table").len(), 3);
 }
 
-/// The composed pair (`tests/pairs/composed/python`, #479): `Stage` binds three layers to one field as a container
-/// (`self.block = nn.Sequential(..)`) and calls the field; `Written` binds the same three layers each to a field of its
-/// own and calls them in order; `Head` fills a container with a layer per pair of widths, an activation looked up by its
-/// name and a norm the configuration may leave out. The shortcut builds `Stage`'s layers in its forward pass.
+/// The composed pair (`tests/pairs/composed/python`, #479): `Stage` binds three layers, each of another class, to one
+/// field as a container (`self.block = nn.Sequential(..)`) and calls the field; `Written` binds the same three layers each
+/// to a field of its own and calls them in order; `Head` fills a container with a layer per pair of widths, an activation
+/// looked up by its name and a norm the configuration may leave out. The shortcut builds `Stage`'s layers in its forward
+/// pass. The clean side's `forms` writes the members of a container in the forms Python has for them: handed where it is
+/// built, a list written and appended to or extended, a container among them, under a flag, a field bound in each arm of
+/// a choice, a layer of the program's own, and a field and a method of one name.
 fn composed() -> &'static Pair {
     static PAIR: OnceLock<Pair> = OnceLock::new();
     PAIR.get_or_init(|| common::pair("composed/python"))
 }
 
+/// The values a member of a composition takes for what it runs on (`Slot::At(0)`), by their names.
+fn taken(s: &atlas_engine::Site) -> BTreeSet<String> {
+    s.hands.iter().filter(|h| h.fills.contains(&atlas_engine::Slot::At(0))).map(|h| h.name.clone()).collect()
+}
+
 /// A container is composition written as data (mathematics.md, "A container is composition written as data"): the value
-/// a constructor binds to a field is a body of its own (`NodeKind::Composition`), its members in the order the container
-/// runs them, each named by its class. A member a loop builds keeps the loop's head, the members of a table are the arms of
-/// the choice its key makes, and a member appended under a condition alone stands in one arm, `f + 1`.
+/// a constructor binds to a field is a body of its own (`NodeKind::Composition`), its members the layers the container
+/// runs, in the order the same layers bound one by one are called. A member a loop builds keeps the loop's head, the
+/// members of a table are the arms of the choice its key makes, and a member appended under a condition alone stands in
+/// one arm, `f + 1`.
 #[test]
 fn composed_a_container_is_a_body_of_its_members_in_order() {
     let g = &composed().clean;
@@ -3912,9 +3921,11 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
     assert_eq!(stage.kind, NodeKind::Composition);
     let bound = stage.bound.as_ref().expect("the field says what it is bound to");
     assert_eq!((bound.container.as_str(), bound.written.as_str()), ("ext:torch.Sequential", "self.block"));
-    assert_eq!(bound.members, ["Linear", "GELU", "Linear"], "the members in the order the container runs them");
+    // the layers `Written` calls one by one, in the order it calls them
+    let written: Vec<&str> = block("heads.design.Written.forward").sites.iter().map(|s| s.op.as_str()).collect();
+    let members: Vec<&str> = bound.members.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(members, written, "the members in the order the container runs them");
     let head = block("heads.design.Head.block");
-    assert_eq!(head.bound.as_ref().unwrap().members, ["Linear", "GELU", "ReLU", "LayerNorm"]);
     let member = |op: &str| head.sites.iter().find(|s| s.op == op).unwrap_or_else(|| panic!("a member {op}"));
     // the layer the loop builds, under the loop's head as the code writes it
     let line = member("Linear").line;
@@ -3924,13 +3935,12 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
     let (gelu, relu) = (member("GELU"), member("ReLU"));
     assert_eq!((gelu.arms.len(), relu.arms.len()), (1, 1));
     assert!(gelu.arms[0].0 == relu.arms[0].0 && gelu.arms[0].1 != relu.arms[0].1, "one choice, two arms");
-    let taken = |s: &atlas_engine::Site| s.hands.iter().find(|h| h.fills.contains(&atlas_engine::Slot::At(0))).map(|h| h.name.clone());
     assert_eq!(taken(gelu), taken(relu));
     assert_eq!(gelu.gives, relu.gives);
     // the norm stands in the one arm its condition has: in the other the table's value is what the stage gives
     let norm = member("LayerNorm");
     assert!(norm.arms.len() == 1 && norm.arms[0].0 != gelu.arms[0].0, "the norm's own choice");
-    assert_eq!(taken(norm), Some(gelu.gives[0].name.clone()));
+    assert_eq!(taken(norm), gelu.gives.iter().map(|g| g.name.clone()).collect());
     // each member runs on the instance through the field, as a layer bound to a field of its own does
     let through = vec![(atlas_engine::Slot::Receiver, "block".to_string())];
     assert!(head.sites.iter().all(|s| s.hands.iter().any(|h| h.fills.contains(&atlas_engine::Slot::Receiver) && h.through == through)));
@@ -3940,6 +3950,119 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
     // the method that calls the field calls the composition
     let hidden = block("heads.design.Head.hidden");
     assert!(hidden.sites.iter().any(|s| s.to == "heads.design.Head.block"), "{:?}", hidden.sites);
+}
+
+/// A composition's members say what runs (`model::Member`), as its steps and their arms do, in every composition of the
+/// pair: one member per step, with the step's arms. Members at one place are alternatives: they differ in an arm of one
+/// choice and take the same values. A member at the next place takes what the members at the place before that run in
+/// its arms gave, and where that place's member is optional (alone at its place, in one arm of a choice) also what it
+/// took: in the other arm the value goes past it, as `h = f(h)` under a condition hands the next step either `h`. No
+/// member gives the value the composition is called with.
+#[test]
+fn composed_members_say_what_runs() {
+    let g = &composed().clean;
+    let (mut optional, mut alternatives) = (0, 0);
+    for n in g.nodes.iter().filter(|n| n.kind == NodeKind::Composition) {
+        let members = &n.bound.as_ref().expect("a composition says what it is bound to").members;
+        assert_eq!(members.len(), n.sites.len(), "{}: one member per step", n.id);
+        let input = &n.params.iter().find(|p| !p.receiver).expect("what it is called with").name;
+        // the places, in order, each with the indices of its members; a binding starts again at the first place
+        let mut places: Vec<Vec<usize>> = vec![];
+        for (i, (m, s)) in members.iter().zip(&n.sites).enumerate() {
+            assert_eq!(m.arms, s.arms, "{}: member {i} runs in its step's arms", n.id);
+            assert!(s.gives.iter().all(|v| &v.name != input), "{}: member {i} gives no value named as the parameter", n.id);
+            match places.last_mut() {
+                Some(p) if members[p[0]].at == m.at => p.push(i),
+                _ => places.push(vec![i]),
+            }
+        }
+        for (k, place) in places.iter().enumerate() {
+            let first = &n.sites[place[0]];
+            if place.len() > 1 {
+                alternatives += 1;
+                let choice = |i: usize| members[i].arms.iter().map(|a| a.0).collect::<BTreeSet<u32>>();
+                assert!(place.iter().all(|&i| taken(&n.sites[i]) == taken(first)), "{}: alternatives take the same values", n.id);
+                let arms: BTreeSet<(u32, u32)> = place.iter().map(|&i| *members[i].arms.last().unwrap()).collect();
+                assert_eq!(arms.len(), place.len(), "{}: alternatives differ in an arm", n.id);
+                assert!(place.iter().all(|&i| !choice(i).is_disjoint(&choice(place[0]))), "{}: of one choice", n.id);
+            }
+            let opt = place.len() == 1 && members[place[0]].optional;
+            if opt {
+                optional += 1;
+                assert!(!members[place[0]].arms.is_empty(), "{}: an optional member runs in an arm", n.id);
+            }
+            let Some(next) = places.get(k + 1).filter(|p| members[p[0]].at == members[place[0]].at + 1) else { continue };
+            // what runs in an arm another member does not run in never reaches it: the bindings of a field bound in
+            // each arm of a choice are told apart so
+            let together = |a: &[(u32, u32)], b: &[(u32, u32)]| a.iter().all(|(c, x)| b.iter().all(|(d, y)| c != d || x == y));
+            for &j in next {
+                let mut reaches: BTreeSet<String> = place
+                    .iter()
+                    .filter(|&&i| together(&members[i].arms, &members[j].arms))
+                    .flat_map(|&i| n.sites[i].gives.iter().map(|v| v.name.clone()))
+                    .collect();
+                if opt {
+                    reaches.extend(taken(first));
+                }
+                assert_eq!(taken(&n.sites[j]), reaches, "{}: member {j} takes what reaches its place", n.id);
+            }
+        }
+    }
+    assert!(optional >= 3 && alternatives >= 2, "the pair has optional members ({optional}) and alternatives ({alternatives})");
+}
+
+/// Forms of one list are one composition (CLAUDE.md, "Isomorphic is the same"): the layers handed to the container where
+/// it is built, a list written with the first and appended to, the same list extended, and the container called by the
+/// method it runs have the same members at the same places. A container among the members is a composition of its own
+/// (`Nested.block[0]`), and composition is associative: its members in its place are the members of the flat one.
+#[test]
+fn composed_forms_of_one_list_are_one_composition() {
+    let g = &composed().clean;
+    let members = |id: &str| -> Vec<(String, u32, bool)> {
+        let n = g.node(id).unwrap_or_else(|| panic!("{id} is a composition"));
+        n.bound.as_ref().unwrap().members.iter().map(|m| (m.name.clone(), m.at, m.optional)).collect()
+    };
+    let inline = members("heads.forms.Inline.block");
+    for form in ["LiteralThenAppend", "Extended", "ByName"] {
+        assert_eq!(members(&format!("heads.forms.{form}.block")), inline, "{form}");
+    }
+    let nested = g.node("heads.forms.Nested.block").unwrap();
+    let inner = &nested.sites[0].to;
+    assert_eq!(inner, "heads.forms.Nested.block[0]", "the inner container runs as a composition of its own");
+    let flat: Vec<String> =
+        members(inner).into_iter().chain(members("heads.forms.Nested.block").into_iter().skip(1)).map(|m| m.0).collect();
+    assert_eq!(flat, inline.into_iter().map(|m| m.0).collect::<Vec<_>>());
+}
+
+/// A call runs what the value it calls holds: a call of a field bound to a library's layer in one arm and to a container
+/// in the other is a call of its composition, on the instance through the field, as a call of a field bound once is; a
+/// member of the program's own class runs the method a call of its instance runs (`Mine.forward`).
+#[test]
+fn composed_a_call_runs_what_the_field_holds() {
+    let g = &composed().clean;
+    let arms = g.node("heads.forms.Arms.forward").unwrap();
+    let call = arms.sites.iter().find(|s| s.to == "heads.forms.Arms.mix").expect("the call of the field calls its composition");
+    let through = vec![(atlas_engine::Slot::Receiver, "mix".to_string())];
+    assert!(call.hands.iter().any(|h| h.fills.contains(&atlas_engine::Slot::Receiver) && h.through == through));
+    let holds = g.node("heads.forms.HoldsMine.block").unwrap();
+    assert_eq!(holds.sites[0].to, "heads.forms.Mine.forward");
+}
+
+/// What a call of an arrow gives is what the method it runs is annotated to return, in either form of the call (`self.
+/// block(x)`, `self.block.forward(x)`): the two give values of one type, the type each member of the composition gives.
+#[test]
+fn composed_both_forms_of_a_call_give_one_type() {
+    let g = &composed().clean;
+    let by_name = g.node("heads.forms.ByName.forward").unwrap();
+    let given = |name: &str| -> String {
+        let s = by_name.sites.iter().find(|s| s.gives.iter().any(|v| v.name == name)).unwrap_or_else(|| panic!("a step gives {name}"));
+        s.gives[0].ty.clone()
+    };
+    let (called, named) = (given("called"), given("named"));
+    assert!(!called.is_empty(), "the call is typed");
+    assert_eq!(called, named);
+    let block = g.node("heads.forms.ByName.block").unwrap();
+    assert!(block.sites.iter().flat_map(|s| &s.gives).all(|v| v.ty == called), "{:?}", block.sites);
 }
 
 /// What a container runs is what the same layers bound one by one and called in order run (mathematics.md, "A container
@@ -3955,17 +4078,19 @@ fn composed_a_container_runs_as_its_layers_written_out() {
         plans[route]
             .iter()
             .filter(|f| f.starts_with("step ") || f.starts_with("line "))
-            .filter(|f| !f.ends_with(frame) && !f.ends_with(&format!("{frame} value")))
+            // the frame taken away: its step and every line into or out of it
+            .filter(|f| !f.ends_with(frame) && !f.ends_with(&format!("{frame} value")) && !f.contains(&format!("{frame} > ")))
             .map(|f| f.replace(&format!("{frame}/"), "").replace(&format!("{name}."), "R.").replace(&format!("line {name} >"), "line R >"))
             .collect()
     };
     let (container, written) = (chain("heads.design.Stage.forward", "Stage"), chain("heads.design.Written.forward", "Written"));
-    assert!(container.iter().any(|f| f.contains("Linear#2")), "three layers: {container:?}");
+    assert!(container.iter().any(|f| f.starts_with("step ")), "{container:?}");
     assert_eq!(container, written);
 }
 
-/// A layer built where it is called is built on every call: the shortcut's forward pass builds `Linear` and `GELU` as
-/// steps of its route, where the clean side builds them once, in the constructor, and its route builds no layer.
+/// A layer built where it is called is built on every call: the shortcut's forward pass builds `Linear`, `GELU` and
+/// `LayerNorm` as steps of its route, where the clean side builds them once, in the constructor, and its route builds no
+/// layer.
 #[test]
 fn composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call() {
     let built = |g: &Graph, side: &str| -> BTreeSet<String> {
@@ -3973,7 +4098,7 @@ fn composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call() {
         plans["heads.design.Stage.forward"]
             .iter()
             .filter_map(|f| f.strip_prefix("line Stage.forward/")?.split_once(" > ").map(|(_, to)| to.to_string()))
-            .filter(|to| to.starts_with("Linear@") || to.starts_with("GELU@"))
+            .filter(|to| ["Linear@", "GELU@", "LayerNorm@"].iter().any(|c| to.starts_with(c)))
             .collect()
     };
     assert!(built(&composed().clean, "clean").is_empty(), "the clean route builds no layer");

@@ -17,11 +17,11 @@ ACTIVATIONS = {"gelu": nn.GELU, "relu": nn.ReLU}
 
 
 class Stage(nn.Module):
-    """Three layers in a container: a call of the container runs them in order."""
+    """Three layers of three classes in a container: a call of the container runs them in order."""
 
     def __init__(self, width: int, hidden: int) -> None:
         super().__init__()
-        self.block = nn.Sequential(nn.Linear(width, hidden), nn.GELU(), nn.Linear(hidden, hidden))
+        self.block = nn.Sequential(nn.Linear(width, hidden), nn.GELU(), nn.LayerNorm(hidden))
 
     def forward(self, x: Tensor) -> Tensor:
         return self.block(x)
@@ -34,10 +34,10 @@ class Written(nn.Module):
         super().__init__()
         self.first = nn.Linear(width, hidden)
         self.activation = nn.GELU()
-        self.second = nn.Linear(hidden, hidden)
+        self.norm = nn.LayerNorm(hidden)
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.second(self.activation(self.first(x)))
+        return self.norm(self.activation(self.first(x)))
 
 
 class Head(nn.Module):
