@@ -1760,7 +1760,7 @@ impl<'t, 's> Steps<'t, 's> {
         self.unread(over, label, hands, gives, false);
         // what a loop goes over is no argument of a call written there
         if let Some(s) = self.sites.last_mut() {
-            (s.args, s.written) = (vec![], vec![]);
+            (s.args, s.written, s.each) = (vec![], vec![], true);
         }
     }
 

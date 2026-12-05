@@ -2573,7 +2573,8 @@ fn file_calls<'t>(
 }
 
 /// The name the body keeps a call's value by: the target of the assignment (or `:=`) it is the
-/// value of, through its wrappers and the arms of a choice (`a if c else b`, `x or y`).
+/// value of, through its wrappers, the arms of a choice (`a if c else b`, `x or y`) and a list or tuple it is an
+/// element of (`layers = [nn.Linear(4, 8)]` keeps the layer by `layers`).
 /// A value assigned to `_` is not kept.
 fn kept_as(c: TsNode, src: &[u8]) -> Option<String> {
     let mut n = c;
@@ -2582,6 +2583,8 @@ fn kept_as(c: TsNode, src: &[u8]) -> Option<String> {
         let value = |field: &str| p.child_by_field_name(field).map(|v| v.id()) == Some(n.id());
         match p.kind() {
             k if WRAPPERS.contains(&k) => n = p,
+            // an element of a display is kept by the name the display is bound to, as an element appended to it is
+            "list" | "tuple" if parent(p).is_some_and(|a| a.kind() == "assignment") => n = p,
             _ if (CHOICES.chooses)(p, src) && !matches!((CHOICES.part)(p, n, src), Part::Decides) => n = p,
             "assignment" if value("right") => {
                 return p

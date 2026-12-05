@@ -20,9 +20,12 @@ pub enum NodeKind {
     Function,
     Method,
     External,
-    /// A value a constructor binds to a field of its instance that, called, runs the values it was built of in order
-    /// (`self.block = nn.Sequential(a, b)`, `knowledge::PYTHON_RUNS_IN_ORDER`): composition written as data. Its body is
-    /// that composition (`Node::bound`); the author wrote no function of it, so it is no method of its class.
+    /// What a call of a field of an instance runs, where its constructor says it: the container it binds the field to,
+    /// which, called, runs the values it was built of in order (`self.block = nn.Sequential(a, b)`,
+    /// `knowledge::PYTHON_RUNS_IN_ORDER`: composition written as data), or the values it binds the field to in two arms
+    /// of a choice or more (`self.norm = nn.LayerNorm(..)` in one, `nn.Identity()` in the other), one of which a call
+    /// runs. Its body is that composition (`Node::bound`); the author wrote no function of it, so it is no method of its
+    /// class. A container that is itself a member of one is a composition of its own.
     Composition,
 }
 
@@ -938,6 +941,9 @@ pub struct Site {
     /// `T × A → T`, never an identity, however much of `A` the graph follows.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub changes: bool,
+    /// The step is a loop's: it gives each value the loop goes through, under the names the loop binds (`Steps::each`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub each: bool,
     /// The body throws away what the call gives back: the call is the whole of a statement
     /// (`other.take_from(board)`, `void remove(..)`, `store.add(x);`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

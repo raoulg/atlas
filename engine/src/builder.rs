@@ -587,11 +587,6 @@ fn settle_parameters(nodes: &mut IndexMap<String, Node>, edges: &[Edge]) {
     }
 }
 
-/// What a step written inside a call's argument gives fills that argument's parameter (`Held::fills`),
-/// once the steps are wired and the call is handed what the step gives: `Trend::new(s).save(..)` hands
-/// what `Trend.new` gives for the value `save` runs on, `f(g(y))` what `g` gives for `f`'s first. A
-/// call that is no method of the program's runs on no value it is not handed: what is written before
-/// the name of a function or a class is where it lies (`models.Store(..)`, `pd.read_csv(..)`).
 /// What a constructor binds to a field and a method then calls (`self.block = nn.Sequential(a, b)`, `self.block(x)`) is a
 /// call of that value: it runs what was bound there (`docs/reference/mathematics.md`, "A container is composition written
 /// as data"). A field bound to a container (`containers`: its instance runs the values it was built of, in order, each on
@@ -875,20 +870,32 @@ fn maker(k: &Node, v: &Held) -> Option<usize> {
     k.sites.iter().position(|s| !s.changes && !v.name.is_empty() && s.gives.iter().any(|g| g.name == v.name))
 }
 
-/// The members the value `v` of the constructor `k` stands for, each a step of `k` with the arms it was appended in: the
-/// step that makes it, each value a loop over a literal goes through, or each value appended to the list it names.
+/// The members the value `v` of the constructor `k` stands for, each a step of `k` with the arms it was put there in, in
+/// the order the body puts them: the step that makes it, each element of a display bound to its name (`layers = [a,
+/// b]`), each value a loop goes through (`Site::each`), and each value a change hands it (`layers.append(c)`,
+/// `layers.extend([d, e])`).
 fn members(k: &Node, v: &Held, extra: &[(u32, u32)], depth: u32, out: &mut Vec<(usize, Vec<(u32, u32)>)>) {
-    if depth > 4 {
+    if depth > 4 || v.name.is_empty() {
         return;
     }
-    match maker(k, v) {
-        Some(j) if k.sites[j].to.is_empty() && k.sites[j].op.starts_with("for ") => {
-            for h in &k.sites[j].hands {
+    let puts = |s: &Site| {
+        (!s.changes && s.gives.iter().any(|g| g.name == v.name))
+            || (s.changes && s.hands.iter().any(|h| h.name == v.name && h.fills.contains(&Slot::Receiver)))
+    };
+    for j in (0..k.sites.len()).filter(|&j| puts(&k.sites[j])) {
+        let s = &k.sites[j];
+        if s.changes {
+            let arms: Vec<(u32, u32)> = extra.iter().chain(&s.arms).copied().collect();
+            for h in s.hands.iter().filter(|h| h.fills.contains(&Slot::At(0))) {
+                members(k, h, &arms, depth + 1, out);
+            }
+        } else if s.each {
+            for h in &s.hands {
                 if maker(k, h).is_some() {
                     members(k, h, extra, depth + 1, out);
                 } else if let Some(i) = (0..j).rev().find(|&i| {
-                    let s = &k.sites[i];
-                    s.line == k.sites[j].line && s.gives.iter().any(|g| g.name.is_empty() && g.ty == h.ty && h.name.is_empty())
+                    let t = &k.sites[i];
+                    t.line == s.line && t.gives.iter().any(|g| g.name.is_empty() && g.ty == h.ty && h.name.is_empty())
                 }) {
                     // a loop over what a step gives in its head (`for layer in stack(5, width)`): each member is a value
                     // that step gives
@@ -897,23 +904,17 @@ fn members(k: &Node, v: &Held, extra: &[(u32, u32)], depth: u32, out: &mut Vec<(
                     }
                 }
             }
-        }
-        Some(j) => {
-            if !out.iter().any(|(i, _)| *i == j) {
-                out.push((j, extra.to_vec()));
-            }
-        }
-        None => {
-            for s in k.sites.iter().filter(|s| s.changes && s.hands.iter().any(|h| h.name == v.name && h.fills.contains(&Slot::Receiver))) {
-                let arms: Vec<(u32, u32)> = extra.iter().chain(&s.arms).copied().collect();
-                for h in s.hands.iter().filter(|h| h.fills.contains(&Slot::At(0))) {
-                    members(k, h, &arms, depth + 1, out);
-                }
-            }
+        } else if !out.iter().any(|(i, _)| *i == j) {
+            out.push((j, extra.to_vec()));
         }
     }
 }
 
+/// What a step written inside a call's argument gives fills that argument's parameter (`Held::fills`),
+/// once the steps are wired and the call is handed what the step gives: `Trend::new(s).save(..)` hands
+/// what `Trend.new` gives for the value `save` runs on, `f(g(y))` what `g` gives for `f`'s first. A
+/// call that is no method of the program's runs on no value it is not handed: what is written before
+/// the name of a function or a class is where it lies (`models.Store(..)`, `pd.read_csv(..)`).
 fn fill_nested(nodes: &mut IndexMap<String, Node>) {
     let inside = |inner: (u32, u32), outer: (u32, u32)| inner != outer && inner != (0, 0) && outer.0 <= inner.0 && inner.1 <= outer.1;
     let methods: HashSet<String> = nodes.values().filter(|n| n.kind == NodeKind::Method).map(|n| n.id.clone()).collect();
