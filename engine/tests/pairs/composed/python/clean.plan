@@ -1,0 +1,74 @@
+# A container is composition written as data (mathematics.md, "A container is composition written as data"): the field
+# a constructor binds to `nn.Sequential(..)` is called as one step, `Sequential · self.block`, and opens into the layers
+# the constructor handed the container, in the order the container runs them, each taking what the one before gave.
+
+# `Stage.forward` calls `self.block`, bound to `Linear`, `GELU` and `Linear`: three steps in a row, the instance handed
+# to the container through its field.
+route heads.design.Stage.forward
+step Stage.forward/Sequential · self.block
+step Stage.forward/Sequential · self.block/Linear
+step Stage.forward/Sequential · self.block/GELU
+step Stage.forward/Sequential · self.block/Linear#2
+
+line entry > Stage.forward call
+line Stage > Stage.forward value
+line Stage > Stage.forward/Sequential · self.block value                                        # self.block(x)
+line Tensor·x > Stage.forward value
+line Tensor·x > Stage.forward/Sequential · self.block/Linear value                               # the first layer takes x
+line Stage.forward/Sequential · self.block/Linear > _@Stage.forward/Sequential · self.block/Linear value
+line _@Stage.forward/Sequential · self.block/Linear > Stage.forward/Sequential · self.block/GELU value
+line Stage.forward/Sequential · self.block/GELU > _@Stage.forward/Sequential · self.block/GELU value
+line _@Stage.forward/Sequential · self.block/GELU > Stage.forward/Sequential · self.block/Linear#2 value
+line Stage.forward > Tensor@Stage.forward value
+
+home Stage Stage.forward
+home Tensor·x Stage.forward
+home Tensor@Stage.forward Stage.forward
+home _@Stage.forward/Sequential · self.block/Linear Stage.forward/Sequential · self.block
+home _@Stage.forward/Sequential · self.block/GELU Stage.forward/Sequential · self.block
+
+side entry left
+
+# `Head.forward` classifies what `hidden` gives; `hidden` calls `self.block`, bound to the layer the loop over the pairs
+# of widths builds, then one activation of the table `ACTIVATIONS` by the configuration's name (a choice of two arms,
+# each taking the layer's value), then a norm appended only when `config.norm` holds: a choice of one arm, so that the
+# stage gives the norm's value or, without it, the activation's (`f + 1`).
+route heads.design.Head.forward
+step Head.forward/Head.hidden
+step Head.forward/Head.hidden/Sequential · self.block
+step Head.forward/Head.hidden/Sequential · self.block/Linear
+choice Head.forward/Head.hidden/Sequential · self.block/?1
+step Head.forward/Head.hidden/Sequential · self.block/?1/GELU
+step Head.forward/Head.hidden/Sequential · self.block/?1/ReLU
+choice Head.forward/Head.hidden/Sequential · self.block/?2
+step Head.forward/Head.hidden/Sequential · self.block/?2/LayerNorm
+step Head.forward/Head.classify
+step Head.forward/Head.classify/Linear
+
+line entry > Head.forward call
+line Head > Head.forward value
+line Head > Head.forward/Head.hidden/Sequential · self.block value                               # self.block(x)
+line Head > Head.forward/Head.classify/Linear value                                              # self.classifier(h)
+line Tensor·x > Head.forward value
+line Tensor·x > Head.forward/Head.hidden/Sequential · self.block/Linear value
+line Head.forward/Head.hidden/Sequential · self.block/Linear > _@Head.forward/Head.hidden/Sequential · self.block/Linear value
+line _@Head.forward/Head.hidden/Sequential · self.block/Linear > Head.forward/Head.hidden/Sequential · self.block/?1/GELU value
+line _@Head.forward/Head.hidden/Sequential · self.block/Linear > Head.forward/Head.hidden/Sequential · self.block/?1/ReLU value
+line Head.forward/Head.hidden/Sequential · self.block/?1/GELU > _@Head.forward/Head.hidden/Sequential · self.block/?1 value
+line Head.forward/Head.hidden/Sequential · self.block/?1/ReLU > _@Head.forward/Head.hidden/Sequential · self.block/?1 value
+line _@Head.forward/Head.hidden/Sequential · self.block/?1 > Head.forward/Head.hidden/Sequential · self.block/?2/LayerNorm value
+line Head.forward/Head.hidden > Tensor@Head.forward/Head.hidden value
+line Tensor@Head.forward/Head.hidden > Head.forward/Head.classify/Linear value
+line Head.forward/Head.classify > Tensor@Head.forward/Head.classify value
+line Tensor@Head.forward/Head.classify > Head.forward value
+line Head.forward > Tensor@Head.forward value
+
+home Head Head.forward
+home Tensor·x Head.forward
+home Tensor@Head.forward Head.forward
+home Tensor@Head.forward/Head.hidden Head.forward
+home Tensor@Head.forward/Head.classify Head.forward
+home _@Head.forward/Head.hidden/Sequential · self.block/Linear Head.forward/Head.hidden/Sequential · self.block
+home _@Head.forward/Head.hidden/Sequential · self.block/?1 Head.forward/Head.hidden/Sequential · self.block
+
+side entry left

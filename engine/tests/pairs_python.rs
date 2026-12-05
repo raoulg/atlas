@@ -3890,3 +3890,88 @@ fn turns_a_table_and_a_match_on_its_key_build_the_same_classes_under_the_same_ke
     assert_eq!(arms("turns.stack.by_table"), arms("turns.stack.by_cases"));
     assert_eq!(arms("turns.stack.by_table").len(), 3);
 }
+
+/// The composed pair (`tests/pairs/composed/python`, #479): `Stage` binds three layers to one field as a container
+/// (`self.block = nn.Sequential(..)`) and calls the field; `Written` binds the same three layers each to a field of its
+/// own and calls them in order; `Head` fills a container with a layer per pair of widths, an activation looked up by its
+/// name and a norm the configuration may leave out. The shortcut builds `Stage`'s layers in its forward pass.
+fn composed() -> &'static Pair {
+    static PAIR: OnceLock<Pair> = OnceLock::new();
+    PAIR.get_or_init(|| common::pair("composed/python"))
+}
+
+/// A container is composition written as data (mathematics.md, "A container is composition written as data"): the value
+/// a constructor binds to a field is a body of its own (`NodeKind::Composition`), its members in the order the container
+/// runs them, each named by its class. A member a loop builds keeps the loop's head, the members of a table are the arms of
+/// the choice its key makes, and a member appended under a condition alone stands in one arm, `f + 1`.
+#[test]
+fn composed_a_container_is_a_body_of_its_members_in_order() {
+    let g = &composed().clean;
+    let block = |id: &str| g.node(id).unwrap_or_else(|| panic!("{id} is in the graph"));
+    let stage = block("heads.design.Stage.block");
+    assert_eq!(stage.kind, NodeKind::Composition);
+    let bound = stage.bound.as_ref().expect("the field says what it is bound to");
+    assert_eq!((bound.container.as_str(), bound.written.as_str()), ("ext:torch.Sequential", "self.block"));
+    assert_eq!(bound.members, ["Linear", "GELU", "Linear"], "the members in the order the container runs them");
+    let head = block("heads.design.Head.block");
+    assert_eq!(head.bound.as_ref().unwrap().members, ["Linear", "GELU", "ReLU", "LayerNorm"]);
+    let member = |op: &str| head.sites.iter().find(|s| s.op == op).unwrap_or_else(|| panic!("a member {op}"));
+    // the layer the loop builds, under the loop's head as the code writes it
+    let line = member("Linear").line;
+    let at = head.loop_lines.iter().position(|&(a, b)| a <= line && line <= b);
+    assert_eq!(at.map(|l| head.loop_heads[l].as_str()), Some("for a, b in pairwise(config.widths)"));
+    // the table's entries: two arms of one choice, each taking what the loop's layer gave and giving the same value
+    let (gelu, relu) = (member("GELU"), member("ReLU"));
+    assert_eq!((gelu.arms.len(), relu.arms.len()), (1, 1));
+    assert!(gelu.arms[0].0 == relu.arms[0].0 && gelu.arms[0].1 != relu.arms[0].1, "one choice, two arms");
+    assert_eq!(gelu.hands[0].name, relu.hands[0].name);
+    assert_eq!(gelu.gives, relu.gives);
+    // the norm stands in the one arm its condition has: in the other the table's value is what the stage gives
+    let norm = member("LayerNorm");
+    assert!(norm.arms.len() == 1 && norm.arms[0].0 != gelu.arms[0].0, "the norm's own choice");
+    assert_eq!(norm.hands[0].name, gelu.gives[0].name);
+    assert!(norm.returned && gelu.returned && relu.returned, "with the norm or without it");
+    // no route of its own
+    assert!(stage.entry.is_none() && head.entry.is_none());
+    // the method that calls the field calls the composition
+    let hidden = block("heads.design.Head.hidden");
+    assert!(hidden.sites.iter().any(|s| s.to == "heads.design.Head.block"), "{:?}", hidden.sites);
+}
+
+/// What a container runs is what the same layers bound one by one and called in order run (mathematics.md, "A container
+/// is composition written as data"): the fine plan of `Stage.forward`, its frame `Sequential · self.block` taken away, and
+/// the fine plan of `Written.forward` have the same steps and the same lines between them. Only the instance differs: the
+/// container is handed it once, through its field, where each layer written out is handed it through its own.
+#[test]
+fn composed_a_container_runs_as_its_layers_written_out() {
+    let g = &composed().clean;
+    let plans = common::planned_routes(g, "composed-clean", None, &["heads.design.Stage.forward", "heads.design.Written.forward"]);
+    let frame = "Sequential · self.block";
+    let chain = |route: &str, name: &str| -> BTreeSet<String> {
+        plans[route]
+            .iter()
+            .filter(|f| f.starts_with("step ") || f.starts_with("line "))
+            .filter(|f| !f.starts_with(&format!("line {name} >")) && !f.ends_with(frame) && !f.ends_with(&format!("{frame} value")))
+            .map(|f| f.replace(&format!("{frame}/"), "").replace(&format!("{name}."), "R."))
+            .collect()
+    };
+    let (container, written) = (chain("heads.design.Stage.forward", "Stage"), chain("heads.design.Written.forward", "Written"));
+    assert!(container.iter().any(|f| f.contains("Linear#2")), "three layers: {container:?}");
+    assert_eq!(container, written);
+}
+
+/// A layer built where it is called is built on every call: the shortcut's forward pass builds `Linear` and `GELU` as
+/// steps of its route, where the clean side builds them once, in the constructor, and its route builds no layer.
+#[test]
+fn composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call() {
+    let built = |g: &Graph, side: &str| -> BTreeSet<String> {
+        let plans = common::planned_routes(g, &format!("composed-built-{side}"), None, &["heads.design.Stage.forward"]);
+        plans["heads.design.Stage.forward"]
+            .iter()
+            .filter_map(|f| f.strip_prefix("line Stage.forward/")?.split_once(" > ").map(|(_, to)| to.to_string()))
+            .filter(|to| to.starts_with("Linear@") || to.starts_with("GELU@"))
+            .collect()
+    };
+    assert!(built(&composed().clean, "clean").is_empty(), "the clean route builds no layer");
+    assert_eq!(built(&composed().shortcut, "shortcut").len(), 3, "the shortcut builds its three layers on every call");
+}
