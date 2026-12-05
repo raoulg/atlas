@@ -1045,7 +1045,8 @@ async function renderPlaat(mine) {
   const minSize = (w, h) => (compact ? `(${h},${w})` : `(${w},${h})`);
   // the errors of this picture, counted on its steps or drawn as boxes
   pictureRuns = !DIFF && [...pills.values(), ...frames.values()].some(B => B.runsOn?.length);
-  pictureRanks = DIFF ? [] : ranksIn(places);
+  // the shapes of the values in boxes and of those on their lines
+  pictureRanks = DIFF ? [] : ranksIn(new Map([...places, ...(carried || []).map(L => [L.value, {type: L.type}])]));
   pictureErrors = DIFF ? [] : V.errors ? [...new Set([...places.values()].filter(p => p.err).map(p => p.label))].sort() : counted || [];
   // Storage quotients are computed on the visible fiber. A singleton keeps its concrete
   // expression; an opened quotient retains a frame around the same members.
@@ -1334,7 +1335,7 @@ async function renderPlaat(mine) {
     const S = F.shares;
     if (!S) return "";
     const n = S.errors?.length;
-    return "  " + [S.receiver && `${S.receiver.name}: ${typeLabel(S.receiver.type)}`, S.guards && "guarded", n && `+${n} error ${n === 1 ? "type" : "types"}`, S.family].filter(Boolean).join(" · ");
+    return (F.errors?.length && !sharesErrors(F) ? " · " : "  ") + [S.receiver && `${S.receiver.name}: ${typeLabel(S.receiver.type)}`, S.guards && "guarded", n && `+${n} error ${n === 1 ? "type" : "types"}`, S.family].filter(Boolean).join(" · ");
   };
   const guardNames = gs => gs.map(g => byId.get(g)?.name || g.split(".").pop()).join(", ");
   const sharesErrors = F => !!F.shares?.errors && F.shares.errors.join(" + ") === (F.errors || []).join(" + ");
@@ -1947,6 +1948,11 @@ async function renderPlaat(mine) {
     tx = Math.min(Math.max(tx, pad - k * a1.x), W - pad - k * (a1.x + a1.w));
     ty = Math.min(Math.max(ty, top + pad - k * a1.y), H - pad - k * (a1.y + a1.h));
     t1 = d3.zoomIdentity.translate(tx, ty).scale(k);
+  } else if ((plaatFit || !pos.size) && compact) {
+    // a compact route runs downward and is read by scrolling down: it opens as wide as the window takes it, at most at its own
+    // size, its top at the top of the scene; `fit` still fits it whole
+    const k = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), 1));
+    t1 = d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, top + pad - k * y0).scale(k);
   } else if (plaatFit || !pos.size) {
     t1 = d3.zoomIdentity.translate(W / 2 - fitK * (x0 + x1) / 2, top + (H - top - foot) / 2 - fitK * (y0 + y1) / 2).scale(fitK);
   }
@@ -2445,7 +2451,7 @@ async function render() {
   // the path of a focus and the folds of a picture are facts of its plan (`focusBase`, `foldErrors`)
   if (view === "plaat") crumbs();
   legend();
-  if (fitted && !userZoomed && footHeight() !== foot) fit();
+  if (fitted && !userZoomed && footHeight() !== foot && !(V.compact && V.route && !DIFF)) fit();
   relabel();
   if (selected) scene.node().querySelectorAll(`[data-id="${CSS.escape(selected)}"]`).forEach(x => x.classList.add("selected"));
   if (D.served) { markNotes(); report(); }
