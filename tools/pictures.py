@@ -37,6 +37,10 @@ passed, saying how many routes it opened. A route that breaks is asked again wit
 With `ATLAS_FINE_BUDGET=n` in the environment the page cuts each route's finest plan at about n steps instead of its own
 budget, so that a small program is cut as a large one is: a step beyond the cut stands for its arrow, and opening it
 must refine the picture as any other box does.
+
+With `ATLAS_VIEW='{"compact": true}'` in the environment `walk` and `draw` open every view with those coordinates of the
+view state set as well (the page's address carries them), and with `ATLAS_WALK_SECONDS=s` `walk` stops when s seconds
+have passed, saying how many views it opened.
 """
 
 import json
@@ -62,9 +66,12 @@ def page_of(atlas: str, repo: str, out: pathlib.Path) -> tuple[pathlib.Path, str
 
 
 def draw(atlas: str, repo: str, out: pathlib.Path, entries: list[str]) -> None:
+    from urllib.parse import quote
+
     from playwright.sync_api import sync_playwright
 
     _, html, project, graph = page_of(atlas, repo, out)
+    extra = json.loads(os.environ.get("ATLAS_VIEW") or "{}")
     entries = entries or [n["id"] for n in graph["nodes"] if n.get("entry") and n["entry"]["kind"] != "test"][:40]
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
@@ -75,7 +82,8 @@ def draw(atlas: str, repo: str, out: pathlib.Path, entries: list[str]) -> None:
             f = out / f"{i:02d}.html"
             f.write_text(h)
             page = ctx.new_page()
-            page.goto(f.as_uri(), wait_until="networkidle")
+            address = f"#p={project.group(1)}&v={quote(json.dumps({'route': entry, **extra}))}" if extra and entry else ""
+            page.goto(f.as_uri() + address, wait_until="networkidle")
             page.wait_for_function("document.querySelectorAll('#scene *').length > 0", timeout=20000)
             page.wait_for_timeout(1500)
             page.screenshot(path=str(out / f"{i:02d}.png"))
@@ -226,11 +234,17 @@ def walk(atlas: str, repo: str, out: pathlib.Path) -> int:
             views.append({"part": part, "open": {"units": [u]}})
             views.extend({"part": part, "open": {"units": [u, k]}} for k in units.get("kids", {}).get(u, []))
     views.extend({"route": n["id"]} for n in graph["nodes"] if n.get("entry") and n["entry"]["kind"] != "test")
-    bad, checked = 0, {}
+    bad, checked, extra = 0, {}, json.loads(os.environ.get("ATLAS_VIEW") or "{}")
+    budget, start = float(os.environ.get("ATLAS_WALK_SECONDS") or 0), time.monotonic()
+    views = [{**v, **extra} for v in views]
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         ctx = browser.new_context(viewport={"width": 1400, "height": 900}, reduced_motion="reduce")
         for i, v in enumerate(views):
+            if budget and time.monotonic() - start > budget:
+                print(f"stopped at the budget of {budget:.0f} s, after {i} of {len(views)} views")
+                views = views[:i]
+                break
             tab, errors = ctx.new_page(), []
             tab.on("pageerror", lambda e: errors.append(str(e)))
             try:

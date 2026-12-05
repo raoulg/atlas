@@ -3521,6 +3521,31 @@ fn guards_a_call_ends_with_what_its_function_is_defined_under_ends_with() {
     }
 }
 
+/// The stages pair (`tests/pairs/stages/python`): `main` collects some readings and tidies, scales and clips them, each
+/// stage a function. The clean side defines every stage under one wrapper, `timed`; the shortcut leaves `clip` out.
+fn stages() -> &'static Pair {
+    static PAIR: OnceLock<Pair> = OnceLock::new();
+    PAIR.get_or_init(|| common::pair("stages/python"))
+}
+
+/// What every arrow of a frame shares is the frame's (`mathematics.md`; #484): the engine's half is the fact the frame is
+/// asked of, the wrapper each stage is defined under. For each stage, on each side, the test computes whether the stage is
+/// defined under `timed`, and whether the side's code writes `@timed` above it. They agree; on the clean side every stage
+/// is, on the shortcut every stage but `clip`.
+#[test]
+fn stages_each_stage_is_defined_under_what_its_code_writes_above_it() {
+    let pairs = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/stages/python");
+    for (side, g) in [("clean", &stages().clean), ("shortcut", &stages().shortcut)] {
+        let text = std::fs::read_to_string(pairs.join(side).join("pipeline.py")).unwrap();
+        for stage in ["collect", "tidy", "scale", "clip"] {
+            let written = text.contains(&format!("@timed\ndef {stage}("));
+            let under = g.node(&format!("pipeline.{stage}")).unwrap().guards == ["pipeline.timed"];
+            assert_eq!(under, written, "{side}: {stage}");
+            assert_eq!(under, side == "clean" || stage != "clip", "{side}: {stage}");
+        }
+    }
+}
+
 /// The applied pair (`tests/pairs/applied/python`): `run` scales and shifts some readings and takes their mean, each of
 /// the two steps with a setting. The clean side builds each step with its setting and runs it (`scale.apply(readings)`);
 /// the shortcut builds the settings as objects and writes the steps as functions beside them, so the caller hands a step

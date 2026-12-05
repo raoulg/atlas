@@ -295,6 +295,59 @@ program `engine/tests/plans/runs-on-its-fields`, and by the pair `engine/tests/p
 `pairs_python.rs` (`a_field_the_constructor_sets_reads_the_configuration_it_was_built_from`) and the row the page draws
 by `plans.rs` (`a_design_draws_its_configuration_its_options_and_its_shapes`, through `plans.mjs --drawn`).
 
+### String diagram: a value on its line
+**What.** In a string diagram of a monoidal category the objects are wires and the arrows are boxes: `g ∘ f` is the box
+`f`, then a wire labelled `B`, then the box `g`. The wire is the object; there is no box for it. Copying a value to two
+arrows is a fork of its wire (the diagonal `Δ : B → B × B`). The diagram drawn with a box for every object (a
+place-and-transition net) says the same thing at a coarser economy of ink.
+**In Atlas.** Full draws every place as a box. Compact draws a route as its string diagram where the place is no more than
+an object between arrows. A box of full stands on its line in compact if and only if it is a value in memory (a type's value
+or a named one; no literal, no value read back into a choice, no library closed into one box) that exactly one step makes
+and at least one other step takes, its maker not among them; a step whose frame says it runs on the value (the next entry)
+takes it from the frame and is no taker. Such a value is the label of the lines from its maker to each taker, its name first
+and then what is left of its type (`h · 2D`), and a value three steps take forks to three. Every other box stays a box: a
+place of the world (data rests there past the route), the route's two ends (a value no step makes, one no step takes), a
+value two steps make (a join, which a wire has no way to draw), a value its maker takes again, and a library closed into one
+box (a box of the zoom, sentence 4). A family opened into its kinds refines the label of a value on its line and leaves it
+there; a value comes onto a line only where the closed family's box was a quotient no wire draws (several values of the
+family joined, so several makers), and its parts, each made once, are wires. The label of a line is the value: pointing at it selects the value as pointing at its box does.
+Compact is a function of the full picture at the same view state with its errors counted and its receivers named, and it
+drops no line of it: each entry of each map of a step's lines is as full holds it, stands under a value's label, or is said
+by its frame, and each line on which a value stands holds what the maker's and the taker's maps held of it.
+What is held by a test and what by argument: every route of every program under `engine/tests/pairs` and `engine/tests/plans`
+is drawn compact at every set of open steps (all of them up to six steps) and compared with full there; at its closed
+picture, and at every view state of the views law, compact is also opened as the page opens it. A family opened leaves every
+value on the line it stood on, and puts a value on a line only where that line's two steps made and took a box of the closed
+picture that the opening refined; a step opened refines the compact picture: its connections (each step that makes a value to
+each step that takes it, on a line or through a box), the steps inside the opened step sent to it, are those of the closed
+picture, a step whose frame says it runs on a value taking it from the frame. That the compact picture of every set of open steps refines the one of every subset is argued, not tested beyond
+these openings: compact keeps every line of full, and full is held to the oracle at every set.
+**Where.** `plan.js`: `compactOf` and `carriable`, the last arrow of `plan` where the view's `compact` holds; `carried`, which
+`viewer/index.html` draws as labels on the lines, laid out top to bottom. Held by `engine/tests/plans.mjs`: `compactFaults`
+(the comparison with full, with the definition above written out as `carriable`) and `compactOpenings` (families and steps
+opened).
+
+### What every arrow of a frame shares is the frame's
+**What.** A frame is a step opened: the composite of the arrows inside it. A fact that holds of every arrow of a
+composite (each runs on the same `s : S`, each is defined under the same guard, each may fail with the same `E`, each
+maps within one family of types) is a fact of the composite, and holds of it once: `m(s, −) ∘ n(s, −)` is `(m ∘ n)(s, −)`
+when both partial applications fix the same `s`, the coproduct `+ E` of every arrow is the coproduct of the composite,
+and a subcategory closed under composition holds the composite of its arrows.
+**In Atlas.** Compact says on the frame what all its steps share, and no step says it again: the value they all run on
+(`self: Pipeline`; its box and its lines are not drawn, and each step is named without its class), that every one is
+guarded (and what by), the errors every one hands on, and the stem of the type of every value line inside it (`Float
+Tensor`; each line keeps its rank). A fact holds of every step of the program in the frame or the frame does not say it:
+where one step lacks it, the steps that have it say it each, as full does, and a step whose frame does not say its errors
+counts them as full does. A step that changes what it runs on keeps that line (`T × A → T`, the receiver as a channel,
+above). A frame that holds one step is that step: a choice of one branch draws the step dashed, and after its name what
+decides the choice as the code writes it (`if self.config.skip`, `otherwise`), or, where a library decorator names the
+choice, that name (`option skip`), the condition then in the step's hover title.
+**Where.** `plan.js`: `compactOf` (`shares`, a step's `framed` and `choice`), drawn in the frame's title by
+`viewer/index.html`. Held by `engine/tests/plans.mjs`, `compactFaults` (each fact a frame says, asked of each step in it
+in the full picture), and by the pair `engine/tests/pairs/stages` (`plans.rs`, and the engine's half in `pairs_python.rs`):
+the clean side defines every stage under one wrapper, and its frame says it once; the shortcut leaves one stage out, and its
+frame does not.
+
 ### A filter: the program without its test code
 **What.** The predicate *test code* on the functions of the graph: a function is test code when it
 is a test (an entry of kind `test`), when a reader marks it as test code (`Node::test`), or when it

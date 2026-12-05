@@ -25,7 +25,7 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, imageOf, coarsen, checkOpenings, libShut, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups};`)(D, window);
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libShut, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups};`)(D, window);
 const {V} = M;
 
 const SIDES = {in: "left", out: "right", mid: "between", both: "both"};
@@ -317,11 +317,186 @@ function pictures(F, openable, occ, homes, valueName) {
     for (const f of quotient(F, view, set, homes, occ, valueName, foldable)) faults.push(`${at}: ${f}`);
     const C = M.plan();
     for (const f of ends(C, M.coarsen(window.atlasPlan.fine))) faults.push(`${at}: ${f}`);
+    faults.push(...compactFaults(at, set.length === 0));
   }
   // sampled, a large program's route is asked of the sets drawn for it; in full, of none, each step alone and all
   faults.push(...closing(SAMPLED ? sets : [[], ...steps.map(s => [s]), ...(steps.length > 1 ? [steps] : [])], occ));
   V.open.steps = new Set();
   return faults;
+}
+
+// Compact (mathematics.md, "String diagram: a value on its line", "What every arrow of a frame shares is the frame's"; #484) is
+// the same picture drawn otherwise, so it is asked of the picture full draws at the same view state with its errors counted and
+// its receivers named (compact draws both so, whatever the view state says), both computed:
+// - the steps of full in the same order; the frames of full but a choice that holds one step, which is that step;
+// - of every map of a step's lines (`LINE_MAPS`), each entry as full holds it, or taken away for a value on its line or for the
+//   value its frame says its steps run on (and that one only where the step does not change it);
+// - every value of full that can stand on its line (`carriable`) with one maker and a taker other than its maker is no box but
+//   the label of exactly the lines from that maker to each taker, each line holding what the two steps' maps held of it; every
+//   other box of full a box of compact, or the value a frame says its steps run on;
+// - the errors of every step and frame as full counts them, but those of a step whose frame says them;
+// - every fact a frame says holds for every step in it, and every label that leaves the stem of its type to the frames, leaves it
+//   to frames that say it.
+// With `openings`, compact is also opened as the page opens it: a family opened leaves every value on the line it stood on, and
+// a step opened refines the compact picture as the oracle asks of full (`compactOpenings`)
+function compactFaults(at, openings = false) {
+  const was = {compact: V.compact, errors: V.errors, receivers: V.receivers};
+  Object.assign(V, {compact: false, errors: false, receivers: false});
+  const W = M.plan();
+  V.compact = true;
+  const K = M.plan();
+  Object.assign(V, was);
+  const out = [], fault = x => out.push(`${at ? at + ", " : ""}compact: ${x}`), carried = K.carried || [];
+  const eq = (a, b) => a === b || JSON.stringify(a instanceof Set ? [...a] : a) === JSON.stringify(b instanceof Set ? [...b] : b);
+  const steps = C => [...C.pills.values()].map(P => `${P.id}=${P.steps.join("+")}`).join(", ");
+  if (steps(W) !== steps(K)) fault(`its steps are ${steps(K)}, full's ${steps(W)}`);
+  // the frames: full's, but a choice of one step, which is that step and says what decides it
+  const kept = f => { while (f && !K.frames.has(f)) f = W.frames.get(f)?.parent; return f || null; };
+  for (const id of K.frames.keys()) if (!W.frames.has(id)) fault(`draws the frame ${id}, which full does not`);
+  for (const [id, f] of W.frames) {
+    if (K.frames.has(id)) { if ((K.frames.get(id).errors || []).join(" + ") !== (f.errors || []).join(" + ")) fault(`the frame ${id} counts ${K.frames.get(id).errors || "none"}, full's ${f.errors || "none"}`); continue; }
+    const under = [...W.pills.values()].filter(P => { for (let g = P.parent; g; g = W.frames.get(g)?.parent) if (g === id) return true; return false; });
+    const inner = [...W.frames.values()].some(g => { for (let h = g.parent; h; h = W.frames.get(h)?.parent) if (h === id) return !g.synthetic; return false; });
+    if (!f.synthetic || under.length !== 1 || under[0].own || inner) fault(`leaves out the frame ${id}, which is no choice of one step`);
+    else if (!K.pills.get(under[0].id)?.choice) fault(`leaves out the choice ${id}, and its step ${under[0].id} does not say it`);
+  }
+  for (const [id, P] of W.pills) { const Q = K.pills.get(id); if (Q && (Q.parent || null) !== kept(P.parent)) fault(`${id} stands in ${Q.parent}, full's frame of it is ${kept(P.parent)}`); }
+  const stepFrame = (C, fid) => { let f = fid; while (f && C.frames.get(f)?.synthetic) f = C.frames.get(f).parent; return f || null; };
+  const frameOf = P => (P.own ? P.parent : stepFrame(K, P.parent));
+  const runsOnFrame = (P, k) => K.frames.get(frameOf(P))?.shares?.receiver?.key === k;
+  // the lines: every entry of every map of a step as full holds it, or taken away for a value on its line or the frame's value
+  for (const [id, P] of W.pills) {
+    const Q = K.pills.get(id);
+    if (!Q) continue;
+    const on = {D: new Set(carried.filter(L => L.to === id).map(L => L.value)), C: new Set(carried.filter(L => L.from === id).map(L => L.value))};
+    for (const way of ["D", "C"]) for (const f of M.LINE_MAPS[way]) {
+      const m = P[f], n = Q[f];
+      if (!(m instanceof Map)) { if (n instanceof Map && n.size) fault(`${id}: draws ${f}, which full does not`); continue; }
+      for (const [k, v] of m) {
+        if (n?.has(k)) { if (!eq(n.get(k), v)) fault(`${id}: its ${f} of ${k} is ${JSON.stringify(n.get(k))}, full's ${JSON.stringify(v)}`); continue; }
+        const said = way === "D" && runsOnFrame(Q, k) && !P.C.has(k);
+        if (!on[way].has(k) && !said) fault(`${id}: its ${f} of ${k} is gone, which is no value on its line and no value its frame says it runs on without changing it`);
+      }
+      for (const k of n?.keys() || []) if (!m.has(k)) fault(`${id}: its ${f} holds ${k}, which full's does not`);
+    }
+    // the errors a step counts: full's, but where its frame says them
+    const framed = M.programStep(Q) && !!K.frames.get(frameOf(Q))?.shares?.errors;
+    if (!framed && (Q.errors || []).join(" + ") !== (P.errors || []).join(" + ")) fault(`${id} counts ${Q.errors || "none"}, full's ${P.errors || "none"}, and its frame does not say them`);
+  }
+  // the boxes: a value that can stand on its line, one step makes and another takes, stands on its line; every other box stays
+  for (const k of K.places.keys()) if (!W.places.has(k)) fault(`draws the box ${k}, which full does not`);
+  const values = new Set(carried.map(L => L.value));
+  const saidOf = k => P => { const Q = K.pills.get(P.id); return !!Q && !Q.D.has(k) && runsOnFrame(Q, k); };
+  const said = new Set([...K.frames.values()].map(F => F.shares?.receiver?.key).filter(Boolean));
+  for (const [k, p] of W.places) {
+    // a step whose frame says it runs on the value takes it from the frame, not from a line
+    const makers = [...W.pills.values()].filter(P => P.C.has(k)).map(P => P.id), takers = [...W.pills.values()].filter(P => P.D.has(k) && !saidOf(k)(P)).map(P => P.id).sort();
+    const wire = M.carriable(k, p) && makers.length === 1 && takers.length > 0 && !takers.includes(makers[0]);
+    if (wire && !values.has(k)) fault(`${k} is a value one step makes and another takes, and compact keeps it a box`);
+    if (!wire && values.has(k)) fault(`${k} stands on its line, and is no value one step makes and another takes`);
+    if (!values.has(k)) { if (!K.places.has(k) && !said.has(k)) fault(`leaves out the box ${k}, which is no value on its line and no frame's value its steps run on`); continue; }
+    const from = [...new Set(carried.filter(L => L.value === k).map(L => L.from))], to = carried.filter(L => L.value === k).map(L => L.to).sort();
+    if (from.join() !== makers.join()) fault(`${k} stands on lines from ${from}, full's box is made by ${makers}`);
+    if (to.join() !== takers.join()) fault(`${k} stands on lines to ${to}, full's box is taken by ${takers}`);
+    if (K.places.has(k)) fault(`${k} stands on its line and is a box too`);
+  }
+  // each line holds what the two steps' maps held of the value
+  for (const L of carried) {
+    const A = W.pills.get(L.from), B = W.pills.get(L.to);
+    if (!A || !B) { fault(`the line of ${L.value} runs from ${L.from} to ${L.to}, no steps of full`); continue; }
+    if (!eq(L.made, A.C.get(L.value))) fault(`the line of ${L.value} says ${L.from} made it ${JSON.stringify(L.made)}, full's ${JSON.stringify(A.C.get(L.value))}`);
+    if (!eq(L.taken, B.D.get(L.value))) fault(`the line of ${L.value} says ${L.to} took it ${JSON.stringify(L.taken)}, full's ${JSON.stringify(B.D.get(L.value))}`);
+    if (L.n !== (B.Dn?.get(L.value) ?? 1)) fault(`the line of ${L.value} to ${L.to} counts ${L.n}, full's ${B.Dn?.get(L.value) ?? 1}`);
+  }
+  for (const k of said) if (K.places.has(k) && ![...K.pills.values()].some(P => P.D.has(k) || P.C.has(k))) fault(`keeps the box ${k} without a line`);
+  // what a frame says holds for every step in it
+  for (const [id, F] of K.frames) {
+    const S = F.shares;
+    if (!S) continue;
+    const dom = [...K.pills.values()].filter(P => M.programStep(P) && frameOf(P) === id), own = K.pills.get("o:" + F.step);
+    if (!dom.length) fault(`the frame ${id} says what its steps share, and holds none`);
+    for (const Q of dom) {
+      const P = W.pills.get(Q.id), guards = new Set(P.steps.flatMap(s => M.byId.get(M.stepOf(s))?.guards || []));
+      if (S.guards && (!guards.size || S.guards.some(g => !guards.has(g)))) fault(`the frame ${id} says its steps are guarded by ${S.guards}, ${Q.id} is guarded by ${[...guards]}`);
+      if (S.errors && (P.errors || []).join(" + ") !== S.errors.join(" + ")) fault(`the frame ${id} says its steps hand on ${S.errors}, ${Q.id} hands on ${P.errors || "none"}`);
+      if (S.errors && Q.errors) fault(`${Q.id} says the errors its frame says`);
+      if (S.receiver && (!M.treeInfo.get(P.steps[0])?.site?.on_receiver || !P.D.has(S.receiver.key))) fault(`the frame ${id} says its steps run on ${S.receiver.key}, ${Q.id} does not`);
+    }
+    if (S.family) {
+      const ks = [...new Set([...dom.map(Q => W.pills.get(Q.id)), ...(own ? [W.pills.get(own.id)] : [])].filter(Boolean).flatMap(P => [...P.D.keys(), ...P.C.keys()]))].filter(k => /^[tv]:/.test(k) && k !== S.receiver?.key);
+      for (const k of ks) if (M.rankOf(W.places.get(k)?.type)?.stem !== S.family) fault(`the frame ${id} says its lines are ${S.family}, ${k} is not`);
+    }
+  }
+  // a label that leaves the stem of its type to the frames leaves it to frames that say it
+  const users = k => [...K.pills.values()].filter(P => P.D.has(k) || P.C.has(k) || carried.some(L => L.value === k && (L.from === P.id || L.to === P.id)));
+  const leaves = (k, label) => {
+    const stem = M.rankOf(W.places.get(k)?.type)?.stem, full = W.places.get(k).label, bare = full.replace(/ \(\d+\)/, "");
+    if (label === full || label === bare) return;
+    if (!stem || ![full, bare].includes(`${stem} · ${label}`)) { fault(`${k} reads ${label}, full's box ${full}, which is no label less the stem of its type`); return; }
+    for (const P of users(k)) if (K.frames.get(frameOf(P))?.shares?.family !== stem) fault(`${k} leaves ${stem} to the frame of ${P.id}, which does not say it`);
+  };
+  for (const [k, p] of K.places) if (W.places.has(k)) leaves(k, p.label);
+  for (const L of carried) leaves(L.value, L.label.split(" · ").length > 1 && W.places.get(L.value)?.name === L.label.split(" · ")[0] ? `${L.label.slice(L.label.indexOf(" · ") + 3)} · ${W.places.get(L.value).name}` : L.label);
+  if (openings) for (const f of compactOpenings(W, K)) fault(f);
+  return out;
+}
+
+// Compact opened as the page opens it (mathematics.md, "Refinement keeps what it does not refine"), with the view state as it is
+// and compact on. The picture's connections are, for every value on a line or in a box, each step that makes it to each step that
+// takes it, a step whose frame says it runs on a value taking that value from the frame. A family opened refines the values of
+// the family and nothing else: every value on a line stays on it, and a value comes onto a line only where the closed picture
+// drew it in the family's box, the quotient joining it with others of the family into a box no one step made, or one its maker
+// took again. A step opened refines the picture: the connections of the
+// opened one, each step inside the opened step sent to it, are those of the closed one, none lost and none more
+function compactOpenings(W, K) {
+  const out = [], fine = window.atlasPlan?.fine, route = V.route;
+  // a value is named by its key less its type, which opening a family refines (`t:Source@s` is `t:FileSource@s` opened)
+  const named = k => (k.startsWith("t:") ? k.replace(/^t:[^~@]*/, "t:") : k);
+  const wires = C => new Set((C.carried || []).map(L => `${named(L.value)} | ${L.from} | ${L.to}`));
+  const connections = (C, phi) => {
+    const set = new Set();
+    const frameOf = P => { let f = P.parent; if (!P.own) while (f && C.frames.get(f)?.synthetic) f = C.frames.get(f).parent; return f || null; };
+    const says = P => !P.own && M.programStep(P) ? C.frames.get(frameOf(P))?.shares?.receiver?.key : undefined;
+    const carried = C.carried || [];
+    for (const k of new Set([...C.places.keys(), ...carried.map(L => L.value)])) {
+      const on = carried.filter(L => L.value === k);
+      const ms = new Set([...C.pills.values()].filter(P => P.C.has(k)).map(P => P.id).concat(on.map(L => L.from)));
+      const ts = new Set([...C.pills.values()].filter(P => P.D.has(k) || says(P) === k).map(P => P.id).concat(on.map(L => L.to)));
+      for (const m of ms) for (const t of ts) set.add(`${phi(m)} > ${phi(t)}`);
+    }
+    for (const x of [...set]) { const [a, b] = x.split(" > "); if (a === b) set.delete(x); }
+    return set;
+  };
+  const compact = () => { const was = V.compact; V.compact = true; try { return M.plan(); } finally { V.compact = was; } };
+  const families = new Set([...W.places.values()].filter(p => p.type && M.opens(p.type) && !V.open.families.has(p.type)).map(p => M.familyOf(p.type)));
+  for (const f of families) {
+    V.open.families.add(f);
+    try {
+      const O = compact(), a = wires(K), b = wires(O);
+      for (const x of a) if (!b.has(x)) out.push(`opening the family ${f} takes the value off the line ${x}`);
+      // a line the opened picture adds stood in a box of the closed one, made and taken by its two steps, that opening refined
+      const boxed = x => {
+        const [, from, to] = x.split(" | ");
+        return [...K.places.keys()].some(k => K.pills.get(from)?.C.has(k) && K.pills.get(to)?.D.has(k) && !(O.pills.get(from)?.C.has(k) && O.pills.get(to)?.D.has(k)));
+      };
+      for (const x of b) if (!a.has(x) && !boxed(x)) out.push(`opening the family ${f} puts a value on the line ${x}, which stood in no box the opening refined`);
+    } finally { V.open.families.delete(f); }
+  }
+  const under = (s, x) => s === x || s.startsWith(x + "/") || s.startsWith(x + "~") || s.startsWith(x + "|");
+  const closed = new Set(connections(K, id => id));
+  for (const X of [...K.pills.values()].filter(X => !X.own && X.steps.length === 1 && X.steps[0] !== route && fine?.frames.has("n:" + X.steps[0]) && !V.open.steps.has(X.steps[0]))) {
+    const x = X.steps[0];
+    V.open.steps.add(x);
+    try {
+      const O = compact();
+      if (O.pills.has(X.id)) continue;
+      const phi = id => (K.pills.has(id) ? id : O.pills.get(id)?.steps.every(s => under(s, x)) ? X.id : id);
+      const opened = connections(O, phi);
+      for (const c of closed) if (!opened.has(c)) out.push(`opening ${x} loses the connection ${c}`);
+      for (const c of opened) if (!closed.has(c)) out.push(`opening ${x} draws the connection ${c}, which the closed step did not`);
+    } finally { V.open.steps.delete(x); }
+  }
+  return out;
 }
 
 // The picture the page draws is the coarse plan with its siblings that draw alike merged into one box (`siblings`), a quotient
@@ -922,12 +1097,12 @@ function kindFaults() {
 // reads alone (a coordinate it does not read leaves it as it is). A picture opens at its coarsest, so the overview's libraries
 // are a coordinate of what is open (`open.libraries`); a focus draws the types of its own signature, and has its libraries
 // open until the reader closes one, a coordinate of what is closed (`closed.libraries`)
-const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "flag", errors: "flag", receivers: "flag", open: {parts: "set", units: "set", steps: "set", functions: "set", families: "set", places: "set", dirs: "set", classes: "set", bases: "set", flat: "set", libraries: "set"}, closed: {libraries: "set"}};
+const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "flag", errors: "flag", receivers: "flag", compact: "flag", open: {parts: "set", units: "set", steps: "set", functions: "set", families: "set", places: "set", dirs: "set", classes: "set", bases: "set", flat: "set", libraries: "set"}, closed: {libraries: "set"}};
 // the coordinates that are sets of boxes: what the reader opens, and what it closes
 const BOXES = ["open", "closed"];
 // the coordinates each view reads; the others leave its picture as it is
 const READS = {
-  route: ["route", "errors", "receivers", "open.steps", "open.functions", "open.families", "open.places", "open.dirs"],
+  route: ["route", "errors", "receivers", "compact", "open.steps", "open.functions", "open.families", "open.places", "open.dirs"],
   focus: ["focus", "kind", "part", "tests", "errors", "open.units", "open.classes", "open.bases", "open.flat", "open.families", "open.places", "open.dirs", "closed.libraries"],
   overview: ["kind", "part", "tests", "errors", "open.parts", "open.units", "open.classes", "open.bases", "open.flat", "open.families", "open.places", "open.dirs", "open.libraries"],
 };
@@ -945,9 +1120,9 @@ function coordinateFaults() {
   for (const r of Object.values(READS)) for (const c of r) if (!(c.includes(".") ? sets.includes(c) : drawn.includes(c))) out.push(`a view reads ${c}, no coordinate of the law`);
   return out;
 }
-const blank = () => ({route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, ...Object.fromEntries(BOXES.map(g => [g, Object.fromEntries(Object.keys(COORDINATES[g]).map(k => [k, new Set()]))]))});
+const blank = () => ({route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, ...Object.fromEntries(BOXES.map(g => [g, Object.fromEntries(Object.keys(COORDINATES[g]).map(k => [k, new Set()]))]))});
 const setState = S => {
-  V.route = S.route; V.kind = S.kind; V.part = S.part; V.focus = new Set(S.focus); V.tests = S.tests; V.errors = !!S.errors; V.receivers = !!S.receivers;
+  V.route = S.route; V.kind = S.kind; V.part = S.part; V.focus = new Set(S.focus); V.tests = S.tests; V.errors = !!S.errors; V.receivers = !!S.receivers; V.compact = !!S.compact;
   for (const g of BOXES) for (const k of Object.keys(V[g] || {})) V[g][k] = new Set(S[g]?.[k] || []);
 };
 const nameState = S => {
@@ -957,6 +1132,7 @@ const nameState = S => {
   if (S.tests) o.tests = true;
   if (S.errors) o.errors = true;
   if (S.receivers) o.receivers = true;
+  if (S.compact) o.compact = true;
   for (const g of BOXES) for (const [k, v] of Object.entries(S[g] || {})) if (v.size) (o[g] ||= {})[k] = [...v].sort();
   return JSON.stringify(o);
 };
@@ -967,7 +1143,7 @@ const withBoxes = (S, c, boxes) => { const [g, k] = c.split("."); return {...S, 
 function pictureOf(C) {
   try {
     const libraries = [...(C.libraries?.values() || [])].map(L => [L.id, [...L.kids].sort()]).sort();
-    return focusDrawn(C) + JSON.stringify([[...(C.meets?.frames.keys() || [])].sort(), [...(C.fiber || [])].sort(), libraries]);
+    return focusDrawn(C) + JSON.stringify([[...(C.meets?.frames.keys() || [])].sort(), [...(C.fiber || [])].sort(), libraries, C.carried || null]);
   } catch (e) {
     return `a picture without what a plan's image carries: ${e.message}`;
   }
@@ -1257,9 +1433,13 @@ function stateFaults(name, S) {
   setState(S);
   if (view === "overview" || view === "focus") for (const f of homeFaults(F, M.plan(), view)) at(f);
   setState(S);
-  if (READS[view].includes("errors")) for (const f of errorFaults(S)) at(f);
+  // compact draws the errors counted and the receivers named whatever those two say (`compactOf`), so it is held to the full
+  // picture at the same state instead
+  if (READS[view].includes("errors") && !S.compact) for (const f of errorFaults(S)) at(f);
   setState(S);
-  if (READS[view].includes("receivers")) for (const f of receiverFaults(S)) at(f);
+  if (READS[view].includes("receivers") && !S.compact) for (const f of receiverFaults(S)) at(f);
+  setState(S);
+  if (S.compact) for (const f of compactFaults("", true)) at(f);
   setState(S);
   return {out, C: M.plan()};
 }
@@ -1369,7 +1549,7 @@ function viewFaults() {
   const F0 = window.atlasPlan.fine, units = [...F0.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
   for (const tests of [false, true]) for (const U of units.length <= 3 ? [...Array(1 << units.length).keys()].slice(1).map(m => units.filter((_, i) => m & (1 << i))) : [...units.map(u => [u]), ...[...Array(VIEW_SETS).keys()].map(() => drawSet(draw, units)).filter(u => u.length)]) bases.push({...blank(), focus: new Set(U), tests});
   if (units.length) for (const kind of kinds) bases.push({...blank(), kind, focus: new Set([units[0]])});
-  for (const n of [...M.byId.values()].filter(n => n.entry)) bases.push({...blank(), route: n.id});
+  for (const n of [...M.byId.values()].filter(n => n.entry)) bases.push({...blank(), route: n.id}, {...blank(), route: n.id, compact: true});
   const seen = new Map();
   for (const base of bases) {
     setState(base); M.plan();
@@ -1393,8 +1573,9 @@ function viewFaults() {
       if (view === "route" && units.length) other.focus = new Set([units[0]]);
       if (!reads.has("part") && parts.length) other.part = parts[0];
       if (!reads.has("tests")) other.tests = !S.tests;
-      if (!reads.has("errors")) other.errors = !S.errors;
-      if (!reads.has("receivers")) other.receivers = !S.receivers;
+      if (!reads.has("errors") || S.compact) other.errors = !S.errors;
+      if (!reads.has("receivers") || S.compact) other.receivers = !S.receivers;
+      if (!reads.has("compact")) other.compact = !S.compact;
       for (const g of BOXES) for (const k of Object.keys(COORDINATES[g])) if (!reads.has(`${g}.${k}`)) other = withBoxes(other, `${g}.${k}`, ["unread"]);
       setState(other);
       const again = pictureOf(M.plan());
@@ -1448,7 +1629,16 @@ function drawnBeside(route) {
   M.shapesOpen(closed.ranks, true);
   const open = look();
   M.shapesOpen(closed.ranks, false);
-  return {closed, open, button: M.shapesFold(closed.ranks), config: M.receiverReads(route)};
+  // compact: what each frame says its steps share, and each step of the program with its guards and what it leaves to its frame
+  setState({...blank(), route, compact: true});
+  const K = M.plan(), guardsOf = P => [...new Set(P.steps.flatMap(s => M.byId.get(M.stepOf(s))?.guards || []))].sort();
+  const compact = {
+    frames: [...K.frames.values()].filter(f => f.shares).map(f => ({id: f.id, step: f.step, shares: f.shares})),
+    steps: [...K.pills.values()].filter(M.programStep).map(P => ({id: P.id, steps: P.steps, functions: P.steps.map(M.stepOf), parent: P.parent || null, guards: guardsOf(P), framed: P.framed || null, choice: P.choice?.text || null})),
+    lines: (K.carried || []).map(L => L.label),
+  };
+  setState({...blank(), route});
+  return {closed, open, compact, button: M.shapesFold(closed.ranks), config: M.receiverReads(route)};
 }
 if (routes[0] === "--drawn") said(Object.fromEntries(routes.slice(1).map(r => [r, drawnBeside(r)])));
 else if (routes[0] === "--own") said({"@own": {facts: ownArrows(), faults: []}});

@@ -258,6 +258,11 @@ path.pointed{stroke:var(--focus)!important;stroke-width:3px!important}
 svg.glyph{vertical-align:-2px}
 .frame rect.bg{fill:color-mix(in oklab, var(--frame-fill) 55%, transparent);stroke:var(--frame);stroke-width:1.5}
 .frame.choice rect.bg{stroke-dasharray:6 4;stroke:var(--ink-3)}
+.tstep.choice rect.bg{stroke-dasharray:5 3}
+.tstep .title .cond{fill:var(--ink-3);font-weight:400;font-size:10px}
+.frame .ftitle .shares{fill:var(--ink-3);font-weight:400;font-size:10.5px}
+.sedge-label.value{fill:var(--ink-2);pointer-events:auto;cursor:pointer}
+.sedge-label.value:hover,.sedge-label.value.on{fill:var(--ink)}
 .frame.fam rect.bg{fill:color-mix(in oklab, var(--frame-fill) 80%, transparent)}
 .frame .ftitle{font-family:var(--mono);font-size:11.5px;font-weight:600;fill:var(--ink);cursor:pointer}
 #scene.busy{opacity:.5;cursor:progress;transition:opacity .25s .2s}
@@ -284,6 +289,10 @@ svg.glyph{vertical-align:-2px}
 #linetoggle{display:flex;margin:0 6px;border:1.5px solid var(--ink-2)}
 #zoomctl #linetoggle button{border:0;min-width:0;padding:3px 7px;display:flex;align-items:center}
 #zoomctl #linetoggle button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+#densitytoggle{display:flex;margin:0 6px 0 0;border:1.5px solid var(--ink-2)}
+#densitytoggle[hidden]{display:none}
+#zoomctl #densitytoggle button{border:0;min-width:0;padding:3px 8px;font-size:11.5px}
+#zoomctl #densitytoggle button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 aside{border-left:1px solid var(--line);background:var(--panel);overflow:auto;padding:18px 20px 40px}
 aside .empty{color:var(--ink-3);padding-top:40px;text-align:center;line-height:1.6}
 aside .empty b{color:var(--ink-2);display:block;margin-bottom:6px;font-weight:500}
@@ -337,6 +346,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .group-label{font-family:var(--sans);font-size:11px;letter-spacing:.06em;text-transform:uppercase;fill:var(--ink-3)}
 @media (prefers-reduced-motion:no-preference){ .tnode{transition:opacity .18s ease} }
 @media (max-width:900px){ #app{grid-template-columns:1fr 0} aside{display:none} }
+@media (max-width:600px){ #zoomctl{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 28px)} }
 </style>
 <script>/*__PALETTE__*/</script>
 
@@ -361,7 +371,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <div id="fault" role="alert" hidden></div>
     <div id="readstate" role="status" hidden></div>
     <div id="laying" role="status" hidden></div>
-    <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
+    <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
     <div id="resizer" title="drag to resize the inspector"></div>
     <div id="legend"></div>
     <div id="hint"><kbd>shift</kbd>-click a package: focus · double-click: pin · <kbd>space</kbd>: code · <button id="keyshelp" type="button">? more</button></div>
@@ -569,6 +579,13 @@ document.getElementById("fit").onclick = () => fit(true);
   const pick = round => () => { if (roundLines === round) return; roundLines = round; setPref("atlas.lines", round ? "round" : "square"); say(); render(); };
   sq.onclick = pick(false); rd.onclick = pick(true); say();
   takePref.lines = round => { if (roundLines !== round) { roundLines = round; say(); render(); } }; }
+// how dense a route is drawn: full, or compact (`compactOf`); part of the view, so of the address, and shown where a route is
+const sayDensity = () => {
+  document.getElementById("densitytoggle").hidden = !V.route || !!DIFF;
+  document.getElementById("densityfull").setAttribute("aria-pressed", !V.compact);
+  document.getElementById("densitycompact").setAttribute("aria-pressed", V.compact);
+};
+for (const [id, on] of [["densityfull", false], ["densitycompact", true]]) document.getElementById(id).onclick = () => { if (V.compact === on) return; V.compact = on; plaatFit = true; render(); };
 document.getElementById("zin").onclick = () => svg.transition().duration(150).call(zoom.scaleBy, 1.25);
 document.getElementById("zout").onclick = () => svg.transition().duration(150).call(zoom.scaleBy, 0.8);
 document.getElementById("zone").onclick = () => { const t = d3.zoomTransform(svg.node()); svg.transition().duration(200).call(zoom.transform, d3.zoomIdentity.translate(t.x, t.y).scale(1)); };
@@ -806,6 +823,7 @@ const viewData = () => {
   if (V.tests) o.tests = true;
   if (V.errors) o.errors = true;
   if (V.receivers) o.receivers = true;
+  if (V.compact) o.compact = true;
   const open = {};
   for (const [k, set] of Object.entries(V.open)) if (set.size) open[k] = [...set];
   if (Object.keys(open).length) o.open = open;
@@ -822,6 +840,7 @@ function setView(o) {
   V.tests = !!o.tests;
   V.errors = !!o.errors;
   V.receivers = !!o.receivers;
+  V.compact = !!o.compact;
   for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
   for (const k of Object.keys(V.closed)) V.closed[k] = new Set((o.closed || {})[k] || []);
   entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
@@ -1018,10 +1037,16 @@ async function renderPlaat(mine) {
     return {places, pills, frames, roles, home, fine, oracle, calling: A.calling || B.calling};
   };
   // the union's siblings that draw alike are one pill and its places are ordered on the disk, as each plan's are (`quotients`)
-  const {places, pills, frames, roles, home, fine, oracle, calling: planCalls, meets, errors: counted} = DIFF ? quotients(unite()) : plan();
+  const {places, pills, frames, roles, home, fine, oracle, calling: planCalls, meets, errors: counted, carried} = DIFF ? quotients(unite()) : plan();
+  // a route drawn compact (`compactOf`): what its frames share on their titles, a value passed on on its line, top to bottom
+  const compact = !!carried;
+  // the least size of a frame, width by height: ELK's layered reads a frame's minimum in the direction it lays out, so a
+  // picture laid out top to bottom hands it height by width
+  const minSize = (w, h) => (compact ? `(${h},${w})` : `(${w},${h})`);
   // the errors of this picture, counted on its steps or drawn as boxes
   pictureRuns = !DIFF && [...pills.values(), ...frames.values()].some(B => B.runsOn?.length);
-  pictureRanks = DIFF ? [] : ranksIn(places);
+  // the shapes of the values in boxes and of those on their lines
+  pictureRanks = DIFF ? [] : ranksIn(new Map([...places, ...(carried || []).map(L => [L.value, {type: L.type}])]));
   pictureErrors = DIFF ? [] : V.errors ? [...new Set([...places.values()].filter(p => p.err).map(p => p.label))].sort() : counted || [];
   // Storage quotients are computed on the visible fiber. A singleton keeps its concrete
   // expression; an opened quotient retains a frame around the same members.
@@ -1270,7 +1295,7 @@ async function renderPlaat(mine) {
     const F = worldFrames.get(id), opts = constraint ? {"elk.layered.layering.layerConstraint": constraint} : {};
     if (!F) return leaf(id, placeW({...places.get(id), label: sideLabel(places.get(id)) + (places.get(id).twin ? TWIN : "")}, 40), 36, opts);
     const n = frameNode(id, 36); Object.assign(n.layoutOptions, opts);
-    n.layoutOptions["elk.nodeSize.minimum"] = `(${textW(sideLabel(F) + (F.twin ? TWIN : "")) + 50},70)`;
+    n.layoutOptions["elk.nodeSize.minimum"] = minSize(textW(sideLabel(F) + (F.twin ? TWIN : "")) + 50, 70);
     for (const k of F.kids) n.children.push(worldFrames.has(k) ? worldNode(k) : leaf(k, placeW(places.get(k), 40), 36));
     return n;
   };
@@ -1303,7 +1328,17 @@ async function renderPlaat(mine) {
   // steps: frames hold their own steps, in call order
   const holder = pid => pid ? nodeOf.get(pid) : root;
   // a frame is at least as wide as its title, a choice's with what decides its branches
-  const titled = (n, F) => Object.assign(n.layoutOptions, {"elk.nodeSize.constraints": "MINIMUM_SIZE", "elk.nodeSize.minimum": `(${textW((F.synthetic ? "" : "▾ ") + F.title + (F.errors?.length ? countedText(F.errors) : "") + (F.whens || []).map(([, w]) => `  ● ${w}`).join(""), 7.2) + 34},60)`});
+  const titled = (n, F) => Object.assign(n.layoutOptions, {"elk.nodeSize.constraints": "MINIMUM_SIZE", "elk.nodeSize.minimum": minSize(textW((F.synthetic ? "" : "▾ ") + F.title + (F.errors?.length && !sharesErrors(F) ? countedText(F.errors) : "") + sharesText(F) + (F.whens || []).map(([, w]) => `  ● ${w}`).join(""), 7.2) + 34, 60)});
+  // what every step of a frame shares, said once after its title (`compactOf`): the value they run on, their guard, the errors
+  // they hand on, the stem of the type of their lines. A frame whose own arrow hands on the same errors says them once
+  const sharesText = F => {
+    const S = F.shares;
+    if (!S) return "";
+    const n = S.errors?.length;
+    return (F.errors?.length && !sharesErrors(F) ? " · " : "  ") + [S.receiver && `${S.receiver.name}: ${typeLabel(S.receiver.type)}`, S.guards && "guarded", n && `+${n} error ${n === 1 ? "type" : "types"}`, S.family].filter(Boolean).join(" · ");
+  };
+  const guardNames = gs => gs.map(g => byId.get(g)?.name || g.split(".").pop()).join(", ");
+  const sharesErrors = F => !!F.shares?.errors && F.shares.errors.join(" + ") === (F.errors || []).join(" + ");
   // the errors a step hands on, counted on it: a click draws the errors of the picture as boxes
   const countedText = errors => `  +${errors.length} error ${errors.length === 1 ? "type" : "types"}`;
   const countedMark = (text, errors) => {
@@ -1324,7 +1359,8 @@ async function renderPlaat(mine) {
   const pillLabel = P => {
     if (P.own && P.steps[0].startsWith("part:")) { const rs = requesters(P.steps[0].slice(5)); return rs.length <= 2 ? rs.join(", ") : `${rs.slice(0, 2).join(", ")} +${rs.length - 2}`; }
     if (P.own) return stepLabel(P.steps[0]);
-    const ns = [...new Set(P.steps.map(st => onValue(stepLabel(st), P.runsOn)))], text = ns.length <= 2 ? ns.join(", ") : `${ns.slice(0, 2).join(", ")} +${ns.length - 2}`;
+    // a step of a frame that says what it runs on is named without its class (`perturb`)
+    const ns = [...new Set(P.steps.map(st => (P.framed?.receiver ? nameOf(byId.get(stepOf(st))) : onValue(stepLabel(st), P.runsOn))))], text = ns.length <= 2 ? ns.join(", ") : `${ns.slice(0, 2).join(", ")} +${ns.length - 2}`;
     const alts = P.steps.length === 1 && !stepOf(P.steps[0]).startsWith("op:") ? oneOf(P.steps[0]) : 0;
     return (P.steps.some(st => treeInfo.get(st)?.recursive) ? "↻ " : P.steps.some(openable) || !V.route ? "▸ " : "") + text + (alts ? ` · one of ${alts}` : "") + (P.folded ? ` · +${P.folded} types` : "");
   };
@@ -1339,8 +1375,8 @@ async function renderPlaat(mine) {
     }
     P.interior = !P.own && ([...P.D.values(), ...P.C.values()].some(Boolean));
     // what the step's function is defined under (`@checked`), and the errors it hands on, counted (`foldErrors`)
-    P.guards = DIFF || P.own ? [] : [...new Set(P.steps.flatMap(s => byId.get(stepOf(s))?.guards || []))];
-    P.marks = (P.guards.length ? "  guarded" : "") + (P.errors?.length ? countedText(P.errors) : "");
+    P.guards = DIFF || P.own || P.framed?.guards ? [] : [...new Set(P.steps.flatMap(s => byId.get(stepOf(s))?.guards || []))];
+    P.marks = (P.choice ? `  ${P.choice.text}` : "") + (P.guards.length ? "  guarded" : "") + (P.errors?.length ? countedText(P.errors) : "");
     // the own arrow of an opened step is its border: a point on the frame's right edge, where what the body gives back leaves it
     if (P.border) { holder(P.parent).children.push(leaf(P.id, 12, 12, {"elk.layered.layering.layerConstraint": "LAST"})); continue; }
     holder(P.parent).children.push(leaf(P.id, Math.max((P.interior ? 48 : 24) + textW(P.label + P.marks, 6.9), tagsWidth(P.inside) + 2 * 13), P.interior ? 34 : 26));
@@ -1392,7 +1428,7 @@ async function renderPlaat(mine) {
   const edgeInfo = new Map(), dropped = [], besides = [], addEdge = (a, b, info) => {
     if (a === b) return;
     if (!nodeOf.has(a) || !nodeOf.has(b)) { dropped.push(`${a}>${b}`); return; }
-    const id = `${a}>${b}` + (info.uses ? "~calls" : info.back ? "~back" : info.reach ? "~reach" : "");
+    const id = `${a}>${b}` + (info.uses ? "~calls" : info.back ? "~back" : info.reach ? "~reach" : "") + (info.value ? "~v:" + info.value : "");
     // in a union, a line is in the readings that draw it
     if (edgeInfo.has(id)) { const e = edgeInfo.get(id); e.n = (e.n || 1) + (info.n || 1); if (info.was != null) e.was = (e.was || 0) + info.was; if (e.sides && info.sides) info.sides.forEach(s => e.sides.add(s)); return; }
     edgeInfo.set(id, {...info, a, b, sides: info.sides && new Set(info.sides)});
@@ -1426,6 +1462,14 @@ async function renderPlaat(mine) {
       for (const [reach, n, sides, was] of channels(P, "C", r, k)) addEdge(P.id, twinOf.get(k) || k, {reach, hue: P.hue, sides, n, was, ...(open ? {label: "?", title: "the code does not say which way the data goes"} : {})});
     });
     if (P.backTo) addEdge(P.id, P.backTo, {back: true, hue: P.hue, sides: P.sides, ...(P.said ? {label: P.said} : {})});
+  }
+  // a value passed on stands on its line (`compactOf`): a line from the step that makes it to each step that takes it, the
+  // value's label on the first of them, beside the line
+  const labelled = new Set();
+  for (const L of carried || []) {
+    const first = !labelled.has(L.value);
+    labelled.add(L.value);
+    addEdge(L.from, L.to, {hue: L.hue, reach: L.taken, n: L.n, value: L.value, carried: L, ...(first ? {label: L.label} : {})});
   }
   // code that calls other code: a dotted line, from the caller. The calls are a channel of their own,
   // drawn whatever data also joins the two: a quotient keeps the image of a relation, and "calls while
@@ -1510,7 +1554,7 @@ async function renderPlaat(mine) {
   // that no line orders. The overview is four columns (`COLUMNS`): what the packages read, the packages, the types, what
   // they write; a place they read and write stands in the first, its twin in the last
   const columnOf = c => (["in", "both"].includes(roleAt.get(c.id)) ? "in" : roleAt.get(c.id) === "out" ? "out" : isType(c.id) ? "type" : "code");
-  layOut(root, {loose: (columns || !!V.focus.size) && !DIFF, columnOf: columns ? columnOf : null});
+  layOut(root, {loose: (columns || !!V.focus.size) && !DIFF, columnOf: columns ? columnOf : null, down: compact});
   let layout;
   laying(root, () => mine === undefined || mine === renderSeq);
   try { layout = await laidOut(root); } catch (err) { if (err === SUPERSEDED) return; throw err; }
@@ -1525,7 +1569,8 @@ async function renderPlaat(mine) {
   const parentOf = new Map(); const walkPar = n => { for (const c of n.children || []) { parentOf.set(c.id, n.id); walkPar(c); } }; walkPar(layout);
   const focused = V.focus.size && !V.route;
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = V.route ? `Route · ${entryTitle(V.route)}` : focused ? `Focus · ${[...V.focus].sort().map(unitLabel).join(", ")}` : (V.part ? `${V.part} by package` : multi ? `${PARTS.length} parts` : `${D.root} by package`) + (V.kind ? ` · the code of its ${KIND_LABEL[V.kind]} routes` : "");
-  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = V.route ? `${short(V.route)} · what it finds on the left, what it leaves on the right · click a pill to open it, a frame's title to close it, double-click a box to pin its lines`
+  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = V.route && compact ? `${short(V.route)} · what it finds at the top, what it leaves at the bottom · a value passed on stands on its line`
+    : V.route ? `${short(V.route)} · what it finds on the left, what it leaves on the right · click a pill to open it, a frame's title to close it, double-click a box to pin its lines`
     : focused ? "what is in focus, the types it takes and gives and the places it touches; the rest of the code on either side · shift-click a package or a class inside it to narrow the focus to it, one of the rest to add it"
     : multi && !V.part ? "each part from what it finds to what it leaves; one part's requests are another's HTTP · click a part to open it"
     : "each package from what its own code finds to what it leaves, joined by the types that cross between packages; a dotted line where one calls another · click a package to open it, shift-click to focus on it, double-click a box to pin its lines";
@@ -1552,7 +1597,7 @@ async function renderPlaat(mine) {
     for (const k of worldFrames.get(id)?.kids || []) { ids.add(k); lit.add(k); }
     // a frame lights as the box it opened: the lines that end at it or at anything inside it
     if (isFrame(id)) for (const k of [id, ...pos.keys()]) if (k === id || within(k, id)) { ids.add(k); lit.add(k); }
-    for (const e of edgeEls) if (ids.has(e.a) || ids.has(e.b)) { e.els.forEach(x => x.classList.add("on")); lit.add(e.a); lit.add(e.b); }
+    for (const e of edgeEls) if (ids.has(e.a) || ids.has(e.b) || ids.has(e.value)) { e.els.forEach(x => x.classList.add("on")); lit.add(e.a); lit.add(e.b); if (e.value) lit.add(e.value); }
     for (const [k, x] of nodeEls) if (lit.has(k)) x.classList.add("on");
     g.classList.add("focus");
   };
@@ -1610,7 +1655,11 @@ async function renderPlaat(mine) {
     if (F.hue) r.setAttribute("style", `stroke:${hueVar(F.hue)}`);
     if (isFam) el("rect", {x: 0, y: 0, width: 5, height: P.h, fill: F.hue || hueOf(null)}, grp);
     const title = el("text", {class: "ftitle", x: 14, y: 20}, grp); title.textContent = (F.synthetic ? "" : "▾ ") + onValue(F.title, F.runsOn);
-    if (F.errors?.length) countedMark(title, F.errors);
+    if (F.errors?.length && !sharesErrors(F)) countedMark(title, F.errors);
+    if (F.shares) {
+      const t = el("tspan", {class: "shares"}, title); t.textContent = sharesText(F);
+      el("title", {}, t).textContent = "what every step in this frame shares, said once here; a step that differs says it itself" + (F.shares.guards ? ` · guarded: ${F.shares.guards.length ? `every step defined under ${guardNames(F.shares.guards)}` : "every step defined under a guard of its own"}${(F.shares.besides || []).map(([id, gs]) => `; ${(pills.get(id)?.label || id).replace(/^[▸↻] /, "")} also under ${guardNames(gs)}`).join("")}` : "") + (F.shares.errors ? ` · can hand on ${F.shares.errors.join(", ")}` : "");
+    }
     for (const [h, w] of F.whens || []) { const t = el("tspan", {}, title); t.textContent = `  ● ${w}`; t.style.fill = hueVar(h); }
     if (DIFF && !isFam) {
       const st = wholeRoute ? null : standing(F.sides, !!F.step && (isBlock(F.step) ? borderOf(id) : stepChanged([F.step])));
@@ -1627,6 +1676,22 @@ async function renderPlaat(mine) {
     });
     place(grp, id, (from, to) => { if (!from.fresh) d3.select(r).attr("width", from.w).attr("height", from.h).transition().duration(DUR).attr("width", to.w).attr("height", to.h); });
   }
+  // the label of a value on its line is that value: pointing at it lights its lines, a click does what a click on its box does
+  // (`compactOf`), a double-click pins its lines
+  const valueLabel = (tx, L) => {
+    tx.classList.add("value");
+    el("title", {}, tx).textContent = `${L.title} · made by the step above, taken by the steps its line runs to`;
+    pointable(tx, L.value);
+    tx.addEventListener("mouseenter", () => { hoverTarget = () => { if (L.type) selectType(L.type); }; });
+    tx.addEventListener("mouseleave", () => { hoverTarget = null; });
+    clicks(tx, () => {
+      const tid = L.type;
+      plaatAnchor = L.from;
+      if (!tid) return;
+      if (opens(tid) && !V.open.families.has(tid)) { V.open.families.add(tid); render(); }
+      else if (byId.has(tid)) select(tid);
+    }, () => pin(L.value));
+  };
   // edges, faded in once the boxes have moved
   const interiors = new Set([...pills.values()].filter(P => P.interior).map(P => P.id));
   for (const e of layout.edges || []) {
@@ -1670,11 +1735,12 @@ async function renderPlaat(mine) {
         const tx = el("text", {class: "sedge-label" + (l.text === bundle ? " bundle" : ""), x: l.x + c.x + l.width / 2, y: l.y + c.y + 10, "text-anchor": "middle"}, eg);
         tx.textContent = l.text;
         if (l.text === bundle) sided(tx, again && {a: "×" + info.was, b: "×" + (info.n ?? 1)});
+        if (info.carried && l.text === info.label) valueLabel(tx, info.carried);
         els.push(tx);
       }
       const st = reusedBox(ea) && reusedBox(eb) ? null : standing(info.sides, again);
       if (st) for (const x of els) x.classList.add("d-" + st);
-      edgeEls.push({a: ea, b: eb, els, kind: info.uses ? "calls" : info.back ? "hands back" : info.reach ? "reaches" : "data"});
+      edgeEls.push({a: ea, b: eb, els, kind: info.uses ? "calls" : info.back ? "hands back" : info.reach ? "reaches" : "data", ...(info.value ? {value: info.value} : {})});
       if (DUR) for (const x of [p, head]) d3.select(x).attr("opacity", 0).transition().delay(DUR * .7).duration(DUR * .6).attr("opacity", 1);
     }
   }
@@ -1694,7 +1760,7 @@ async function renderPlaat(mine) {
   // pills
   for (const P of pills.values()) {
     if (!pos.has(P.id)) continue;
-    const Q = pos.get(P.id), grp = el("g", {class: "tstep" + (P.own ? " own" : "") + (stepOf(P.steps[0]).startsWith("op:") ? " op" : "") + (P.steps.length === 1 ? prophecyClass(byId.get(stepOf(P.steps[0]))) : ""), "data-id": stepOf(P.steps[0]), "data-layout-id": P.id}, ng);
+    const Q = pos.get(P.id), grp = el("g", {class: "tstep" + (P.own ? " own" : "") + (P.choice ? " choice" : "") + (stepOf(P.steps[0]).startsWith("op:") ? " op" : "") + (P.steps.length === 1 ? prophecyClass(byId.get(stepOf(P.steps[0]))) : ""), "data-id": stepOf(P.steps[0]), "data-layout-id": P.id}, ng);
     pointable(grp, P.id);
     // what a peek shows of a pill: its step (or steps), a package's module, the focus around the rest
     const shows = () => {
@@ -1717,6 +1783,11 @@ async function renderPlaat(mine) {
     if (P.hue) r.setAttribute("style", `stroke:${hueVar(P.hue)};stroke-width:1.6`);
     const label = el("text", {class: "title", x: P.interior ? 24 : 11, y: Q.h / 2 + 4}, grp);
     label.textContent = P.label;
+    // a choice of one step is the step, dashed, with what decides it after its name (`compactOf`)
+    if (P.choice) {
+      const t = el("tspan", {class: "cond"}, label); t.textContent = `  ${P.choice.text}`;
+      el("title", {}, t).textContent = `${P.choice.title}: the step runs only then; the choice holds this step alone`;
+    }
     if (P.guards.length) {
       const t = el("tspan", {class: "guard"}, label); t.textContent = "  guarded";
       el("title", {}, t).textContent = `defined under ${P.guards.map(g => byId.get(g)?.name || g.split(".").pop()).join(", ")}: every call of it runs inside that`;
@@ -1877,6 +1948,11 @@ async function renderPlaat(mine) {
     tx = Math.min(Math.max(tx, pad - k * a1.x), W - pad - k * (a1.x + a1.w));
     ty = Math.min(Math.max(ty, top + pad - k * a1.y), H - pad - k * (a1.y + a1.h));
     t1 = d3.zoomIdentity.translate(tx, ty).scale(k);
+  } else if ((plaatFit || !pos.size) && compact) {
+    // a compact route runs downward and is read by scrolling down: it opens as wide as the window takes it, at most at its own
+    // size, its top at the top of the scene; `fit` still fits it whole
+    const k = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), 1));
+    t1 = d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, top + pad - k * y0).scale(k);
   } else if (plaatFit || !pos.size) {
     t1 = d3.zoomIdentity.translate(W / 2 - fitK * (x0 + x1) / 2, top + (H - top - foot) / 2 - fitK * (y0 + y1) / 2).scale(fitK);
   }
@@ -1928,7 +2004,9 @@ function crumbs() {
   if (!V.route && OWN.some(n => has(n) && testCode(n)))
     fold("tests", !V.tests, V.tests ? "leave the test code out: the program alone" : "draw the test code too: tests, test modules and what they touch", () => { V.tests = !V.tests; });
   // errors that are only handed on are counted on the box that hands them on; shown where there are errors
-  if (!DIFF && pictureErrors.length)
+  // compact closes them all (`compactOf`): their switches stand in full
+  const folding = !(V.route && V.compact);
+  if (!DIFF && folding && pictureErrors.length)
     fold(`error types · ${pictureErrors.length}`, !V.errors, V.errors ? "count the errors a box hands on, on the box: " + pictureErrors.join(", ") : "draw each error a box hands on as a box: " + pictureErrors.join(", "), () => { V.errors = !V.errors; });
   // shaped arrays stand in their rank families (`Float Tensor · 2D`); one button opens every one into its shapes
   // (`batch × dim`) and closes them again; shown where the picture has a rank family
@@ -1937,7 +2015,7 @@ function crumbs() {
     fold(`shapes · ${pictureRanks.length}`, shut, shut ? "open every rank family into its shapes, each axis by the name its signature gives it (batch × dim)" : "close the shapes into their rank families (Float Tensor · 2D)", () => shapesOpen(pictureRanks, shut));
   }
   // what a step runs on is said by its name; shown where the picture has such a step
-  if (V.route && !DIFF && (V.receivers || pictureRuns))
+  if (V.route && !DIFF && folding && (V.receivers || pictureRuns))
     fold("runs on, by name", !V.receivers, V.receivers ? "name a step by the value it runs on (model.forward), without a line from that value" : "draw a line from each value to the steps that run on it", () => { V.receivers = !V.receivers; });
   if (V.focus.size && !V.route) for (const L of V.closed.libraries) fold(L, true, "open this library into its types", () => V.closed.libraries.delete(L));
   // a package of modules is opened by module or by base class: two quotients of the same functions, the reader's to pick
@@ -2360,6 +2438,7 @@ async function render() {
   hideAsks();
   shownUnits = new Set();
   entrySel.style.display = view === "plaat" ? "" : "none";
+  sayDensity();
   crumbs();
   writeView();
   // the legend first: the picture is fitted above it, and once more where the picture gave the legend another height
@@ -2372,7 +2451,7 @@ async function render() {
   // the path of a focus and the folds of a picture are facts of its plan (`focusBase`, `foldErrors`)
   if (view === "plaat") crumbs();
   legend();
-  if (fitted && !userZoomed && footHeight() !== foot) fit();
+  if (fitted && !userZoomed && footHeight() !== foot && !(V.compact && V.route && !DIFF)) fit();
   relabel();
   if (selected) scene.node().querySelectorAll(`[data-id="${CSS.escape(selected)}"]`).forEach(x => x.classList.add("selected"));
   if (D.served) { markNotes(); report(); }

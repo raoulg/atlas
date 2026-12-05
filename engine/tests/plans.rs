@@ -594,7 +594,8 @@ fn an_opened_group_holds_its_files_as_the_disk_folds_them() {
 /// What the page draws of a program's routes beside their plans, as `plans.mjs --drawn` reads it.
 fn drawn(program: &Path, routes: &[&str]) -> serde_json::Value {
     let file =
-        std::env::temp_dir().join(format!("atlas-drawn-{}-{}.json", std::process::id(), program.file_name().unwrap().to_string_lossy()));
+        // named by the whole path: two tests running at once may each draw a side named `clean`
+        std::env::temp_dir().join(format!("atlas-drawn-{}-{}.json", std::process::id(), program.to_string_lossy().replace(['/', '\\', ':'], "_")));
     std::fs::write(&file, data(program)).expect("writes the data");
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let out = Command::new("node")
@@ -666,4 +667,43 @@ fn a_design_draws_its_configuration_its_options_and_its_shapes() {
     assert!(!titles.is_empty() && titles.iter().all(|t| !t.starts_with("option")), "a bare condition names no option: {titles:?}");
     let single = drawn(&pairs.join("single"), &["scales.design.Scale.forward"]);
     assert_eq!(single["scales.design.Scale.forward"]["button"], false, "one family of one shape: opening tells nothing, no button");
+}
+
+/// What every arrow of a frame shares is the frame's, and a value one step makes and another takes stands on its line
+/// (mathematics.md; #484), on the pair `stages`: the clean side defines every stage under one wrapper, so drawn compact the
+/// route's frame says the wrapper once and no stage says it again; the shortcut leaves `clip` out from under it, so the frame
+/// says no wrapper, and each stage that has one says it itself. On both sides the readings each stage hands the next stand
+/// on the lines between them.
+#[test]
+fn a_frame_says_once_what_every_step_in_it_shares() {
+    let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/stages/python");
+    let route = "pipeline.main";
+    let field =
+        |v: &serde_json::Value, f: &str| -> Vec<serde_json::Value> { v[route]["compact"][f].as_array().cloned().unwrap_or_default() };
+    let guarded = |s: &serde_json::Value| s["guards"].as_array().is_some_and(|g| !g.is_empty());
+
+    let clean = drawn(&pairs.join("clean"), &[route]);
+    let frames = field(&clean, "frames");
+    let frame = frames.iter().find(|f| f["shares"]["guards"].is_array()).unwrap_or_else(|| panic!("a frame says the wrapper: {frames:?}"));
+    assert!(
+        frame["shares"]["guards"].as_array().unwrap().iter().any(|g| g == "pipeline.timed"),
+        "the frame names the wrapper every stage is defined under: {frame}"
+    );
+    let steps = field(&clean, "steps");
+    assert!(steps.len() >= 4 && steps.iter().all(guarded), "every stage is guarded: {steps:?}");
+    assert!(steps.iter().all(|s| s["framed"]["guards"] == true), "no stage says the wrapper again: {steps:?}");
+    assert!(!field(&clean, "lines").is_empty(), "the readings stand on the lines between the stages");
+
+    let bare = drawn(&pairs.join("shortcut"), &[route]);
+    let frames = field(&bare, "frames");
+    assert!(frames.iter().all(|f| !f["shares"]["guards"].is_array()), "one stage is unguarded: no frame says a wrapper: {frames:?}");
+    let steps = field(&bare, "steps");
+    let clip =
+        steps.iter().find(|s| s["functions"].to_string().contains("pipeline.clip")).unwrap_or_else(|| panic!("clip is a stage: {steps:?}"));
+    assert!(!guarded(clip), "clip is defined under no wrapper: {clip}");
+    assert!(
+        steps.iter().filter(|s| guarded(s)).count() >= 3 && steps.iter().filter(|s| guarded(s)).all(|s| s["framed"]["guards"] != true),
+        "each guarded stage says its wrapper itself: {steps:?}"
+    );
+    assert!(!field(&bare, "lines").is_empty(), "the readings stand on the lines between the stages");
 }
