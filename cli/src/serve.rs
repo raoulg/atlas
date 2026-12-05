@@ -446,10 +446,11 @@ fn stamps(repo: &Path, opts: &Options) -> Result<Stamps> {
 }
 
 /// What `graph` defines in the files under `root`, by their paths from it: a library's code is not
-/// the repository's, and has no file in it.
+/// the repository's, and has no file in it; a composition is what a field runs, which the code defines no symbol of.
 fn facts(root: &Path, graph: &atlas_engine::model::Graph) -> Facts {
+    use atlas_engine::model::NodeKind;
     let mut facts = Facts::new();
-    for n in graph.nodes.iter().filter(|n| n.kind != atlas_engine::model::NodeKind::External) {
+    for n in graph.nodes.iter().filter(|n| !matches!(n.kind, NodeKind::External | NodeKind::Composition)) {
         let Ok(rel) = Path::new(&n.file).strip_prefix(root) else { continue };
         let fact =
             json!({"id": n.id, "name": n.name, "kind": n.kind, "line": n.span.map(|s| s.0), "entry": n.entry.as_ref().map(|e| &e.kind)});

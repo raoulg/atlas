@@ -2296,7 +2296,8 @@ function legend() {
   L.appendChild(help);
 }
 const dl = document.getElementById("symbols");
-for (const n of OWN) if (n.kind !== "external" && n.kind !== "method") { const o = document.createElement("option"); o.value = short(n.id); dl.appendChild(o); }
+// a composition is a step a field runs, no symbol the code defines
+for (const n of OWN) if (n.kind !== "external" && n.kind !== "method" && n.kind !== "composition") { const o = document.createElement("option"); o.value = short(n.id); dl.appendChild(o); }
 // how long the picture takes to come to rest after a render: its boxes move, then fade in
 const SETTLED = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
 // the picture moved so that the box drawn as `id` stands in the middle
