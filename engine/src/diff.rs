@@ -554,9 +554,15 @@ fn same_node(ia: &Index, na: &Node, ib: &Index, nb: &Node, types: &[(String, Str
         NodeKind::Function | NodeKind::Method => arrow(ia, na, types).1 == arrow(ib, nb, &[]).1,
         NodeKind::Class | NodeKind::External => typed(ia, &na.id) == typed(ib, &nb.id),
         NodeKind::Module => true,
-        // a composition is what it runs, in order
+        // a composition is what it runs, at which place; a choice's number counts the constructor's choices, which an edit
+        // elsewhere in it moves
         NodeKind::Composition => {
-            na.bound.as_ref().map(|b| (&b.container, &b.members)) == nb.bound.as_ref().map(|b| (&b.container, &b.members))
+            let runs = |n: &Node| {
+                n.bound
+                    .as_ref()
+                    .map(|b| (b.container.clone(), b.members.iter().map(|m| (m.name.clone(), m.at, m.optional)).collect::<Vec<_>>()))
+            };
+            runs(na) == runs(nb)
         }
     }
 }

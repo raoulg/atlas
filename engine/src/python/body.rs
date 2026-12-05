@@ -1462,6 +1462,7 @@ fn link_body<'t>(
         store.ext_node(&t);
     }
     store.containers.extend(read.containers);
+    store.gives_when_called.extend(read.gives_when_called);
     for t in read.used {
         store.used.insert((id.to_string(), t));
     }
@@ -1504,6 +1505,8 @@ struct Read<'t> {
     /// The library classes built whose instances run what they were built of in order, each with the parameter that
     /// holds the members (`knowledge::PYTHON_RUNS_IN_ORDER`).
     containers: Vec<(String, crate::model::Members)>,
+    /// The library classes built whose instances are arrows, each with what a call of one gives, where ty knows it.
+    gives_when_called: Vec<(String, String)>,
     exits: bool,
 }
 
@@ -1873,7 +1876,14 @@ impl<'a, 't> Body<'a, 't> {
             self.library_values.extend(gives.iter().map(|g| g.name.clone()).filter(|n| !n.is_empty()));
         }
         match callee {
-            Some(Callee::Def(t)) => self.own(steps, c, &t, receiver, called.then_some(fnode), hands, gives),
+            Some(Callee::Def(t)) => {
+                // a class of the program's whose instance is an arrow, built: what a call of it gives
+                let called_gives = self.seen.facts.and_then(|f| f.gives_when_called(Seen::range(fnode)));
+                if let Some(ty) = called_gives.and_then(|v| self.seen.drawn(v, self.ext).into_iter().next()) {
+                    self.read.gives_when_called.push((t.clone(), ty));
+                }
+                self.own(steps, c, &t, receiver, called.then_some(fnode), hands, gives)
+            }
             None if on_library => {
                 // a step where the body names what it gives; else what it gives goes into the code around it
                 if !assigned.is_empty() {
@@ -1894,11 +1904,12 @@ impl<'a, 't> Body<'a, 't> {
                 // Python's own, compute what it gives
                 if arrow {
                     // what the value runs is what was bound to it: the graph settles it once every body is read
-                    // (`builder::compositions`); the step is named as the code writes the call until then
-                    // what the value gives is what the method it runs gives, which ty reads only where the method is named
-                    // (`self.linear.forward(x)`, not `self.linear(x)`): read of neither form, so that the two say the same
-                    let gives: Vec<Held> =
-                        gives.into_iter().filter(|g| !g.name.is_empty()).map(|g| Held::new(String::new(), g.name)).collect();
+                    // (`builder::compositions`); the step is named as the code writes the call until then. What it gives
+                    // is what the method it runs is annotated to return, in either form (`self.linear(x)`,
+                    // `self.linear.forward(x)`, `pytypes`). What a returned call gives without a name is what the body gives
+                    // back, which its own arrow carries
+                    let returned = parent(c).is_some_and(|p| p.kind() == "return_statement");
+                    let gives: Vec<Held> = gives.into_iter().filter(|g| !g.name.is_empty() || !returned).collect();
                     let value = by_name.unwrap_or(fnode);
                     steps.arrow_called(c, &written(value, self.src), value, hands, gives);
                     self.library(steps, c, fnode, Some(lib));
@@ -1911,6 +1922,10 @@ impl<'a, 't> Body<'a, 't> {
                     self.read.new_ext.push(class.clone());
                     if let Some(m) = self.members_of(c) {
                         self.read.containers.push((class.clone(), m));
+                    }
+                    let called = self.seen.facts.and_then(|f| f.gives_when_called(Seen::range(fnode)));
+                    if let Some(ty) = called.and_then(|v| self.seen.drawn(v, self.ext).into_iter().next()) {
+                        self.read.gives_when_called.push((class.clone(), ty));
                     }
                     let op = class.rsplit('.').next().unwrap_or("").to_string();
                     let gives = match gives.iter().find(|g| g.ty == class || g.ty.is_empty()) {

@@ -555,9 +555,8 @@ impl Members {
 }
 
 /// What a composition is bound to and built of (`Node::bound`): the constructor that binds it, the field, as the code
-/// writes it (`self.block`), the class of the container that runs its members (`ext:torch.Sequential`), and the
-/// members' classes, by their names, in the order they run: what a view says of it on one line
-/// (`block  Linear → GELU`).
+/// writes it (`self.block`), the class of the container that runs its members (`ext:torch.Sequential`), and its
+/// members, one per step of the composition and in the order of its steps.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq)]
 #[ts(export)]
 pub struct Bound {
@@ -565,7 +564,24 @@ pub struct Bound {
     pub field: String,
     pub written: String,
     pub container: String,
-    pub members: Vec<String>,
+    pub members: Vec<Member>,
+}
+
+/// A member of a composition (`Bound::members`): its class, by its name, the place it runs at, counted from the first a
+/// binding runs, and the arms it runs in (`Site::arms`). Members at one place are alternatives, told apart by an arm of
+/// one choice: one runs, and each takes what the place before gave and gives the same value. A member alone at its place
+/// that runs in one arm of a choice is optional: in the other arm what the place before gave goes past it to the next.
+/// The bindings of a field bound in two arms or more each count their places from the first, told apart by the arms of
+/// the choice between them.
+#[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq)]
+#[ts(export)]
+pub struct Member {
+    pub name: String,
+    pub at: u32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub arms: Vec<(u32, u32)>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub optional: bool,
 }
 
 /// A field an expression reads of a value a name holds (`Set::reads`): the value, as a call is handed it, and the

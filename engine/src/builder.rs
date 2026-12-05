@@ -130,6 +130,9 @@ pub struct GraphBuilder {
     /// The method a call of an instance of each class runs, where the language says one runs (`knowledge::PYTHON_CALL_RUNS`):
     /// `Dense.forward` for `Dense`.
     pub runs_on_call: HashMap<String, String>,
+    /// What a call of an instance of each library class gives, by the class's id, where a reader knows it: the type the
+    /// method it runs is annotated to return (`ext:torch.Tensor` for `ext:torch.Linear`).
+    pub gives_when_called: HashMap<String, String>,
 }
 
 impl GraphBuilder {
@@ -406,7 +409,7 @@ impl GraphBuilder {
         crate::flow::wire(&mut nodes, &self.edges);
         fill_nested(&mut nodes);
         let mut edges = self.edges;
-        compositions(&mut nodes, &mut edges, &self.containers, &self.runs_on_call);
+        compositions(&mut nodes, &mut edges, &self.containers, &self.runs_on_call, &self.gives_when_called);
         settle_parameters(&mut nodes, &edges);
         mark_doors(&mut nodes, &edges);
         mark_options(&mut nodes);
@@ -605,9 +608,9 @@ fn compositions(
     edges: &mut Vec<Edge>,
     containers: &HashMap<String, crate::model::Members>,
     runs: &HashMap<String, String>,
+    gives: &HashMap<String, String>,
 ) {
-    use crate::model::{Bound, Param, Set};
-    let short = |id: &str| crate::model::ext::name(id).rsplit('.').next().unwrap_or(id).to_string();
+    use crate::model::Set;
     let ctors: Vec<(String, String)> = nodes
         .values()
         .filter(|n| n.kind == NodeKind::Class)
@@ -680,133 +683,14 @@ fn compositions(
                 continue;
             }
             let receiver = k.params.iter().find(|p| p.receiver).map(|p| p.name.clone()).unwrap_or_default();
-            let input = Held::new(String::new(), "input");
-            let mut sites = vec![];
-            let mut names = vec![];
-            // the arms each choice has members in, per binding: a choice with members in two arms or more chooses between
-            // them, each taking what the member before the choice gave and giving the same value; a member in one arm of
-            // a choice alone runs or does not, `f + 1`, and gives the value it takes, as `h = f(h)` under a condition does
-            let mut arms_of: HashMap<(usize, u32), HashSet<u32>> = HashMap::new();
-            for (_, arms, b) in &steps {
-                for (c, a) in arms {
-                    arms_of.entry((*b, *c)).or_default().insert(*a);
-                }
-            }
-            let mut cur = input.clone();
-            // the choice the members before chose between, with what they take and what they give
-            let mut group: Option<(u32, Held, Held)> = None;
-            for (n, (i, arms, b)) in steps.iter().enumerate() {
-                let s = &k.sites[*i];
-                let class = class_of(*i);
-                // a member a function of the program makes is named by that function
-                let name = short(if !class.is_empty() {
-                    &class
-                } else if s.op.is_empty() {
-                    &s.to
-                } else {
-                    &s.op
-                });
-                // each binding runs from what the field is called with to what it returns: the bindings are alternatives
-                if n == 0 || steps[n - 1].2 != *b {
-                    (cur, group) = (input.clone(), None);
-                }
-                let alt = arms.iter().map(|(c, _)| *c).find(|c| arms_of.get(&(*b, *c)).is_some_and(|a| a.len() > 1));
-                let guarded = arms.iter().any(|(c, _)| arms_of.get(&(*b, *c)).is_some_and(|a| a.len() == 1));
-                let (took, gave) = match (alt, &group) {
-                    (Some(c), Some((g, gin, gout))) if c == *g => (gin.clone(), gout.clone()),
-                    (Some(c), _) => {
-                        let out = Held::new(String::new(), format!("#{n}"));
-                        group = Some((c, cur.clone(), out.clone()));
-                        (cur.clone(), out)
-                    }
-                    (None, _) if guarded => {
-                        group = None;
-                        (cur.clone(), cur.clone())
-                    }
-                    (None, _) => {
-                        group = None;
-                        (cur.clone(), Held::new(String::new(), format!("#{n}")))
-                    }
-                };
-                let (to, op) = match runs.get(&class).filter(|_| !containers.contains_key(&class)) {
-                    Some(r) => (r.clone(), String::new()),
-                    None => (String::new(), name.clone()),
-                };
-                let mut h = took;
-                h.fills = vec![Slot::At(0)];
-                // the member is a part of the value the field holds: it runs on the instance through that field, as a
-                // layer bound to a field of its own runs on it through its own (`self.first(x)`)
-                let mut on = Held::new(cls.clone(), "");
-                on.fills = vec![Slot::Receiver];
-                on.through = vec![(Slot::Receiver, field.to_string())];
-                sites.push((
-                    *b,
-                    Site {
-                        line: s.line,
-                        to,
-                        op,
-                        hands: vec![on, h],
-                        args: vec![Slot::Receiver, Slot::At(0)],
-                        gives: vec![gave.clone()],
-                        arms: arms.clone(),
-                        ..Default::default()
-                    },
-                ));
-                names.push(name);
-                cur = gave;
-            }
-            // what a binding returns is the value its last member gives, by every member that gives it; one no later member
-            // of the binding takes is given to no name
-            let returned: HashMap<usize, String> = sites.iter().map(|(b, s)| (*b, s.gives[0].name.clone())).collect();
-            for j in 0..sites.len() {
-                let (b, name) = (sites[j].0, sites[j].1.gives[0].name.clone());
-                if returned.get(&b) != Some(&name) || name == input.name {
-                    continue;
-                }
-                sites[j].1.returned = true;
-                let taken = sites[j + 1..].iter().any(|(c, s)| *c == b && s.hands.iter().any(|h| h.name == name));
-                if !taken {
-                    sites[j].1.gives.clear();
-                }
-            }
-            let sites: Vec<Site> = sites.into_iter().map(|(_, s)| s).collect();
-            let choices: HashSet<u32> = sites.iter().flat_map(|s| s.arms.iter().map(|a| a.0)).collect();
-            let lines: Vec<u32> = sites.iter().map(|s| s.line).collect();
-            let loops: Vec<usize> =
-                (0..k.loop_lines.len()).filter(|&l| lines.iter().any(|&x| k.loop_lines[l].0 <= x && x <= k.loop_lines[l].1)).collect();
-            let (arm_lines, arm_choices): (Vec<_>, Vec<_>) =
-                k.arm_lines.iter().zip(&k.arm_choices).filter(|(_, c)| choices.contains(c)).map(|(l, c)| (*l, *c)).unzip();
-            made.push(Node {
-                id: id.clone(),
-                kind: NodeKind::Composition,
-                name: field.to_string(),
-                file: k.file.clone(),
-                span: bindings[0].0.lines,
-                module: k.module.clone(),
-                cls: Some(cls.clone()),
-                params: vec![
-                    Param { name: receiver.clone(), receiver: true, ..Default::default() },
-                    Param { name: input.name.clone(), ..Default::default() },
-                ],
-                part: k.part.clone(),
-                library: k.library,
-                sites,
-                arm_lines,
-                arm_choices,
-                whens: k.whens.iter().filter(|w| choices.contains(&w.0)).cloned().collect(),
-                by: k.by.iter().filter(|b| choices.contains(&b.0)).cloned().collect(),
-                tests: k.tests.iter().filter(|t| choices.contains(&t.choice)).cloned().collect(),
-                loop_lines: loops.iter().map(|&l| k.loop_lines[l]).collect(),
-                loop_heads: loops.iter().filter_map(|&l| k.loop_heads.get(l).cloned()).collect(),
-                bound: Some(Bound {
-                    ctor: ctor.clone(),
-                    field: field.to_string(),
-                    written: if receiver.is_empty() { field.to_string() } else { format!("{receiver}.{field}") },
-                    container: container.unwrap_or_default(),
-                    members: names,
-                }),
-                ..Default::default()
-            });
+            let written = if receiver.is_empty() { field.to_string() } else { format!("{receiver}.{field}") };
+            // the choices between the bindings of a field bound in two arms or more: they decide which binding runs, not
+            // which member of one
+            let between: Vec<HashSet<u32>> =
+                bindings.iter().map(|(set, _)| if one { HashSet::new() } else { set.arms.iter().map(|a| a.0).collect() }).collect();
+            let at = Composing { k, ctor: &ctor, cls: &cls, field, receiver: &receiver, nodes, containers, runs, gives };
+            let container = container.unwrap_or_default();
+            compose(&at, (&id, field, &written, &container), &steps, &between, bindings[0].0.lines, 0, &mut made);
             calls.insert((cls.clone(), field.to_string()), (String::new(), Some(id)));
         }
     }
@@ -854,6 +738,210 @@ fn compositions(
     for (src, dst, arms) in called {
         edges.push(Edge { src, dst, kind: EdgeKind::Calls, via: None, weight: None, arms, uses: true });
     }
+}
+
+/// What a composition is made in: the constructor that binds it, its class, the field it is bound to and the name the
+/// constructor's instance has, with what the graph says of classes.
+struct Composing<'a> {
+    k: &'a Node,
+    ctor: &'a str,
+    cls: &'a str,
+    field: &'a str,
+    receiver: &'a str,
+    nodes: &'a IndexMap<String, Node>,
+    containers: &'a HashMap<String, crate::model::Members>,
+    runs: &'a HashMap<String, String>,
+    gives: &'a HashMap<String, String>,
+}
+
+/// The composition `steps` make, each a step of the constructor with its arms and the binding it is of, under its id,
+/// name, written form and container (`who`), into `made`. A member that is itself a container the constructor builds in
+/// place (`nn.Sequential(nn.Sequential(a, b), c)`) is a composition of its own, by the same rule: its id and its written
+/// form are its container's with its place (`Nested.block[0]`, `self.block[0]`, as the container indexes it), and the
+/// arms that decide whether it runs are its container's to say.
+#[allow(clippy::too_many_arguments)]
+fn compose(
+    c: &Composing,
+    who: (&str, &str, &str, &str),
+    steps: &[(usize, Vec<(u32, u32)>, usize)],
+    between: &[HashSet<u32>],
+    span: Option<(u32, u32)>,
+    depth: u32,
+    made: &mut Vec<Node>,
+) {
+    use crate::model::{Bound, Param};
+    let (id, own_name, written, container) = who;
+    let (k, cls, field, containers, runs) = (c.k, c.cls, c.field, c.containers, c.runs);
+    let class_of = |j: usize| class_made(&k.sites[j], c.nodes);
+    let input = Held::new(String::new(), "input");
+    let mut sites = vec![];
+    let mut names = vec![];
+    let mut ends: HashMap<usize, Vec<Held>> = HashMap::new();
+    // the arms each choice has members in, per binding: a choice with members in two arms or more chooses between
+    // them, each taking what the place before gave and giving the same value; a member in one arm of a choice
+    // alone runs or does not, `f + 1`: it gives a value of its own, and what it takes goes past it to the next
+    // place too, as `h = f(h)` under a condition hands the next step either `h`
+    let mut arms_of: HashMap<(usize, u32), HashSet<u32>> = HashMap::new();
+    for (_, arms, b) in steps {
+        for (c, a) in arms.iter().filter(|(c, _)| !between[*b].contains(c)) {
+            arms_of.entry((*b, *c)).or_default().insert(*a);
+        }
+    }
+    // what may reach the next place: what the place before gave, and what an optional member took
+    let mut cur: Vec<Held> = vec![input.clone()];
+    // the choice the members at the place before chose between, with what they take, what they give and the place
+    let mut group: Option<(u32, Vec<Held>, Held, u32)> = None;
+    let mut next = 0u32;
+    for (n, (i, arms, b)) in steps.iter().enumerate() {
+        let s = &k.sites[*i];
+        let class = class_of(*i);
+        // a member a function of the program makes is named by that function
+        let name = short(if !class.is_empty() {
+            &class
+        } else if s.op.is_empty() {
+            &s.to
+        } else {
+            &s.op
+        });
+        // each binding runs from what the field is called with to what it returns: the bindings are alternatives
+        if n == 0 || steps[n - 1].2 != *b {
+            (cur, group, next) = (vec![input.clone()], None, 0);
+        }
+        let own = arms.iter().map(|(c, _)| *c).filter(|c| !between[*b].contains(c));
+        let alt = own.clone().find(|c| arms_of.get(&(*b, *c)).is_some_and(|a| a.len() > 1));
+        let optional = alt.is_none() && own.clone().any(|c| arms_of.get(&(*b, c)).is_some_and(|a| a.len() == 1));
+        // what the member gives: what the method its call runs is annotated to return (`GraphBuilder::gives_when_called`);
+        // untyped where the annotation names no class
+        let fresh = Held::new(c.gives.get(&class).cloned().unwrap_or_default(), format!("#{n}"));
+        let (took, gave, at) = match (alt, &group) {
+            (Some(c), Some((g, gin, gout, at))) if c == *g => (gin.clone(), gout.clone(), *at),
+            (Some(c), _) => {
+                group = Some((c, cur.clone(), fresh.clone(), next));
+                next += 1;
+                (cur.clone(), fresh, next - 1)
+            }
+            (None, _) => {
+                group = None;
+                next += 1;
+                (cur.clone(), fresh, next - 1)
+            }
+        };
+        // a container built in place: what its members are, each with the arms its own place does not decide
+        let inner: Vec<(usize, Vec<(u32, u32)>, usize)> = match containers.get(&class).filter(|_| depth < 4) {
+            Some(m) => {
+                let mut found = vec![];
+                for h in s.hands.iter().filter(|h| h.fills.iter().any(|f| m.holds(f))) {
+                    members(k, h, &[], 0, &mut found);
+                }
+                found
+                    .into_iter()
+                    .map(|(i, extra)| {
+                        let mut own: Vec<(u32, u32)> = vec![];
+                        for a in k.sites[i].arms.iter().chain(&extra).filter(|a| !arms.contains(a)) {
+                            if !own.contains(a) {
+                                own.push(*a);
+                            }
+                        }
+                        (i, own, 0)
+                    })
+                    .collect()
+            }
+            None => vec![],
+        };
+        let (to, op) = if !inner.is_empty() {
+            let nested = format!("{id}[{n}]");
+            let who = (nested.as_str(), &*format!("{own_name}[{at}]"), &*format!("{written}[{at}]"), class.as_str());
+            compose(c, who, &inner, &[HashSet::new()], Some((s.line, s.line)), depth + 1, made);
+            (nested, String::new())
+        } else {
+            match runs.get(&class).filter(|_| !containers.contains_key(&class)) {
+                Some(r) => (r.clone(), String::new()),
+                None => (String::new(), name.clone()),
+            }
+        };
+        // the member is a part of the value the field holds: it runs on the instance through that field, as a
+        // layer bound to a field of its own runs on it through its own (`self.first(x)`)
+        let mut on = Held::new(cls.to_string(), "");
+        on.fills = vec![Slot::Receiver];
+        on.through = vec![(Slot::Receiver, field.to_string())];
+        let mut hands = vec![on];
+        for t in &took {
+            let mut h = t.clone();
+            h.fills = vec![Slot::At(0)];
+            hands.push(h);
+        }
+        let args = std::iter::once(Slot::Receiver).chain(took.iter().map(|_| Slot::At(0))).collect();
+        sites.push((*b, Site { line: s.line, to, op, hands, args, gives: vec![gave.clone()], arms: arms.clone(), ..Default::default() }));
+        names.push(crate::model::Member { name, at, arms: arms.clone(), optional });
+        cur = if optional { took.into_iter().chain([gave]).collect() } else { vec![gave] };
+        ends.insert(*b, cur.clone());
+    }
+    // what a binding returns is what may reach the place after its last, by every member that gives it; a value no
+    // later member of the binding takes is what the composition gives back, which its own arrow carries, as a call
+    // whose value a body returns does (`return self.norm(h)`)
+    let mut back: Vec<String> = vec![];
+    for j in 0..sites.len() {
+        let (b, name) = (sites[j].0, sites[j].1.gives[0].name.clone());
+        if !ends.get(&b).is_some_and(|e| e.iter().any(|v| v.name == name)) {
+            continue;
+        }
+        back.push(sites[j].1.gives[0].ty.clone());
+        sites[j].1.returned = true;
+        let taken = sites[j + 1..].iter().any(|(c, s)| *c == b && s.hands.iter().any(|h| h.name == name));
+        if !taken {
+            sites[j].1.gives.clear();
+        }
+    }
+    // what it gives back, where every member that may give it back gives a value of one known type; a composition whose
+    // binding may give back what it was called with (each member optional) says nothing of it
+    let given = back
+        .first()
+        .filter(|t| !t.is_empty() && back.iter().all(|u| u == *t) && ends.values().all(|e| e.iter().all(|v| v.name != input.name)));
+    let returns = given.map(|t| crate::model::Returns { written: short(t), value: t.clone(), ..Default::default() });
+    let sites: Vec<Site> = sites.into_iter().map(|(_, s)| s).collect();
+    let choices: HashSet<u32> = sites.iter().flat_map(|s| s.arms.iter().map(|a| a.0)).collect();
+    let lines: Vec<u32> = sites.iter().map(|s| s.line).collect();
+    let loops: Vec<usize> =
+        (0..k.loop_lines.len()).filter(|&l| lines.iter().any(|&x| k.loop_lines[l].0 <= x && x <= k.loop_lines[l].1)).collect();
+    let (arm_lines, arm_choices): (Vec<_>, Vec<_>) =
+        k.arm_lines.iter().zip(&k.arm_choices).filter(|(_, c)| choices.contains(c)).map(|(l, c)| (*l, *c)).unzip();
+    made.push(Node {
+        id: id.to_string(),
+        kind: NodeKind::Composition,
+        name: own_name.to_string(),
+        returns,
+        file: k.file.clone(),
+        span,
+        module: k.module.clone(),
+        cls: Some(cls.to_string()),
+        params: vec![
+            Param { name: c.receiver.to_string(), receiver: true, ..Default::default() },
+            Param { name: input.name.clone(), ..Default::default() },
+        ],
+        part: k.part.clone(),
+        library: k.library,
+        sites,
+        arm_lines,
+        arm_choices,
+        whens: k.whens.iter().filter(|w| choices.contains(&w.0)).cloned().collect(),
+        by: k.by.iter().filter(|b| choices.contains(&b.0)).cloned().collect(),
+        tests: k.tests.iter().filter(|t| choices.contains(&t.choice)).cloned().collect(),
+        loop_lines: loops.iter().map(|&l| k.loop_lines[l]).collect(),
+        loop_heads: loops.iter().filter_map(|&l| k.loop_heads.get(l).cloned()).collect(),
+        bound: Some(Bound {
+            ctor: c.ctor.to_string(),
+            field: field.to_string(),
+            written: written.to_string(),
+            container: container.to_string(),
+            members: names,
+        }),
+        ..Default::default()
+    });
+}
+
+/// The last part of a class's name: `Linear` of `ext:torch.nn.Linear`.
+fn short(id: &str) -> String {
+    crate::model::ext::name(id).rsplit('.').next().unwrap_or(id).to_string()
 }
 
 /// The class of the value a step makes: the class it calls, or the class of what a library's step gives.
