@@ -245,7 +245,7 @@ enum Cmd {
         until: Option<String>,
         /// Open the page in this view, as JSON: `{"route": <entry id>}`
         ///
-        /// Also `"open": {"functions": [<id>, ..]}`, and `kind`, `part`, `focus`, and the opened
+        /// Also `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn compact), and `kind`, `part`, `focus`, and the opened
         /// `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, as the page's address writes them.
         #[arg(long, value_name = "JSON")]
         view: Option<Sight>,

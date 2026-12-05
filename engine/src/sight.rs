@@ -7,7 +7,7 @@
 //! picture is a link; `atlas-code view --view`, `atlas-code mcp`'s `view` and `look` hand a page the sight an
 //! agent wrote.
 //!
-//! Its serde form is the page's: `{route, kind, part, focus, tests, errors, receivers, open: {parts, units, steps,
+//! Its serde form is the page's: `{route, kind, part, focus, tests, errors, receivers, compact, open: {parts, units, steps,
 //! functions, families, places, dirs, classes, bases, flat}}`, every member optional, an empty one left out. A member the
 //! page does not know is refused, so that a sight misspelt is said, not drawn as no sight at all.
 
@@ -46,6 +46,10 @@ pub struct Sight {
     /// (`model.forward`; `mathematics.md`, "The receiver is a channel of its own").
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub receivers: bool,
+    /// A route is drawn compact, top to bottom: a value one step makes and later steps take stands on its lines, and what
+    /// every step of a frame shares is said once on the frame (`mathematics.md`, "String diagram: a value on its line").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub compact: bool,
     #[serde(default, skip_serializing_if = "Opened::is_empty")]
     pub open: Opened,
 }
@@ -133,6 +137,8 @@ mod tests {
         assert_eq!(serde_json::to_string(&Sight::default()).unwrap(), "{}");
         let kind: Sight = r#"{"kind":"cli","focus":["a","a"]}"#.parse().unwrap();
         assert_eq!((kind.kind, kind.focus.len()), (Some(EntryKind::Cli), 1), "a set holds a package once");
+        let compact = r#"{"route":"fixture.cli.build","compact":true}"#;
+        assert_eq!(serde_json::to_string(&compact.parse::<Sight>().unwrap()).unwrap(), compact, "a route drawn compact says so");
     }
 
     #[test]
