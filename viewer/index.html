@@ -1360,7 +1360,7 @@ async function renderPlaat(mine) {
     if (P.own && P.steps[0].startsWith("part:")) { const rs = requesters(P.steps[0].slice(5)); return rs.length <= 2 ? rs.join(", ") : `${rs.slice(0, 2).join(", ")} +${rs.length - 2}`; }
     if (P.own) return stepLabel(P.steps[0]);
     // a step of a frame that says what it runs on is named without its class (`perturb`)
-    const ns = [...new Set(P.steps.map(st => (P.framed?.receiver ? nameOf(byId.get(stepOf(st))) : onValue(stepLabel(st), P.runsOn))))], text = ns.length <= 2 ? ns.join(", ") : `${ns.slice(0, 2).join(", ")} +${ns.length - 2}`;
+    const ns = [...new Set(P.steps.map(st => (P.framed?.receiver ? nameOf(byId.get(stepOf(st))) : onValue(stepLabel(st), P.runsOn)) + loopOf(st)))], text = ns.length <= 2 ? ns.join(", ") : `${ns.slice(0, 2).join(", ")} +${ns.length - 2}`;
     const alts = P.steps.length === 1 && !stepOf(P.steps[0]).startsWith("op:") ? oneOf(P.steps[0]) : 0;
     return (P.steps.some(st => treeInfo.get(st)?.recursive) ? "↻ " : P.steps.some(openable) || !V.route ? "▸ " : "") + text + (alts ? ` · one of ${alts}` : "") + (P.folded ? ` · +${P.folded} types` : "");
   };

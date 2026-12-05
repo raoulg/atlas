@@ -202,9 +202,23 @@ pub struct Facts {
     signatures: HashMap<(usize, usize), Vec<Param>>,
     keeps: HashMap<usize, bool>,
     breaks: HashMap<usize, Target>,
+    arrows: HashSet<(usize, usize)>,
+    runs_by_name: HashSet<(usize, usize)>,
 }
 
 impl Facts {
+    /// Whether calling the expression at `range` builds a value that, called, runs a method a library class says
+    /// (`knowledge::PYTHON_CALL_RUNS`): `nn.Linear` of `nn.Linear(4, 8)`.
+    pub fn builds_arrow(&self, range: (usize, usize)) -> bool {
+        self.arrows.contains(&range)
+    }
+
+    /// Whether the expression at `range` names, on a value of a library's class, the method its library runs when the
+    /// value is called (`self.linear.forward` with `self.linear: nn.Linear`): a call of it is a call of the value.
+    pub fn runs_by_name(&self, range: (usize, usize)) -> bool {
+        self.runs_by_name.contains(&range)
+    }
+
     /// Where a call to the expression at `range` goes.
     pub fn callees(&self, range: (usize, usize)) -> &[Callee] {
         self.callees.get(&range).map_or(&[], Vec::as_slice)
@@ -284,6 +298,14 @@ struct Reached {
     /// The method a library class runs when the instance is called (`By::Runs`).
     #[serde(default)]
     runs: Option<Place>,
+    /// A class is called, and an instance of it, called, runs a method a library class it descends from says
+    /// (`knowledge::PYTHON_CALL_RUNS`): the value the call makes is an arrow.
+    #[serde(default)]
+    arrow: bool,
+    /// The method a library class runs when its instance is called, called by its name on such an instance
+    /// (`self.linear.forward(x)`): the same call as calling the instance.
+    #[serde(default)]
+    runs_by_name: bool,
 }
 
 impl Reached {
@@ -373,6 +395,12 @@ impl Here<'_> {
             }
             if !callees.is_empty() {
                 f.callees.insert(*range, callees);
+            }
+            if reached.arrow {
+                f.arrows.insert(*range);
+            }
+            if reached.runs_by_name {
+                f.runs_by_name.insert(*range);
             }
         }
         for (range, v) in &said.values {
@@ -1423,10 +1451,17 @@ impl Reader<'_, '_> {
             _ => None,
         };
         let mut out = Reached::default();
+        if let ast::Expr::Attribute(a) = func {
+            let named = crate::knowledge::PYTHON_CALL_RUNS.iter().any(|(_, _, m)| *m == a.attr.as_str());
+            if let Some(t) = a.value.inferred_type(self.model).filter(|t| named && matches!(t, Type::NominalInstance(_))) {
+                out.runs_by_name = self.runs_on_call(t).is_some_and(|p| self.may_be_library(&p));
+            }
+        }
         if let Some(by) = by {
             if let Some(p) = self.place_of(ty) {
                 let sure = self.sure(&p);
                 out.typed = Some((p, by));
+                out.arrow = by == By::Construct && matches!(ty, Type::ClassLiteral(_)) && self.runs_on_call(ty).is_some();
                 if sure {
                     return out;
                 }

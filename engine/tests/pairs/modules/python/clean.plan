@@ -6,14 +6,18 @@
 route encoders.model.project
 step project/batch
 step project/Projection()
+step project/Projection()/Linear
 step project/branch
 step project/branch/Projection.forward
+step project/branch/Projection.forward/Linear
 
 line entry > project call
 line project/batch > Float[Tensor, batch 384]·image@project/batch value
 line project/Projection() > Projection@project/Projection() value
-line Projection@project/Projection() > project/branch/Projection.forward value              # the projection the call runs on
-line Float[Tensor, batch 384]·image@project/batch > project/branch/Projection.forward value
+line project/Projection()/Linear > Linear@project/Projection()/Linear value
+line Linear@project/Projection()/Linear > project/Projection() value                       # the layer the projection keeps
+line Projection@project/Projection() > project/branch/Projection.forward/Linear value       # the projection the call runs on, through its layer
+line Float[Tensor, batch 384]·image@project/batch > project/branch/Projection.forward/Linear value
 line project/branch/Projection.forward > Float[Tensor, *lead {self.out}]@project/branch/Projection.forward value
 line Float[Tensor, *lead {self.out}]@project/branch/Projection.forward > project/branch value  # body hands back what it made
 line project/branch > Float[Tensor, batch 16]·z@project/branch value
@@ -22,6 +26,7 @@ line project > Screen own
 
 home Float[Tensor, batch 384]·image@project/batch project
 home Projection@project/Projection() project
+home Linear@project/Projection()/Linear project/Projection()
 home Float[Tensor, *lead {self.out}]@project/branch/Projection.forward project/branch
 home Float[Tensor, batch 16]·z@project/branch project
 

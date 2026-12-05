@@ -1150,7 +1150,10 @@ const typePlace = t => {
 const isBlock = step => /^(part|unit|cls|fam):/.test(step);
 // the name of a class's block and of a base's, as the plan that holds them says it (`classBlocks`)
 const BLOCK_TITLE = new Map();
-const stepName = id => { if (BLOCK_TITLE.has(id)) return BLOCK_TITLE.get(id); if (id.startsWith("part:")) { const p = PARTS.find(x => x.id === id.slice(5)) || {}; return `${p.id} · ${p.language}`; } if (id.startsWith("unit:")) return unitLabel(id.slice(5)); const n = byId.get(id); if (!V.route && n.entry) return entryLabel(n); if (n.kind === "class") return typeLabel(n.id) + "()"; if (n.make) return n.name; if (isCtor(n) && !n.on_class) return typeLabel(n.cls) + "()"; return n.cls ? `${typeLabel(n.cls)}.${nameOf(n)}` : nameOf(n); };
+// a value a constructor binds to a field that runs as a composition (`model::bound_label`): its container and the field as
+// the code writes it, `Serial · self.block`
+const boundLabel = n => (n.bound.container ? `${typeLabel(n.bound.container)} · ${n.bound.written}` : n.bound.written);
+const stepName = id => { if (BLOCK_TITLE.has(id)) return BLOCK_TITLE.get(id); if (id.startsWith("part:")) { const p = PARTS.find(x => x.id === id.slice(5)) || {}; return `${p.id} · ${p.language}`; } if (id.startsWith("unit:")) return unitLabel(id.slice(5)); const n = byId.get(id); if (n.bound) return boundLabel(n); if (!V.route && n.entry) return entryLabel(n); if (n.kind === "class") return typeLabel(n.id) + "()"; if (n.make) return n.name; if (isCtor(n) && !n.on_class) return typeLabel(n.cls) + "()"; return n.cls ? `${typeLabel(n.cls)}.${nameOf(n)}` : nameOf(n); };
 // the call names the method it runs, through a class (`Section.show(s, h)`) or through `super()`: the call's own site,
 // or for what a call may run instead, the site of that call
 const namesItsMethod = key => {
@@ -1166,7 +1169,15 @@ const stepLabel = key => {
   if (info.step.startsWith("op:")) return info.step.slice(3);
   if (info.built) return typeLabel(info.built) + "()";
   const n = byId.get(info.step);
-  return info.on && !namesItsMethod(key) && n && n.cls && !(isCtor(n) && !n.on_class) ? `${typeLabel(info.on)}.${nameOf(n)}` : stepName(info.step);
+  return info.on && !namesItsMethod(key) && n && n.cls && !n.bound && !(isCtor(n) && !n.on_class) ? `${typeLabel(info.on)}.${nameOf(n)}` : stepName(info.step);
+};
+// the loop a member of a composition is built in, said beside its step's name (`Node::loop_heads`, the innermost):
+// `Dense × for a, b in pairwise(widths)`; a head longer than 40 characters is cut
+const loopOf = key => {
+  const i = treeInfo.get(key), p = i?.from != null ? byId.get(stepOf(i.from)) : null, line = i?.site?.line;
+  if (!p?.bound || line == null) return "";
+  const ls = (p.loop_lines || []).map(([a, z], l) => [a, z, l]).filter(([a, z]) => a <= line && line <= z), h = ls.length ? (p.loop_heads || [])[ls[ls.length - 1][2]] || "" : "";
+  return h ? ` × ${h.length > 40 ? h.slice(0, 39) + "…" : h}` : "";
 };
 // how many functions the call at a step may run, one of them: the one it reaches, unless an interface, a protocol, a
 // trait or an abstract class only declares it, and each it may run instead; 0 where it runs one function

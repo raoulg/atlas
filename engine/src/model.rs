@@ -20,6 +20,10 @@ pub enum NodeKind {
     Function,
     Method,
     External,
+    /// A value a constructor binds to a field of its instance that, called, runs the values it was built of in order
+    /// (`self.block = nn.Sequential(a, b)`, `knowledge::PYTHON_RUNS_IN_ORDER`): composition written as data. Its body is
+    /// that composition (`Node::bound`); the author wrote no function of it, so it is no method of its class.
+    Composition,
 }
 
 /// An id is in the coproduct `Code ⊔ Beyond` (`mathematics.md`, "Lenses"): what the reading holds as code (the program,
@@ -518,6 +522,47 @@ pub struct Node {
     /// names them: `ax` of the instance for `if self.ax is None:` (#184).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tests: Vec<Test>,
+    /// The head of each loop of `loop_lines`, as the code writes it: `for width_in, width_out in pairwise(widths)`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub loop_heads: Vec<String>,
+    /// For a composition (`NodeKind::Composition`): the field it is bound to and what it is built of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bound: Option<Bound>,
+}
+
+/// The parameter of a container's constructor that holds the values its instance runs in order
+/// (`knowledge::PYTHON_RUNS_IN_ORDER`): its place, its name, and whether every argument from that place on is one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Members {
+    pub at: u32,
+    pub name: String,
+    pub rest: bool,
+}
+
+impl Members {
+    /// Whether a value handed for `slot` is held by the parameter.
+    pub fn holds(&self, slot: &Slot) -> bool {
+        match slot {
+            Slot::At(i) => *i == self.at || (self.rest && *i > self.at),
+            Slot::Name(n) => *n == self.name,
+            Slot::Spread(i) => *i <= self.at,
+            _ => false,
+        }
+    }
+}
+
+/// What a composition is bound to and built of (`Node::bound`): the constructor that binds it, the field, as the code
+/// writes it (`self.block`), the class of the container that runs its members (`ext:torch.Sequential`), and the
+/// members' classes, by their names, in the order they run: what a view says of it on one line
+/// (`block  Linear → GELU`).
+#[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq)]
+#[ts(export)]
+pub struct Bound {
+    pub ctor: String,
+    pub field: String,
+    pub written: String,
+    pub container: String,
+    pub members: Vec<String>,
 }
 
 /// A field an expression reads of a value a name holds (`Set::reads`): the value, as a call is handed it, and the
@@ -729,10 +774,22 @@ pub fn test_code<'n>(n: &Node, node: impl Fn(&str) -> Option<&'n Node>) -> bool 
 /// class makes, as that call (`Block()`: Python's `__init__` and TypeScript's `constructor` are one construct); any other
 /// function by its own name. `node` gives the nodes of the function's reading by id.
 pub fn function_label<'n>(f: &Node, node: impl Fn(&str) -> Option<&'n Node>, shared: &Shared) -> String {
+    if let Some(b) = &f.bound {
+        return bound_label(b, &node, shared);
+    }
     match f.cls.as_deref() {
         Some(c) if f.ctor && !f.on_class => format!("{}()", type_label(c, &node, shared)),
         Some(c) => format!("{}.{}", type_label(c, &node, shared), f.name),
         None => f.name.clone(),
+    }
+}
+
+/// A value a constructor binds to a field that runs as a composition (`boundLabel` in `viewer/plan.js`): its container
+/// and the field as the code writes it, `Serial · self.block`; a field bound in arms to values of no container, the field.
+pub fn bound_label<'n>(b: &Bound, node: impl Fn(&str) -> Option<&'n Node>, shared: &Shared) -> String {
+    match b.container.as_str() {
+        "" => b.written.clone(),
+        c => format!("{} · {}", type_label(c, &node, shared), b.written),
     }
 }
 
@@ -744,7 +801,7 @@ pub fn step_label<'n>(f: &Node, on: &str, node: impl Fn(&str) -> Option<&'n Node
     let initializer = f.ctor && !f.on_class;
     match f.cls.as_deref() {
         _ if f.kind == NodeKind::Class => format!("{}()", type_label(&f.id, &node, shared)),
-        Some(_) if !on.is_empty() && !initializer => format!("{}.{}", type_label(on, &node, shared), f.name),
+        Some(_) if !on.is_empty() && !initializer && f.bound.is_none() => format!("{}.{}", type_label(on, &node, shared), f.name),
         _ => function_label(f, &node, shared),
     }
 }
@@ -753,7 +810,7 @@ pub fn step_label<'n>(f: &Node, on: &str, node: impl Fn(&str) -> Option<&'n Node
 /// `type_label` says it. `node` gives the nodes of its reading by id; `shared` the names two types of the graph share.
 pub fn said<'n>(id: &str, node: impl Fn(&str) -> Option<&'n Node>, shared: &Shared) -> String {
     match node(id) {
-        Some(f) if matches!(f.kind, NodeKind::Function | NodeKind::Method) => function_label(f, &node, shared),
+        Some(f) if matches!(f.kind, NodeKind::Function | NodeKind::Method | NodeKind::Composition) => function_label(f, &node, shared),
         Some(m) if m.kind == NodeKind::Module => m.name.clone(),
         _ => type_label(id, &node, shared),
     }

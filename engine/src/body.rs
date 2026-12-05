@@ -185,6 +185,9 @@ pub struct UseSyntax {
     /// The arguments call `node` writes, each with the parameter it fills as the call writes it
     /// (`Slot`): the value it is called on, each argument by its place up to a spread, each by its name.
     pub args: fn(TsNode, &[u8]) -> Vec<(Range, Slot)>,
+    /// The clauses that loop inside an expression that computes a collection (Python's `for x in xs` of `[f(x) for x in
+    /// xs]`): what that expression computes runs again for each element, a loop as a `for` statement is.
+    pub clauses: &'static [&'static str],
 }
 
 /// Where code is written, as a byte range of its file.
@@ -1708,6 +1711,26 @@ impl<'t, 's> Steps<'t, 's> {
         }
     }
 
+    /// A call of a value of a library's class that is an arrow (`self.block(x)`), `name`d as the code writes it: it runs on
+    /// the value called, which `called` writes, as a call of an instance of the code's own class does.
+    pub fn arrow_called(&mut self, c: TsNode<'t>, name: &str, called: TsNode<'t>, hands: Vec<Held>, gives: Vec<Held>) {
+        self.keep(&gives);
+        let (args, written) = self.written(c, false, Some((called.start_byte(), called.end_byte())));
+        let site = Site {
+            line: line(c),
+            op: name.to_string(),
+            hands,
+            gives,
+            args,
+            written,
+            arms: self.arms(c),
+            span: span(c),
+            ..Default::default()
+        };
+        let site = self.site(c, site);
+        self.sites.push(site);
+    }
+
     /// A call Atlas cannot follow, `name`d as the code writes it: it runs all the same, so it is
     /// a step of the body, whatever it is handed and gives.
     pub fn not_followed(&mut self, c: TsNode<'t>, name: &str, hands: Vec<Held>, gives: Vec<Held>) {
@@ -1876,10 +1899,34 @@ impl<'t, 's> Steps<'t, 's> {
             }
             own.push(Use { name, ty: given, arms: s.arms.clone(), param: false });
         }
+        // what a library's step gives that a set keeps in a field, unnamed and written in no other step, is named by its
+        // step, as a step of the code's is (`self.block = nn.Sequential(..)`)
+        for i in 0..sites.len() {
+            let s = &sites[i];
+            let outermost =
+                !sites.iter().enumerate().any(|(j, o)| j != i && o.span != s.span && o.span.0 <= s.span.0 && s.span.1 <= o.span.1);
+            let [g] = s.gives.as_slice() else { continue };
+            if !s.to.is_empty() || s.span == (0, 0) || !g.name.is_empty() || g.ty.is_empty() || !outermost {
+                continue;
+            }
+            let kept: Vec<usize> =
+                (0..self.sets.len()).filter(|&k| self.sets[k].value.0 <= s.span.0 && s.span.1 <= self.sets[k].value.1).collect();
+            if kept.is_empty() {
+                continue;
+            }
+            let one = Held::new(g.ty.clone(), format!("#{id}@{}", s.span.0));
+            sites[i].gives = vec![one.clone()];
+            for k in kept {
+                if !self.sets[k].from.contains(&one) {
+                    self.sets[k].from.push(one.clone());
+                }
+            }
+            own.push(Use { name: one.name.clone(), ty: one.ty.clone(), arms: sites[i].arms.clone(), param: false });
+        }
         if let Some(n) = store.nodes.get_mut(id) {
             n.sites = sites;
             (n.arm_lines, n.arm_choices) = arm_lines.into_iter().unzip();
-            n.loop_lines = loop_lines;
+            (n.loop_lines, n.loop_heads) = loop_lines.into_iter().unzip();
             n.whens = whens;
             n.by = by;
             n.unseen = self.unseen;
@@ -2049,12 +2096,32 @@ impl<'t, 's> Steps<'t, 's> {
 
     /// The lines each loop of the body spans: a statement that binds a name to each element of a
     /// value and runs a body for it (`for x in v`).
-    fn loop_lines(&self) -> Vec<(u32, u32)> {
-        walk_all(self.body)
-            .into_iter()
-            .filter(|n| (self.uses.binds)(*n).is_some() && n.child_by_field_name("body").is_some())
-            .map(|n| (line(n), n.end_position().row as u32 + 1))
-            .collect()
+    /// The lines each loop of the body spans, first and last, with its head as the code writes it (`Node::loop_heads`): a
+    /// statement that binds names to each element of a value and runs its body for each, and a clause that loops inside
+    /// an expression computing a collection, which spans that expression (`[Dense(a, b) for a, b in pairwise(widths)]`).
+    fn loop_lines(&self) -> Vec<((u32, u32), String)> {
+        let head = |n: TsNode, upto: usize| {
+            let t = std::str::from_utf8(&self.src[n.start_byte()..upto.max(n.start_byte())]).unwrap_or("");
+            t.split_whitespace().collect::<Vec<_>>().join(" ").trim_end_matches([':', '{', ' ']).to_string()
+        };
+        let mut out = vec![];
+        for n in walk_all(self.body) {
+            if let Some(b) = n.child_by_field_name("body").filter(|_| (self.uses.binds)(n).is_some()) {
+                // the head ends where its last part before the body does: a comment after it is no part of it
+                let upto = named_children(n)
+                    .into_iter()
+                    .filter(|c| c.end_byte() <= b.start_byte() && !c.kind().contains("comment"))
+                    .map(|c| c.end_byte())
+                    .max()
+                    .unwrap_or(b.start_byte());
+                out.push(((line(n), n.end_position().row as u32 + 1), head(n, upto)));
+            } else if self.uses.clauses.contains(&n.kind()) {
+                if let Some(p) = n.parent() {
+                    out.push(((line(p), p.end_position().row as u32 + 1), head(n, n.end_byte())));
+                }
+            }
+        }
+        out
     }
 
     /// The lines each arm of the body's choices spans, with the choice it is an arm of.

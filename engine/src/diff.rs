@@ -554,6 +554,10 @@ fn same_node(ia: &Index, na: &Node, ib: &Index, nb: &Node, types: &[(String, Str
         NodeKind::Function | NodeKind::Method => arrow(ia, na, types).1 == arrow(ib, nb, &[]).1,
         NodeKind::Class | NodeKind::External => typed(ia, &na.id) == typed(ib, &nb.id),
         NodeKind::Module => true,
+        // a composition is what it runs, in order
+        NodeKind::Composition => {
+            na.bound.as_ref().map(|b| (&b.container, &b.members)) == nb.bound.as_ref().map(|b| (&b.container, &b.members))
+        }
     }
 }
 
