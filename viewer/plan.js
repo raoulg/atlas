@@ -3279,6 +3279,10 @@ const rankOf = t => {
 };
 // the maps of a step that are lines, by way: what it takes (`D…`, what it runs on among them) and what it gives (`C…`)
 const LINE_MAPS = {D: ["D", "Dn", "Dr", "aDn", "aDr", "Ds", "on", "onIn"], C: ["C", "Cn", "Cr", "aCn", "aCr", "Cs"]};
+// A value in memory that can stand on its line: a type's value or a named one, no literal (`v:#`), no value read back into a
+// choice (`v:back:`), no library closed into one box (that box is a box of the zoom, sentence 4). A family opened into its
+// kinds refines the label of the value and leaves it on its line
+const carriable = (k, p) => /^[tv]:/.test(k) && !k.startsWith("v:#") && !k.startsWith("v:back:") && !libOfBox(p.type);
 // a step of the program: a call of a function the code defines, no operator, no library's function, no step's own arrow
 const programStep = P => !P.own && P.steps.every(s => { const f = stepOf(s), n = byId.get(f); return !f.startsWith("op:") && !!n && !n.library; });
 // The route drawn compact (`mathematics.md`, "String diagram: a value on its line", "What every arrow of a frame shares is the
@@ -3289,8 +3293,8 @@ const programStep = P => !P.own && P.steps.every(s => { const f = stepOf(s), n =
 //   frame's value is named without its class (`framed.receiver`);
 // - a choice that holds one step and nothing else is that step, with what decides the choice after its name (`choice`);
 // - a value in memory one step makes and other steps take is the label of the lines from its maker to each of them
-//   (`carried`), its box gone; a place of the world, a value no step makes, one two steps make and one no step takes stay
-//   boxes, and so does a family opened into its kinds or a library closed into one box.
+//   (`carried`), its box gone; a place of the world, a value no step makes, one two steps make, one no step takes and one
+//   its maker takes again stay boxes, and so does a library closed into one box (`carriable`).
 // The steps are the picture's, in its order: compact is a way of drawing the same picture.
 const compactOf = C => {
   const pills = new Map([...C.pills].map(([id, P]) => {
@@ -3308,7 +3312,7 @@ const compactOf = C => {
     const dom = [...pills.values()].filter(P => programStep(P) && frameOfPill(P) === F.id);
     if (!dom.length) continue;
     const own = pills.get("o:" + F.step), shares = {};
-    // the value the frame's own function runs on, and each of its steps on it: `self.perturb(beat)` inside `forward`
+    // the value the frame's own function runs on, and each of its steps on it: `self.scale(x)` inside `run`
     const fn = byId.get(stepOf(F.step)), cls = F.anchor ? byId.get(V.route)?.cls : treeInfo.get(F.step)?.on || fn?.cls;
     const recvOf = P => {
       if (P.steps.length !== 1 || !treeInfo.get(P.steps[0])?.site?.on_receiver) return null;
@@ -3367,7 +3371,7 @@ const compactOf = C => {
   for (const [k, p] of C.places) {
     if (!places.has(k)) continue;
     const ms = makers.get(k) || [], ts = takers.get(k) || [], stem = stemLeft(k);
-    const memory = /^[tv]:/.test(k) && !k.startsWith("v:#") && !k.startsWith("v:back:") && !libOfBox(p.type) && !(p.type && frameOf(p.type));
+    const memory = carriable(k, p);
     if (!memory || ms.length !== 1 || !ts.length || ts.includes(ms[0])) {
       if (stem) places.set(k, {...p, label: strip(p.label, stem), stem});
       continue;
