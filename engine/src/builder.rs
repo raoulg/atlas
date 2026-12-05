@@ -739,14 +739,19 @@ fn compositions(
                 };
                 let mut h = took;
                 h.fills = vec![Slot::At(0)];
+                // the member is a part of the value the field holds: it runs on the instance through that field, as a
+                // layer bound to a field of its own runs on it through its own (`self.first(x)`)
+                let mut on = Held::new(cls.clone(), "");
+                on.fills = vec![Slot::Receiver];
+                on.through = vec![(Slot::Receiver, field.to_string())];
                 sites.push((
                     *b,
                     Site {
                         line: s.line,
                         to,
                         op,
-                        hands: vec![h],
-                        args: vec![Slot::At(0)],
+                        hands: vec![on, h],
+                        args: vec![Slot::Receiver, Slot::At(0)],
                         gives: vec![gave.clone()],
                         arms: arms.clone(),
                         ..Default::default()

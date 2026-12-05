@@ -3924,12 +3924,16 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
     let (gelu, relu) = (member("GELU"), member("ReLU"));
     assert_eq!((gelu.arms.len(), relu.arms.len()), (1, 1));
     assert!(gelu.arms[0].0 == relu.arms[0].0 && gelu.arms[0].1 != relu.arms[0].1, "one choice, two arms");
-    assert_eq!(gelu.hands[0].name, relu.hands[0].name);
+    let taken = |s: &atlas_engine::Site| s.hands.iter().find(|h| h.fills.contains(&atlas_engine::Slot::At(0))).map(|h| h.name.clone());
+    assert_eq!(taken(gelu), taken(relu));
     assert_eq!(gelu.gives, relu.gives);
     // the norm stands in the one arm its condition has: in the other the table's value is what the stage gives
     let norm = member("LayerNorm");
     assert!(norm.arms.len() == 1 && norm.arms[0].0 != gelu.arms[0].0, "the norm's own choice");
-    assert_eq!(norm.hands[0].name, gelu.gives[0].name);
+    assert_eq!(taken(norm), Some(gelu.gives[0].name.clone()));
+    // each member runs on the instance through the field, as a layer bound to a field of its own does
+    let through = vec![(atlas_engine::Slot::Receiver, "block".to_string())];
+    assert!(head.sites.iter().all(|s| s.hands.iter().any(|h| h.fills.contains(&atlas_engine::Slot::Receiver) && h.through == through)));
     assert!(norm.returned && gelu.returned && relu.returned, "with the norm or without it");
     // no route of its own
     assert!(stage.entry.is_none() && head.entry.is_none());
@@ -3940,8 +3944,8 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
 
 /// What a container runs is what the same layers bound one by one and called in order run (mathematics.md, "A container
 /// is composition written as data"): the fine plan of `Stage.forward`, its frame `Sequential · self.block` taken away, and
-/// the fine plan of `Written.forward` have the same steps and the same lines between them. Only the instance differs: the
-/// container is handed it once, through its field, where each layer written out is handed it through its own.
+/// the fine plan of `Written.forward` have the same steps and the same lines between them, the instance into each layer
+/// among them: a member runs on it through the container's field, a layer written out through its own.
 #[test]
 fn composed_a_container_runs_as_its_layers_written_out() {
     let g = &composed().clean;
@@ -3951,8 +3955,8 @@ fn composed_a_container_runs_as_its_layers_written_out() {
         plans[route]
             .iter()
             .filter(|f| f.starts_with("step ") || f.starts_with("line "))
-            .filter(|f| !f.starts_with(&format!("line {name} >")) && !f.ends_with(frame) && !f.ends_with(&format!("{frame} value")))
-            .map(|f| f.replace(&format!("{frame}/"), "").replace(&format!("{name}."), "R."))
+            .filter(|f| !f.ends_with(frame) && !f.ends_with(&format!("{frame} value")))
+            .map(|f| f.replace(&format!("{frame}/"), "").replace(&format!("{name}."), "R.").replace(&format!("line {name} >"), "line R >"))
             .collect()
     };
     let (container, written) = (chain("heads.design.Stage.forward", "Stage"), chain("heads.design.Written.forward", "Written"));

@@ -3,7 +3,7 @@
 # the constructor handed the container, in the order the container runs them, each taking what the one before gave.
 
 # `Stage.forward` calls `self.block`, bound to `Linear`, `GELU` and `Linear`: three steps in a row, the instance handed
-# to the container through its field.
+# to the container and to each of its layers through the field.
 route heads.design.Stage.forward
 step Stage.forward/Sequential · self.block
 step Stage.forward/Sequential · self.block/Linear
@@ -12,7 +12,9 @@ step Stage.forward/Sequential · self.block/Linear#2
 
 line entry > Stage.forward call
 line Stage > Stage.forward value
-line Stage > Stage.forward/Sequential · self.block value                                        # self.block(x)
+line Stage > Stage.forward/Sequential · self.block/Linear value                              # each layer runs on the instance, through block
+line Stage > Stage.forward/Sequential · self.block/GELU value
+line Stage > Stage.forward/Sequential · self.block/Linear#2 value
 line Tensor·x > Stage.forward value
 line Tensor·x > Stage.forward/Sequential · self.block/Linear value                               # the first layer takes x
 line Stage.forward/Sequential · self.block/Linear > _@Stage.forward/Sequential · self.block/Linear value
@@ -47,7 +49,10 @@ step Head.forward/Head.classify/Linear
 
 line entry > Head.forward call
 line Head > Head.forward value
-line Head > Head.forward/Head.hidden/Sequential · self.block value                               # self.block(x)
+line Head > Head.forward/Head.hidden/Sequential · self.block/Linear value
+line Head > Head.forward/Head.hidden/Sequential · self.block/?1/GELU value
+line Head > Head.forward/Head.hidden/Sequential · self.block/?1/ReLU value
+line Head > Head.forward/Head.hidden/Sequential · self.block/?2/LayerNorm value
 line Head > Head.forward/Head.classify/Linear value                                              # self.classifier(h)
 line Tensor·x > Head.forward value
 line Tensor·x > Head.forward/Head.hidden/Sequential · self.block/Linear value
