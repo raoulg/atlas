@@ -1,9 +1,12 @@
-"""A head as a design: each stage a method, a stage the search may leave out under a bare condition."""
+"""A head as a design: each stage a method, a stage the search may leave out under a bare condition, and
+one stage, `classify`, left out from under the check every other stage runs under."""
 
 from dataclasses import dataclass
 
 from jaxtyping import Float
 from torch import Tensor, nn
+
+from heads.checks import checked
 
 
 @dataclass(frozen=True)
@@ -18,6 +21,7 @@ class Block(nn.Module):
         super().__init__()
         self.linear = nn.Linear(width, hidden)
 
+    @checked
     def forward(self, x: Float[Tensor, "batch width"]) -> Float[Tensor, "batch hidden"]:
         return self.linear(x)
 
@@ -35,18 +39,22 @@ class Head(nn.Module):
             self.gating = nn.Linear(config.hidden, config.hidden)
         self.classifier = nn.Linear(config.hidden, classes)
 
+    @checked
     def hidden(self, x: Float[Tensor, "batch {self.width}"]) -> Float[Tensor, "batch hidden"]:
         return self.block(x)
 
+    @checked
     def skip(self, x: Float[Tensor, "batch {self.width}"]) -> Float[Tensor, "batch hidden"]:
         return self.projection(x)
 
+    @checked
     def gate(self, h: Float[Tensor, "batch hidden"]) -> Float[Tensor, "batch hidden"]:
         return self.gating(h)
 
     def classify(self, h: Float[Tensor, "batch hidden"]) -> Float[Tensor, "batch classes"]:
         return self.classifier(h)
 
+    @checked
     def forward(self, x: Float[Tensor, "batch {self.width}"]) -> Float[Tensor, "batch classes"]:
         h = self.hidden(x)
         if self.config.skip:

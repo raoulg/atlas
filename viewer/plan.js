@@ -198,8 +198,9 @@ const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // refinement of a quotient: parts into packages, packages into subpackages, steps into their bodies
 // (one call by its path through the route, or every call of a function), families into their
 // members, coarse places into their parts, directories into their files. What stands open until the reader closes it is
-// closed by name: a library's frame, around the types it makes
-const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}, closed: {libraries: new Set()}};
+// closed by name: a library's frame, around the types it makes. `compact` draws a route with each fact its steps share once
+// (`compactOf`)
+const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}, closed: {libraries: new Set()}};
 const short = id => id.startsWith(ROOT) ? id.slice(ROOT.length) : id.replace(/^ext:/, "");
 const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", mutates:"types", variant:"types", inherits:"inherits"};
 
@@ -1444,7 +1445,9 @@ const build = (node, parent, caller) => {
     // a choice one value picks the branch of (a table's entries, `Item::Choice::by`) is named by that value
     const w = one ? node.when[0][1] : "", by = node.by ? `${node.by} is ` : "";
     const title = !one ? (node.by ? `one of · ${node.by}` : "one of") : !w ? "only sometimes" : w === "otherwise" ? "only otherwise" : node.named ? `${node.named} · if ${by}${w}` : `only when ${by}${w}`;
-    frames.set(fid, {id: fid, step: null, parent, hue: node.hue, branch: node.branch, paths: node.paths, raw: rawOf(parent, node.arms), choice: true, synthetic: true, title, whens: one ? [] : node.when.filter(w => w[1]), ...(one ? {one: true} : {})});
+    // what decides a choice of one branch, apart from its title: a step that is the whole choice says it after its name (`compactOf`)
+    const cond = !one ? null : node.named ? node.named : !w ? "sometimes" : w === "otherwise" ? "otherwise" : `if ${by}${w}`;
+    frames.set(fid, {id: fid, step: null, parent, hue: node.hue, branch: node.branch, paths: node.paths, raw: rawOf(parent, node.arms), choice: true, synthetic: true, title, whens: one ? [] : node.when.filter(w => w[1]), ...(one ? {one: true, cond} : {})});
     return node.kids.flatMap(k => build(k, fid, caller));
   }
   // in the finest plan a call without calls of its own is a pill; an open step has a frame and its own arrow
@@ -3265,6 +3268,121 @@ const foldReceivers = C => {
   }
   return {...C, pills: out, frames: new Map([...C.frames].map(([id, f]) => [id, given.has(id) ? {...f, runsOn: given.get(id)} : f]))};
 };
+// ---- compact: a value on its line, what every step of a frame shares on the frame ----
+// A shaped value's rank family is named by its dtype and array type and its rank (`Float Tensor · 2D`, `shapes.rs`): the
+// stem is what a frame can say once for all its lines, the rank what each line says itself
+const rankOf = t => {
+  const r = t && [t, kindOf(t), familyOf(t)].find(x => RANKS.has(x));
+  if (!r) return null;
+  const s = typeLabel(r), i = s.lastIndexOf(" · ");
+  return i < 0 ? null : {stem: s.slice(0, i), rank: s.slice(i + 3)};
+};
+// the maps of a step that are lines, by way: what it takes (`D…`, what it runs on among them) and what it gives (`C…`)
+const LINE_MAPS = {D: ["D", "Dn", "Dr", "aDn", "aDr", "Ds", "on", "onIn"], C: ["C", "Cn", "Cr", "aCn", "aCr", "Cs"]};
+// a step of the program: a call of a function the code defines, no operator, no library's function, no step's own arrow
+const programStep = P => !P.own && P.steps.every(s => { const f = stepOf(s), n = byId.get(f); return !f.startsWith("op:") && !!n && !n.library; });
+// The route drawn compact (`mathematics.md`, "String diagram: a value on its line", "What every arrow of a frame shares is the
+// frame's"; #484), from the picture `C` and nothing else:
+// - what every step of a frame shares (the value it runs on, its guard, the errors it hands on, the stem of the type of its
+//   lines) the frame says once (`shares`), and each step leaves it unsaid (`framed`); the lines of the value every step runs on
+//   are not drawn, but for a step that changes it, and the box goes with its last line. A step of a frame that runs on the
+//   frame's value is named without its class (`framed.receiver`);
+// - a choice that holds one step and nothing else is that step, with what decides the choice after its name (`choice`);
+// - a value in memory one step makes and other steps take is the label of the lines from its maker to each of them
+//   (`carried`), its box gone; a place of the world, a value no step makes, one two steps make and one no step takes stay
+//   boxes, and so does a family opened into its kinds or a library closed into one box.
+// The steps are the picture's, in its order: compact is a way of drawing the same picture.
+const compactOf = C => {
+  const pills = new Map([...C.pills].map(([id, P]) => {
+    const Q = {...P};
+    for (const f of [...LINE_MAPS.D, ...LINE_MAPS.C]) if (P[f] instanceof Map) Q[f] = new Map(P[f]);
+    return [id, Q];
+  }));
+  const frames = new Map(C.frames), places = new Map(C.places);
+  const stepFrame = fid => { let f = fid; while (f && frames.get(f)?.synthetic) f = frames.get(f).parent; return f || null; };
+  const frameOfPill = P => (P.own ? P.parent : stepFrame(P.parent));
+  const drop = (P, way, k) => { for (const f of LINE_MAPS[way]) P[f]?.delete(k); };
+  const guardsOf = P => [...new Set(P.steps.flatMap(s => byId.get(stepOf(s))?.guards || []))].sort();
+  for (const F of C.frames.values()) {
+    if (F.synthetic || !F.step) continue;
+    const dom = [...pills.values()].filter(P => programStep(P) && frameOfPill(P) === F.id);
+    if (!dom.length) continue;
+    const own = pills.get("o:" + F.step), shares = {};
+    // the value the frame's own function runs on, and each of its steps on it: `self.perturb(beat)` inside `forward`
+    const fn = byId.get(stepOf(F.step)), cls = F.anchor ? byId.get(V.route)?.cls : treeInfo.get(F.step)?.on || fn?.cls;
+    const recvOf = P => {
+      if (P.steps.length !== 1 || !treeInfo.get(P.steps[0])?.site?.on_receiver) return null;
+      const ks = [...P.D.keys()].filter(k => k.startsWith("t:") && places.get(k)?.type === cls);
+      return ks.length === 1 ? ks[0] : null;
+    };
+    const ks = cls ? dom.map(recvOf) : [];
+    if (ks[0] && ks.every(k => k === ks[0])) shares.receiver = {key: ks[0], name: (fn?.params || []).find(p => p.receiver)?.name || "self", type: cls};
+    // every step is guarded: the frame names what every one is defined under, and what one is defined under besides, by step
+    if (dom.every(P => guardsOf(P).length)) {
+      shares.guards = guardsOf(dom[0]).filter(g => dom.every(P => guardsOf(P).includes(g)));
+      shares.besides = dom.map(P => [P.id, guardsOf(P).filter(g => !shares.guards.includes(g))]).filter(([, gs]) => gs.length);
+    }
+    const es = dom.map(P => (P.errors || []).join(" + "));
+    if (es[0] && es.every(e => e === es[0])) shares.errors = dom[0].errors;
+    const values = [...new Set([...dom, ...(own ? [own] : [])].flatMap(P => [...P.D.keys(), ...P.C.keys()]))].filter(k => /^[tv]:/.test(k) && k !== shares.receiver?.key);
+    const stems = values.map(k => rankOf(places.get(k)?.type)?.stem || null);
+    if (stems[0] && stems.every(s => s === stems[0])) shares.family = stems[0];
+    if (!Object.keys(shares).length) continue;
+    frames.set(F.id, {...F, shares});
+    for (const P of dom) {
+      P.framed = {receiver: !!shares.receiver, guards: !!shares.guards, errors: !!shares.errors, family: !!shares.family};
+      if (shares.errors) delete P.errors;
+    }
+    // a step that changes the value it runs on keeps its lines (`T × A → T`)
+    if (shares.receiver) for (const P of [...dom, ...(own ? [own] : [])]) if (P.D.has(shares.receiver.key) && !P.C.has(shares.receiver.key)) drop(P, "D", shares.receiver.key);
+  }
+  const used = new Set([...pills.values()].flatMap(P => [...P.D.keys(), ...P.C.keys()]));
+  for (const F of frames.values()) if (F.shares?.receiver && !used.has(F.shares.receiver.key)) places.delete(F.shares.receiver.key);
+  // a choice of one step is that step: inner choices first, so that a step in two of them says both
+  const gone = new Map();
+  for (let again = true; again;) {
+    again = false;
+    for (const f of [...frames.values()]) {
+      if (!f.synthetic || [...frames.values()].some(g => g.parent === f.id)) continue;
+      const kids = [...pills.values()].filter(P => P.parent === f.id);
+      if (kids.length !== 1 || kids[0].own) continue;
+      const P = kids[0], text = f.cond || f.title;
+      P.parent = f.parent;
+      P.choice = P.choice ? {text: `${text} · ${P.choice.text}`, title: `${f.title} · ${P.choice.title}`, hue: f.hue} : {text, title: f.title, hue: f.hue};
+      frames.delete(f.id);
+      gone.set(f.id, f.parent);
+      again = true;
+    }
+  }
+  const up = f => { while (f && gone.has(f)) f = gone.get(f); return f; };
+  // the stem a value's label leaves to its frames: where every step that makes or takes it stands in a frame that says it
+  const makers = new Map(), takers = new Map(), add = (m, k, P) => { if (!m.has(k)) m.set(k, []); m.get(k).push(P); };
+  for (const P of pills.values()) { for (const k of P.C.keys()) add(makers, k, P); for (const k of P.D.keys()) add(takers, k, P); }
+  const stemLeft = k => {
+    const r = rankOf(places.get(k)?.type), users = [...(makers.get(k) || []), ...(takers.get(k) || [])];
+    return r && users.length && users.every(P => frames.get(frameOfPill(P))?.shares?.family === r.stem) ? r.stem : null;
+  };
+  const strip = (label, stem) => (stem && label.startsWith(stem + " · ") ? label.slice(stem.length + 3) : label);
+  const carried = [];
+  for (const [k, p] of C.places) {
+    if (!places.has(k)) continue;
+    const ms = makers.get(k) || [], ts = takers.get(k) || [], stem = stemLeft(k);
+    const memory = /^[tv]:/.test(k) && !k.startsWith("v:#") && !k.startsWith("v:back:") && !libOfBox(p.type) && !(p.type && frameOf(p.type));
+    if (!memory || ms.length !== 1 || !ts.length || ts.includes(ms[0])) {
+      if (stem) places.set(k, {...p, label: strip(p.label, stem), stem});
+      continue;
+    }
+    // a line says the value's name first, then what is left of its type; a family's count of kinds is its box's to open
+    const name = p.name && !p.name.startsWith("#") ? p.name : "", rest = strip(p.label, stem).replace(/ \(\d+\)/, "");
+    const label = name && rest.endsWith(" · " + name) ? `${name} · ${rest.slice(0, -(name.length + 3))}` : rest;
+    const [M] = ms;
+    for (const T of ts) carried.push({value: k, from: M.id, to: T.id, label, title: p.label, type: p.type || null, made: M.C.get(k), taken: T.D.get(k), n: T.Dn?.get(k) ?? 1, hue: T.hue});
+    drop(M, "C", k);
+    for (const T of ts) drop(T, "D", k);
+    places.delete(k);
+  }
+  return {...C, pills, frames, places, carried, home: C.home && ((ids, world) => up(C.home(ids, world)))};
+};
 const plan = () => {
   const view = VIEWS[viewOf()];
   FIBER = null;
@@ -3278,7 +3396,10 @@ const plan = () => {
   alike(C);
   window.atlasPlan = {fine: F, coarse: C, opened: view.opened};
   const whole = view.drawn ? view.drawn(C) : C, folds = !SIDE, names = folds && viewOf() === "route";
-  const counted = V.errors || !folds ? whole : foldErrors(whole), drawn = V.receivers || !names ? counted : foldReceivers(counted);
+  // compact closes every fold, whatever the folds are set to, and draws the route with what its steps share said once
+  const compact = names && V.compact;
+  const counted = (V.errors && !compact) || !folds ? whole : foldErrors(whole), named = (V.receivers && !compact) || !names ? counted : foldReceivers(counted);
+  const drawn = compact ? compactOf(named) : named;
   return {...drawn, libraries: libraryFrames(drawn.places), calling: !!F.calls, fiber: F.fiber || null};
 };
 
@@ -3311,11 +3432,14 @@ const COLUMNS = ["in", "code", "type", "out"];
 // layer constraint beside its partition. ELK puts a box whose every line runs into the last layer, constrained there,
 // in the layer before it, and refuses a line out of that box to any other layer; the partitions draw such lines, from
 // each column to the next. A partition orders the layers and leaves every box free to have the lines it has (#471)
-const layOut = (root, {loose = false, columnOf = null} = {}) => {
+const layOut = (root, {loose = false, columnOf = null, down = false} = {}) => {
   const lines = root.edges.length;
   // boxes are placed by Brandes–Köpf, which grows about linearly with the lines, so a picture of a few
   // hundred lines opens at once; network simplex straightens long lines a little at ten times the cost
   root.layoutOptions = {"elk.algorithm": "layered", "elk.direction": "RIGHT", "elk.hierarchyHandling": "INCLUDE_CHILDREN", "elk.edgeRouting": "ORTHOGONAL", "elk.layered.spacing.nodeNodeBetweenLayers": "56", "elk.spacing.nodeNode": "16", "elk.layered.nodePlacement.strategy": "BRANDES_KOEPF", "elk.spacing.edgeNode": "14", "elk.layered.spacing.edgeNodeBetweenLayers": "16", "elk.layered.considerModelOrder.strategy": lines <= ORDERED_LINES ? "NODES_AND_EDGES" : "NONE"};
+  // a route drawn compact runs top to bottom: a label is wide and low, so a layer of them costs little height, and the
+  // picture reads the way its code does; a branch goes sideways
+  if (down) root.layoutOptions["elk.direction"] = "DOWN";
   // a loose picture's boxes are placed by their lines alone, straight where they can be (network simplex, while the lines
   // are few enough to afford it); each line stays a line of its own, so that it can be followed from box to box
   if (loose) Object.assign(root.layoutOptions, {"elk.layered.considerModelOrder.strategy": "NONE", "elk.layered.spacing.edgeEdgeBetweenLayers": "5", "elk.layered.spacing.edgeNodeBetweenLayers": "10", "elk.layered.spacing.nodeNodeBetweenLayers": "36", ...(lines <= ORDERED_LINES ? {"elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX"} : {})});

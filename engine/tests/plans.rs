@@ -667,3 +667,50 @@ fn a_design_draws_its_configuration_its_options_and_its_shapes() {
     let single = drawn(&pairs.join("single"), &["scales.design.Scale.forward"]);
     assert_eq!(single["scales.design.Scale.forward"]["button"], false, "one family of one shape: opening tells nothing, no button");
 }
+
+/// What every arrow of a frame shares is the frame's (mathematics.md; #484), on the pair `designs`: the clean head runs every
+/// stage under one check, so drawn compact its frame says the guard once and no stage says it again; the shortcut leaves
+/// `classify` out from under the check, so its frame says no guard, and each stage that has one says it itself. In both the
+/// frame says the value the stages run on, and the stages leave it to the frame.
+#[test]
+fn a_frame_says_once_what_every_step_in_it_shares() {
+    let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/designs/python");
+    let route = "heads.design.Head.forward";
+    let frames_of =
+        |v: &serde_json::Value| -> Vec<serde_json::Value> { v[route]["compact"]["frames"].as_array().cloned().unwrap_or_default() };
+    let steps_of =
+        |v: &serde_json::Value| -> Vec<serde_json::Value> { v[route]["compact"]["steps"].as_array().cloned().unwrap_or_default() };
+    let guarded = |s: &serde_json::Value| s["guards"].as_array().is_some_and(|g| !g.is_empty());
+
+    let clean = drawn(&pairs.join("clean"), &[route]);
+    let frames = frames_of(&clean);
+    let frame = frames.iter().find(|f| f["shares"]["guards"].is_array()).unwrap_or_else(|| panic!("a frame says the guard: {frames:?}"));
+    assert!(
+        frame["shares"]["guards"].as_array().unwrap().iter().any(|g| g.as_str().is_some_and(|g| g.ends_with("checked"))),
+        "the frame names the check every stage runs under: {frame}"
+    );
+    assert!(frame["shares"]["receiver"].is_object(), "the frame says the value its stages run on: {frame}");
+    assert!(frame["shares"]["errors"].is_array(), "every stage hands on the check's refusal: the frame says it once: {frame}");
+    let fid = frame["id"].as_str().unwrap();
+    let steps = steps_of(&clean);
+    assert!(steps.iter().any(|s| s["framed"]["guards"] == true), "the stages leave the guard to their frame: {steps:?}");
+    assert!(
+        steps.iter().filter(|s| guarded(s)).all(|s| s["framed"]["guards"] == true),
+        "no stage of {fid} says the guard again: {steps:?}"
+    );
+
+    let bare = drawn(&pairs.join("shortcut"), &[route]);
+    let frames = frames_of(&bare);
+    assert!(frames.iter().all(|f| !f["shares"]["guards"].is_array()), "one stage is unguarded: no frame says a guard: {frames:?}");
+    assert!(frames.iter().any(|f| f["shares"]["receiver"].is_object()), "the frame still says the value its stages run on: {frames:?}");
+    let steps = steps_of(&bare);
+    let classify = steps
+        .iter()
+        .find(|s| s["functions"].to_string().contains("Head.classify"))
+        .unwrap_or_else(|| panic!("classify is a step: {steps:?}"));
+    assert!(!guarded(classify), "classify runs under no check: {classify}");
+    assert!(
+        steps.iter().any(guarded) && steps.iter().filter(|s| guarded(s)).all(|s| s["framed"]["guards"] != true),
+        "each guarded stage says its guard itself: {steps:?}"
+    );
+}
