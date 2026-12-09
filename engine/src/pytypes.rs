@@ -1820,9 +1820,11 @@ impl<'e> Visitor<'e> for Reader<'_, '_> {
                     }
                 }
                 self.call(&call.func);
-                // an arrow built: what a call of it gives
+                // an arrow built: what a call of it gives; also of a class looked up in a table (`ACTIVATIONS[name]()`),
+                // where each of its classes gives the same
                 let at = span(&*call.func);
-                if self.said.calls.last().is_some_and(|(r, reached, _)| *r == at && reached.arrow) {
+                let looked_up = matches!(&*call.func, ast::Expr::Subscript(_));
+                if looked_up || self.said.calls.last().is_some_and(|(r, reached, _)| *r == at && reached.arrow) {
                     if let Some(s) = expr.inferred_type(self.model).and_then(|t| self.gives_when_called(t)) {
                         self.said.called.push((at, s));
                     }

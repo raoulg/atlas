@@ -3936,7 +3936,7 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
     assert_eq!((gelu.arms.len(), relu.arms.len()), (1, 1));
     assert!(gelu.arms[0].0 == relu.arms[0].0 && gelu.arms[0].1 != relu.arms[0].1, "one choice, two arms");
     assert_eq!(taken(gelu), taken(relu));
-    assert_eq!(gelu.gives, relu.gives);
+    assert_eq!(gelu.gives, relu.gives, "one value, of the type each entry's call gives");
     // the norm stands in the one arm its condition has: in the other the table's value is what the stage gives
     let norm = member("LayerNorm");
     assert!(norm.arms.len() == 1 && norm.arms[0].0 != gelu.arms[0].0, "the norm's own choice");
@@ -3953,15 +3953,19 @@ fn composed_a_container_is_a_body_of_its_members_in_order() {
 }
 
 /// A composition's members say what runs (`model::Member`), as its steps and their arms do, in every composition of the
-/// pair: one member per step, with the step's arms. Members at one place are alternatives: they differ in an arm of one
-/// choice and take the same values. A member at the next place takes what the members at the place before that run in
-/// its arms gave, and where that place's member is optional (alone at its place, in one arm of a choice) also what it
-/// took: in the other arm the value goes past it, as `h = f(h)` under a condition hands the next step either `h`. No
-/// member gives the value the composition is called with.
+/// pair: one member per step, with the step's arms. Members at one place run in arms of one choice; within an arm they
+/// run in the order of `within`, each taking what the one before gave, the first of each arm what reaches the place; the
+/// last of each arm gives the place's one value, and a member at the next place takes that value from the arms that run
+/// with it. Where the place is optional (its choice has an arm with no member) that value is what reached the place made
+/// anew, under its name, as `h = f(h)` under a condition rebinds `h`; elsewhere it is a value no other member gives, and
+/// no member gives the value the composition is called with.
 #[test]
 fn composed_members_say_what_runs() {
     let g = &composed().clean;
-    let (mut optional, mut alternatives) = (0, 0);
+    let (mut optional, mut chained, mut alternatives) = (0, 0, 0);
+    // what runs in an arm another member does not run in never reaches it: the bindings of a field bound in each arm of a
+    // choice are told apart so
+    let together = |a: &[(u32, u32)], b: &[(u32, u32)]| a.iter().all(|(c, x)| b.iter().all(|(d, y)| c != d || x == y));
     for n in g.nodes.iter().filter(|n| n.kind == NodeKind::Composition) {
         let members = &n.bound.as_ref().expect("a composition says what it is bound to").members;
         assert_eq!(members.len(), n.sites.len(), "{}: one member per step", n.id);
@@ -3970,45 +3974,105 @@ fn composed_members_say_what_runs() {
         let mut places: Vec<Vec<usize>> = vec![];
         for (i, (m, s)) in members.iter().zip(&n.sites).enumerate() {
             assert_eq!(m.arms, s.arms, "{}: member {i} runs in its step's arms", n.id);
-            assert!(s.gives.iter().all(|v| &v.name != input), "{}: member {i} gives no value named as the parameter", n.id);
+            let rebinds = m.optional;
+            assert!(rebinds || s.gives.iter().all(|v| &v.name != input), "{}: member {i} gives no value named as the parameter", n.id);
             match places.last_mut() {
                 Some(p) if members[p[0]].at == m.at => p.push(i),
                 _ => places.push(vec![i]),
             }
         }
-        for (k, place) in places.iter().enumerate() {
-            let first = &n.sites[place[0]];
-            if place.len() > 1 {
+        let gives = |i: usize| -> BTreeSet<String> { n.sites[i].gives.iter().map(|v| v.name.clone()).collect() };
+        // what reaches each place: what the first members of its arms take
+        let mut reached: Vec<BTreeSet<String>> = vec![];
+        for place in &places {
+            let firsts: Vec<usize> = place.iter().copied().filter(|&i| members[i].within == 0).collect();
+            reached.push(taken(&n.sites[firsts[0]]));
+            // the arms: members of one arm run in arms alike
+            let arms: BTreeSet<&Vec<(u32, u32)>> = firsts.iter().map(|&i| &members[i].arms).collect();
+            if arms.len() > 1 {
                 alternatives += 1;
-                let choice = |i: usize| members[i].arms.iter().map(|a| a.0).collect::<BTreeSet<u32>>();
-                assert!(place.iter().all(|&i| taken(&n.sites[i]) == taken(first)), "{}: alternatives take the same values", n.id);
-                let arms: BTreeSet<(u32, u32)> = place.iter().map(|&i| *members[i].arms.last().unwrap()).collect();
-                assert_eq!(arms.len(), place.len(), "{}: alternatives differ in an arm", n.id);
-                assert!(place.iter().all(|&i| !choice(i).is_disjoint(&choice(place[0]))), "{}: of one choice", n.id);
             }
-            let opt = place.len() == 1 && members[place[0]].optional;
-            if opt {
-                optional += 1;
-                assert!(!members[place[0]].arms.is_empty(), "{}: an optional member runs in an arm", n.id);
-            }
-            let Some(next) = places.get(k + 1).filter(|p| members[p[0]].at == members[place[0]].at + 1) else { continue };
-            // what runs in an arm another member does not run in never reaches it: the bindings of a field bound in
-            // each arm of a choice are told apart so
-            let together = |a: &[(u32, u32)], b: &[(u32, u32)]| a.iter().all(|(c, x)| b.iter().all(|(d, y)| c != d || x == y));
-            for &j in next {
-                let mut reaches: BTreeSet<String> = place
-                    .iter()
-                    .filter(|&&i| together(&members[i].arms, &members[j].arms))
-                    .flat_map(|&i| n.sites[i].gives.iter().map(|v| v.name.clone()))
-                    .collect();
-                if opt {
-                    reaches.extend(taken(first));
+            for &i in place {
+                let arm: Vec<usize> = place.iter().copied().filter(|&j| members[j].arms == members[i].arms).collect();
+                let k = arm.iter().position(|&j| j == i).unwrap();
+                assert_eq!(members[i].within as usize, k, "{}: member {i} is the {k}th of its arm", n.id);
+                if k > 0 {
+                    chained += 1;
+                    assert_eq!(taken(&n.sites[i]), gives(arm[k - 1]), "{}: member {i} takes what the one before it in its arm gave", n.id);
+                } else {
+                    assert!(firsts
+                        .iter()
+                        .all(|&f| !together(&members[f].arms, &members[i].arms) || taken(&n.sites[f]) == taken(&n.sites[i])));
                 }
+                assert_eq!(members[i].optional, members[place[0]].optional, "{}: optional is the place's", n.id);
+            }
+            if members[place[0]].optional {
+                optional += 1;
+                let lasts = place.iter().filter(|&&i| !place.iter().any(|&j| j > i && members[j].arms == members[i].arms));
+                for &i in lasts {
+                    // a value no later member takes is what the composition gives back, under no name
+                    assert!(
+                        gives(i).is_empty() || gives(i) == reached[reached.len() - 1],
+                        "{}: an optional place's value is what reached it, made anew",
+                        n.id
+                    );
+                }
+            }
+        }
+        for (k, place) in places.iter().enumerate() {
+            let Some(next) = places.get(k + 1).filter(|p| members[p[0]].at == members[place[0]].at + 1) else { continue };
+            // the last of each arm
+            let lasts: Vec<usize> =
+                place.iter().copied().filter(|&i| !place.iter().any(|&j| j > i && members[j].arms == members[i].arms)).collect();
+            for &j in next.iter().filter(|&&j| members[j].within == 0) {
+                let reaches: BTreeSet<String> =
+                    lasts.iter().filter(|&&i| together(&members[i].arms, &members[j].arms)).flat_map(|&i| gives(i)).collect();
                 assert_eq!(taken(&n.sites[j]), reaches, "{}: member {j} takes what reaches its place", n.id);
             }
         }
     }
-    assert!(optional >= 3 && alternatives >= 2, "the pair has optional members ({optional}) and alternatives ({alternatives})");
+    assert!(optional >= 3 && chained >= 3 && alternatives >= 2, "optional {optional}, chained {chained}, alternatives {alternatives}");
+}
+
+/// The arms of a choice of any lengths compose as the same layers written out under the same choice (mathematics.md, "A
+/// container is composition written as data"): within an arm the layers run one after the other, the arms are
+/// alternatives, and what follows takes what the arm that ran gave, or where an arm holds no layer what reached the
+/// choice. For each container whose arms hold two layers and one, or two and none, with the choice first, between two
+/// layers or last, the fine plan of its `forward` relates its layers as the fine plan of the same layers written out
+/// relates them: which layer takes what which gave, and which takes what the route is called with.
+#[test]
+fn composed_arms_of_any_length_compose_as_written_out() {
+    let g = &composed().clean;
+    let forms = ["TwoOrOne", "TwoOrOneFirst", "TwoOrOneLast", "TwoOrNone", "TwoOrNoneFirst", "TwoOrNoneLast"];
+    let routes: Vec<String> =
+        forms.iter().flat_map(|f| [format!("heads.forms.{f}.forward"), format!("heads.forms.{f}Written.forward")]).collect();
+    let asked: Vec<&str> = routes.iter().map(String::as_str).collect();
+    let plans = common::planned_routes(g, "composed-arms", None, &asked);
+    // a step by the layer it runs (`Linear#2`): the last part of its path, whatever frame and choice it stands in
+    let step = |path: &str| path.rsplit('/').next().unwrap_or(path).to_string();
+    // which step takes what which step gave, and which takes what the route is called with (a parameter, `Tensor·x`)
+    let feeds = |route: &str| -> BTreeSet<(String, String)> {
+        let facts = &plans[route];
+        let steps: BTreeSet<&str> = facts.iter().filter_map(|f| f.strip_prefix("step ")).collect();
+        let lines: Vec<(&str, &str)> =
+            facts.iter().filter_map(|f| f.strip_prefix("line ")?.strip_suffix(" value")).filter_map(|l| l.split_once(" > ")).collect();
+        let mut out = BTreeSet::new();
+        for (value, taker) in lines.iter().filter(|(v, t)| !steps.contains(v) && steps.contains(t)) {
+            let makers: Vec<&str> = lines.iter().filter(|(m, v)| v == value && steps.contains(m)).map(|(m, _)| *m).collect();
+            if makers.is_empty() && value.contains('·') && !value.contains('@') {
+                out.insert(("called with".to_string(), step(taker)));
+            }
+            for m in makers {
+                out.insert((step(m), step(taker)));
+            }
+        }
+        out
+    };
+    for f in forms {
+        let (container, written) = (feeds(&format!("heads.forms.{f}.forward")), feeds(&format!("heads.forms.{f}Written.forward")));
+        assert!(!container.is_empty(), "{f}: the container's layers are related");
+        assert_eq!(container, written, "{f}");
+    }
 }
 
 /// Forms of one list are one composition (CLAUDE.md, "Isomorphic is the same"): the layers handed to the container where
@@ -4044,6 +4108,8 @@ fn composed_a_call_runs_what_the_field_holds() {
     let call = arms.sites.iter().find(|s| s.to == "heads.forms.Arms.mix").expect("the call of the field calls its composition");
     let through = vec![(atlas_engine::Slot::Receiver, "mix".to_string())];
     assert!(call.hands.iter().any(|h| h.fills.contains(&atlas_engine::Slot::Receiver) && h.through == through));
+    let mix = g.node("heads.forms.Arms.mix").unwrap().bound.as_ref().unwrap();
+    assert_eq!(mix.container, "", "arms that build different classes name no container: {}", mix.written);
     let holds = g.node("heads.forms.HoldsMine.block").unwrap();
     assert_eq!(holds.sites[0].to, "heads.forms.Mine.forward");
 }

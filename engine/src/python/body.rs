@@ -2053,6 +2053,11 @@ impl<'a, 't> Body<'a, 't> {
                         false => built.into_iter().map(|ty| Held::new(ty, assigned)).collect(),
                     };
                     self.read.new_ext.extend(gives.iter().map(|h| h.ty.clone()).filter(|t| ext::is(t)));
+                    // an entry whose instance is an arrow: what a call of it gives, as for a class built by its name
+                    let called = self.seen.facts.and_then(|facts| facts.gives_when_called(Seen::range(f)));
+                    if let Some(ty) = called.and_then(|v| self.seen.drawn(v, self.ext).into_iter().next()) {
+                        self.read.gives_when_called.extend(gives.iter().filter(|h| ext::is(&h.ty)).map(|h| (h.ty.clone(), ty.clone())));
+                    }
                     steps.op(c, &op, hands.to_vec(), gives);
                 }
             }

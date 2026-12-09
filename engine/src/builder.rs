@@ -632,7 +632,9 @@ fn compositions(
             if bindings.is_empty() || bindings.len() < sets.len() {
                 continue;
             }
-            let container = bindings.iter().map(|(_, j)| class_of(*j)).find(|c| containers.contains_key(c));
+            // the container every binding builds; none where they build different classes, or no container
+            let classes: HashSet<String> = bindings.iter().map(|(_, j)| class_of(*j)).collect();
+            let container = classes.iter().next().filter(|c| classes.len() == 1 && containers.contains_key(*c)).cloned();
             if container.is_none() && bindings.len() < 2 {
                 // a library's value that is no container, bound once: its call is a step named by its class
                 let c = class_of(bindings[0].1);
@@ -774,24 +776,56 @@ fn compose(
     let (k, cls, field, containers, runs) = (c.k, c.cls, c.field, c.containers, c.runs);
     let class_of = |j: usize| class_made(&k.sites[j], c.nodes);
     let input = Held::new(String::new(), "input");
-    let mut sites = vec![];
+    let mut sites: Vec<(usize, Site)> = vec![];
     let mut names = vec![];
     let mut ends: HashMap<usize, Vec<Held>> = HashMap::new();
-    // the arms each choice has members in, per binding: a choice with members in two arms or more chooses between
-    // them, each taking what the place before gave and giving the same value; a member in one arm of a choice
-    // alone runs or does not, `f + 1`: it gives a value of its own, and what it takes goes past it to the next
-    // place too, as `h = f(h)` under a condition hands the next step either `h`
+    // The places the members run at, per binding. A member under no choice of its own is a place alone. Members under one
+    // choice, one after the other, are one place: within an arm they run one after the other, each taking what the one
+    // before gave (`B(A(x))`), the first taking what reaches the place; the arms are alternatives, and what follows takes
+    // what the last member of the arm that ran gave, one value whichever arm it was. A choice with an arm in which no
+    // member runs (an `if` with no `else`, `f + 1`) hands on what reached it in that arm: its value is that value made
+    // anew, under its name, as `h = f(h)` under a condition rebinds `h`. A member under a choice alone is the arms of
+    // lengths one and none.
+    // the arms each choice has: those the code writes, and an `if` written with one arm has the other, empty
+    let mut written_arms: HashMap<u32, HashSet<u32>> = HashMap::new();
+    for (ch, a, _) in &k.whens {
+        written_arms.entry(*ch).or_default().insert(*a);
+    }
+    // the arms each choice has members in, per binding
     let mut arms_of: HashMap<(usize, u32), HashSet<u32>> = HashMap::new();
     for (_, arms, b) in steps {
-        for (c, a) in arms.iter().filter(|(c, _)| !between[*b].contains(c)) {
-            arms_of.entry((*b, *c)).or_default().insert(*a);
+        for (ch, a) in arms.iter().filter(|(ch, _)| !between[*b].contains(ch)) {
+            arms_of.entry((*b, *ch)).or_default().insert(*a);
         }
     }
-    // what may reach the next place: what the place before gave, and what an optional member took
+    // each member's place: (the place's first member, its choice, the member's arm of it, its position in the arm)
+    let mut placed: Vec<(usize, Option<u32>, u32, u32)> = vec![];
+    for (n, (_, arms, b)) in steps.iter().enumerate() {
+        let own = arms.iter().find(|(ch, _)| !between[*b].contains(ch)).copied();
+        let same = n > 0 && steps[n - 1].2 == *b && own.is_some() && placed[n - 1].1 == own.map(|o| o.0);
+        let arm = own.map_or(0, |o| o.1);
+        if same {
+            let first = placed[n - 1].0;
+            let within = placed[first..n].iter().filter(|p| p.2 == arm).count() as u32;
+            placed.push((first, own.map(|o| o.0), arm, within));
+        } else {
+            placed.push((n, own.map(|o| o.0), arm, 0));
+        }
+    }
+    let last_in_arm = |n: usize| !(n + 1..steps.len()).any(|m| placed[m].0 == placed[n].0 && placed[m].2 == placed[n].2);
+    // whether a place lets what reaches it go past: its choice has an arm in which none of its members runs
+    let passes = |n: usize| match placed[n].1 {
+        Some(ch) => {
+            let with = arms_of.get(&(steps[n].2, ch)).map_or(0, |a| a.len());
+            with < written_arms.get(&ch).map_or(0, |a| a.len()).max(2)
+        }
+        None => false,
+    };
+    // what reaches the place being run, what reaches its arms' first members, and the place's number
     let mut cur: Vec<Held> = vec![input.clone()];
-    // the choice the members at the place before chose between, with what they take, what they give and the place
-    let mut group: Option<(u32, Vec<Held>, Held, u32)> = None;
+    let mut start: Vec<Held> = cur.clone();
     let mut next = 0u32;
+    let mut at = 0u32;
     for (n, (i, arms, b)) in steps.iter().enumerate() {
         let s = &k.sites[*i];
         let class = class_of(*i);
@@ -805,27 +839,34 @@ fn compose(
         });
         // each binding runs from what the field is called with to what it returns: the bindings are alternatives
         if n == 0 || steps[n - 1].2 != *b {
-            (cur, group, next) = (vec![input.clone()], None, 0);
+            (cur, next) = (vec![input.clone()], 0);
         }
-        let own = arms.iter().map(|(c, _)| *c).filter(|c| !between[*b].contains(c));
-        let alt = own.clone().find(|c| arms_of.get(&(*b, *c)).is_some_and(|a| a.len() > 1));
-        let optional = alt.is_none() && own.clone().any(|c| arms_of.get(&(*b, c)).is_some_and(|a| a.len() == 1));
-        // what the member gives: what the method its call runs is annotated to return (`GraphBuilder::gives_when_called`);
-        // untyped where the annotation names no class
-        let fresh = Held::new(c.gives.get(&class).cloned().unwrap_or_default(), format!("#{n}"));
-        let (took, gave, at) = match (alt, &group) {
-            (Some(c), Some((g, gin, gout, at))) if c == *g => (gin.clone(), gout.clone(), *at),
-            (Some(c), _) => {
-                group = Some((c, cur.clone(), fresh.clone(), next));
-                next += 1;
-                (cur.clone(), fresh, next - 1)
-            }
-            (None, _) => {
-                group = None;
-                next += 1;
-                (cur.clone(), fresh, next - 1)
+        let (first, _, _, within) = placed[n];
+        if first == n {
+            start = cur.clone();
+            at = next;
+            next += 1;
+        }
+        let optional = passes(n);
+        // what the member takes: what reaches the place, or what the member before it in its arm gave
+        let took: Vec<Held> = match within {
+            0 => start.clone(),
+            _ => {
+                let before = (first..n).rev().find(|&m| placed[m].2 == placed[n].2).expect("the member before in its arm");
+                vec![sites[before].1.gives[0].clone()]
             }
         };
+        // what the member gives: what the method its call runs is annotated to return (`GraphBuilder::gives_when_called`);
+        // untyped where the annotation names no class. The last member of each arm gives the place's one value: under the
+        // name of what reached the place where an arm runs no member, else named by the place's last member, which is the
+        // last of its arm and so names no other value.
+        let place_last = (first..steps.len()).take_while(|&m| placed[m].0 == first).last().unwrap_or(n);
+        let named = match (last_in_arm(n), optional) {
+            (true, true) => start[0].name.clone(),
+            (true, false) => format!("#{place_last}"),
+            _ => format!("#{n}"),
+        };
+        let gave = Held::new(c.gives.get(&class).cloned().unwrap_or_default(), named);
         // a container built in place: what its members are, each with the arms its own place does not decide
         let inner: Vec<(usize, Vec<(u32, u32)>, usize)> = match containers.get(&class).filter(|_| depth < 4) {
             Some(m) => {
@@ -872,9 +913,12 @@ fn compose(
         }
         let args = std::iter::once(Slot::Receiver).chain(took.iter().map(|_| Slot::At(0))).collect();
         sites.push((*b, Site { line: s.line, to, op, hands, args, gives: vec![gave.clone()], arms: arms.clone(), ..Default::default() }));
-        names.push(crate::model::Member { name, at, arms: arms.clone(), optional });
-        cur = if optional { took.into_iter().chain([gave]).collect() } else { vec![gave] };
-        ends.insert(*b, cur.clone());
+        names.push(crate::model::Member { name, at, within, arms: arms.clone(), optional });
+        // once the place has run: its one value
+        if !(n + 1..steps.len()).any(|m| placed[m].0 == first) {
+            cur = vec![gave];
+            ends.insert(*b, cur.clone());
+        }
     }
     // what a binding returns is what may reach the place after its last, by every member that gives it; a value no
     // later member of the binding takes is what the composition gives back, which its own arrow carries, as a call

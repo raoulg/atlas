@@ -156,16 +156,20 @@ before it and giving the same value after it (Coproducts).
 A member appended under a condition alone (`if config.norm: layers.append(norm)`) is in the composite when the condition
 holds and absent when it does not: the composite is `(norm + 1) ∘ g`, where `1` is the identity and the value passes it by.
 So the member stands in the one arm its condition has, and both the member and what came before it may be what the stage
-gives. A field *bound* in one arm alone (`if config.skip: self.projection = nn.Linear(..)`) is no such choice: in the
+gives. Members under one condition, one after the other, are one place of the same kind, whatever the lengths of its arms:
+an arm is the composite of its members (`[a, b]` runs `b ∘ a`), the place is the coproduct of its arms (`(b ∘ a) + c`, or
+`(b ∘ a) + 1` where one arm runs none), and what follows takes the one value of the arm that ran. Where an arm runs no
+member that value is what reached the place, under its own name, as `h = f(h)` under a condition rebinds `h`; `norm + 1`
+is the case of lengths one and none (`Member::within`, `Member::optional`). A field *bound* in one arm alone (`if config.skip: self.projection = nn.Linear(..)`) is no such choice: in the
 other arm the field holds no value and a call of it fails, so there is no arrow there for `+ 1` to stand beside. The
 condition says where the field is defined, which is the binding's own fact; what a call of the field runs is the one
 value it can hold. A field bound in two arms or more is a choice between its bindings, each a composition from what the
-call is handed to what it gives. A field bound once to a library's value that is no container is a step named by its
+call is handed to what it gives; it names a container only where every binding builds the same one. A field bound once to a library's value that is no container is a step named by its
 class (`self.classifier(h)` is `Linear`).
 **Where.** `compositions` in `engine/src/builder.rs`; `Node::bound` and `bound_label` in `engine/src/model.rs`;
 `mark_runs_on_call` in `engine/src/python/passes.rs`; `boundLabel` and `loopOf` in `viewer/plan.js`; held on the pair
 `pairs/composed` (`pairs_python.rs`, `composed_a_container_is_a_body_of_its_members_in_order`,
-`composed_a_container_runs_as_its_layers_written_out`, `composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call`)
+`composed_a_container_runs_as_its_layers_written_out`, `composed_arms_of_any_length_compose_as_written_out`, `composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call`)
 and its `clean.plan`.
 
 ### The terminal object

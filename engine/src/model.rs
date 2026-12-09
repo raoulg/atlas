@@ -555,8 +555,10 @@ impl Members {
 }
 
 /// What a composition is bound to and built of (`Node::bound`): the constructor that binds it, the field, as the code
-/// writes it (`self.block`), the class of the container that runs its members (`ext:torch.Sequential`), and its
-/// members, one per step of the composition and in the order of its steps.
+/// writes it (`self.block`), the container, and its members, one per step of the composition and in the order of its
+/// steps. The container is the class that runs the members (`ext:torch.Sequential`): for a field bound in two arms or
+/// more, the class every binding builds where they all build one container, and empty where they build different
+/// classes or no container (`nn.LayerNorm(..)` in one arm, `nn.Sequential(..)` in the other).
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq)]
 #[ts(export)]
 pub struct Bound {
@@ -568,16 +570,19 @@ pub struct Bound {
 }
 
 /// A member of a composition (`Bound::members`): its class, by its name, the place it runs at, counted from the first a
-/// binding runs, and the arms it runs in (`Site::arms`). Members at one place are alternatives, told apart by an arm of
-/// one choice: one runs, and each takes what the place before gave and gives the same value. A member alone at its place
-/// that runs in one arm of a choice is optional: in the other arm what the place before gave goes past it to the next.
-/// The bindings of a field bound in two arms or more each count their places from the first, told apart by the arms of
-/// the choice between them.
+/// binding runs, its position within its arm at that place, and the arms it runs in (`Site::arms`). A member under no
+/// choice of its own is a place alone. Members under one choice, one after the other, are one place: those of one arm
+/// run in the order of `within`, each taking what the one before gave, the first what reaches the place; the arms are
+/// alternatives, and the last member of each gives the place's one value. A place is optional where its choice has an
+/// arm in which none of its members runs: there what reaches the place goes past it to the next. The bindings of a field
+/// bound in two arms or more each count their places from the first, told apart by the arms of the choice between them.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq)]
 #[ts(export)]
 pub struct Member {
     pub name: String,
     pub at: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub within: u32,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub arms: Vec<(u32, u32)>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
