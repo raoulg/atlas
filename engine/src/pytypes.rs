@@ -202,9 +202,31 @@ pub struct Facts {
     signatures: HashMap<(usize, usize), Vec<Param>>,
     keeps: HashMap<usize, bool>,
     breaks: HashMap<usize, Target>,
+    arrows: HashSet<(usize, usize)>,
+    runs_by_name: HashSet<(usize, usize)>,
+    called: HashMap<(usize, usize), Value>,
 }
 
 impl Facts {
+    /// What a call of the value built by calling the expression at `range` gives, where that value is an arrow
+    /// (`builds_arrow`): the return annotation of the method its call runs (`Tensor` of `Linear.forward`), where it is a
+    /// class.
+    pub fn gives_when_called(&self, range: (usize, usize)) -> Option<&Value> {
+        self.called.get(&range)
+    }
+
+    /// Whether calling the expression at `range` builds a value that, called, runs a method a library class says
+    /// (`knowledge::PYTHON_CALL_RUNS`): `nn.Linear` of `nn.Linear(4, 8)`.
+    pub fn builds_arrow(&self, range: (usize, usize)) -> bool {
+        self.arrows.contains(&range)
+    }
+
+    /// Whether the expression at `range` names, on a value of a library's class, the method its library runs when the
+    /// value is called (`self.linear.forward` with `self.linear: nn.Linear`): a call of it is a call of the value.
+    pub fn runs_by_name(&self, range: (usize, usize)) -> bool {
+        self.runs_by_name.contains(&range)
+    }
+
     /// Where a call to the expression at `range` goes.
     pub fn callees(&self, range: (usize, usize)) -> &[Callee] {
         self.callees.get(&range).map_or(&[], Vec::as_slice)
@@ -284,6 +306,14 @@ struct Reached {
     /// The method a library class runs when the instance is called (`By::Runs`).
     #[serde(default)]
     runs: Option<Place>,
+    /// A class is called, and an instance of it, called, runs a method a library class it descends from says
+    /// (`knowledge::PYTHON_CALL_RUNS`): the value the call makes is an arrow.
+    #[serde(default)]
+    arrow: bool,
+    /// The method a library class runs when its instance is called, called by its name on such an instance
+    /// (`self.linear.forward(x)`): the same call as calling the instance.
+    #[serde(default)]
+    runs_by_name: bool,
 }
 
 impl Reached {
@@ -310,12 +340,16 @@ struct Said {
     calls: Vec<((usize, usize), Reached, Option<Vec<Param>>)>,
     values: Vec<((usize, usize), Shown)>,
     defs: Vec<((usize, usize), Place)>,
+    /// What a call of the arrow a call builds gives, by the range of what that call calls (`Facts::gives_when_called`).
+    #[serde(default)]
+    called: Vec<((usize, usize), Shown)>,
 }
 
 impl Said {
     fn places(&self) -> impl Iterator<Item = &Place> {
         let calls = self.calls.iter().flat_map(|(_, r, _)| r.places());
-        calls.chain(self.values.iter().flat_map(|(_, v)| v.classes.iter().map(|(p, _)| p))).chain(self.defs.iter().map(|(_, p)| p))
+        let values = self.values.iter().chain(&self.called).flat_map(|(_, v)| v.classes.iter().map(|(p, _)| p));
+        calls.chain(values).chain(self.defs.iter().map(|(_, p)| p))
     }
 }
 
@@ -374,10 +408,22 @@ impl Here<'_> {
             if !callees.is_empty() {
                 f.callees.insert(*range, callees);
             }
+            if reached.arrow {
+                f.arrows.insert(*range);
+            }
+            if reached.runs_by_name {
+                f.runs_by_name.insert(*range);
+            }
         }
-        for (range, v) in &said.values {
+        let value = |v: &Shown| {
             let (classes, names) = v.classes.iter().filter_map(|(p, n)| Some((self.target(p)?, n.clone()))).unzip();
-            f.values.insert(*range, Value { shown: v.shown.clone(), classes, names, is_class: v.is_class, is_code: v.is_code });
+            Value { shown: v.shown.clone(), classes, names, is_class: v.is_class, is_code: v.is_code }
+        };
+        for (range, v) in &said.values {
+            f.values.insert(*range, value(v));
+        }
+        for (range, v) in &said.called {
+            f.called.insert(*range, value(v));
         }
         for (range, p) in &said.defs {
             if let Some(t) = self.target(p) {
@@ -1363,6 +1409,31 @@ fn class_named_at(body: &[ast::Stmt], at: ruff_text_size::TextSize) -> Option<&a
     find.found
 }
 
+/// The function or method whose name is written at `at`, wherever it is defined in `body`.
+fn function_named_at(body: &[ast::Stmt], at: ruff_text_size::TextSize) -> Option<&ast::StmtFunctionDef> {
+    struct Find<'a> {
+        at: ruff_text_size::TextSize,
+        found: Option<&'a ast::StmtFunctionDef>,
+    }
+    impl<'a> Visitor<'a> for Find<'a> {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            if self.found.is_some() {
+                return;
+            }
+            if let ast::Stmt::FunctionDef(f) = stmt {
+                if f.name.range.start() == self.at {
+                    self.found = Some(f);
+                    return;
+                }
+            }
+            visitor::walk_stmt(self, stmt);
+        }
+    }
+    let mut find = Find { at, found: None };
+    find.visit_body(body);
+    find.found
+}
+
 /// Walks one file and writes down what ty says of its calls and its values.
 struct Reader<'a, 'db> {
     db: &'db TyDb,
@@ -1423,10 +1494,17 @@ impl Reader<'_, '_> {
             _ => None,
         };
         let mut out = Reached::default();
+        if let ast::Expr::Attribute(a) = func {
+            let named = crate::knowledge::PYTHON_CALL_RUNS.iter().any(|(_, _, m)| *m == a.attr.as_str());
+            if let Some(t) = a.value.inferred_type(self.model).filter(|t| named && matches!(t, Type::NominalInstance(_))) {
+                out.runs_by_name = self.runs_on_call(t).is_some_and(|p| self.may_be_library(&p));
+            }
+        }
         if let Some(by) = by {
             if let Some(p) = self.place_of(ty) {
                 let sure = self.sure(&p);
                 out.typed = Some((p, by));
+                out.arrow = by == By::Construct && matches!(ty, Type::ClassLiteral(_)) && self.runs_on_call(ty).is_some();
                 if sure {
                     return out;
                 }
@@ -1444,6 +1522,21 @@ impl Reader<'_, '_> {
             out.instance = self.place_of(ty);
             out.runs = self.runs_on_call(ty);
         }
+        // a value that holds one of several instances, each of which runs a method when called (a field bound to
+        // `nn.LayerNorm(..)` in one arm and to `nn.Sequential(..)` in the other): a call of it runs what the instance it
+        // holds runs, as a call of each would; which one, the bindings say (`builder::compositions`)
+        if let Type::Union(u) = ty {
+            let each: Vec<(Type, Place)> = u
+                .elements(self.db)
+                .iter()
+                .filter(|t| matches!(t, Type::NominalInstance(_)))
+                .filter_map(|t| Some((*t, self.runs_on_call(*t)?)))
+                .collect();
+            if !each.is_empty() && each.len() == u.elements(self.db).len() {
+                out.instance = self.place_of(each[0].0);
+                out.runs = Some(each[0].1.clone());
+            }
+        }
         out
     }
 
@@ -1453,6 +1546,42 @@ impl Reader<'_, '_> {
     /// defines `__call__` itself (that class is called as any class is), and none where no class
     /// on the way is such a library class.
     fn runs_on_call(&self, ty: Type) -> Option<Place> {
+        self.runs_at(ty).map(|r| self.place(r))
+    }
+
+    /// What a call of a value of `ty` gives, where the value is an arrow (`runs_on_call`): the class the method it runs
+    /// is annotated to return (`-> Tensor`). A value that holds one of several such instances gives what each gives
+    /// where they all give the same. None where the annotation is no class (`Any`, a union, none at all).
+    fn gives_when_called(&self, ty: Type) -> Option<Shown> {
+        if let Type::Union(u) = ty {
+            let each: Vec<Option<Shown>> = u.elements(self.db).iter().map(|t| self.gives_when_called(*t)).collect();
+            let first = each.first().cloned().flatten()?;
+            return each.iter().all(|s| s.as_ref().is_some_and(|s| s.shown == first.shown)).then_some(first);
+        }
+        if !matches!(ty, Type::NominalInstance(_)) {
+            return None;
+        }
+        self.returns(self.runs_at(ty)?)
+    }
+
+    /// The class the function whose name is written at `at` is annotated to return, as a value of it.
+    fn returns(&self, at: FileRange) -> Option<Shown> {
+        let pf = self.db.program_file(at.file());
+        let parsed = parsed_module(self.db, pf.python_file(self.db)).load(self.db);
+        let f = function_named_at(parsed.suite(), at.range().start())?;
+        let model = SemanticModel::new(self.db, pf);
+        let env = model.program_environment();
+        let annotation = f.returns.as_deref()?;
+        // an annotation is typed as what it says a value is: an instance of the class it names
+        let class = annotation.inferred_type(&model).filter(|t| matches!(t, Type::NominalInstance(_)))?;
+        let r = class.definition(self.db, &env)?.focus_range(self.db)?;
+        let text = ruff_db::source::source_text(self.db, r.file());
+        let name = text.as_str().get(r.range().start().to_usize()..r.range().end().to_usize())?.to_string();
+        Some(Shown { shown: name.clone(), classes: vec![(self.place(r), name)], is_class: false, is_code: false })
+    }
+
+    /// Where the method a call of an instance of `ty` runs is written (`runs_on_call`).
+    fn runs_at(&self, ty: Type) -> Option<FileRange> {
         let env = self.model.program_environment();
         let start = ty.definition(self.db, &env)?.focus_range(self.db)?;
         // the classes along the way, by where their names are written, each read once
@@ -1475,7 +1604,7 @@ impl Reader<'_, '_> {
         for c in order {
             let class = classes.get(c)?;
             if let Some(method) = class.runs {
-                return found.get(method).map(|r| self.place(*r));
+                return found.get(method).copied();
             }
             if class.calls {
                 return None;
@@ -1680,8 +1809,26 @@ impl<'e> Visitor<'e> for Reader<'_, '_> {
     fn visit_expr(&mut self, expr: &'e ast::Expr) {
         match expr {
             ast::Expr::Call(call) => {
+                let before = self.said.values.len();
                 self.value(expr);
+                // a call of an arrow ty does not type, its class's `__call__` typed loosely (`Callable[..., Any]`): what
+                // the method it runs is annotated to return, as ty types the same call by the method's name
+                // (`self.block(x)` as `self.block.forward(x)`)
+                if self.said.values.len() == before {
+                    if let Some(s) = call.func.inferred_type(self.model).and_then(|t| self.gives_when_called(t)) {
+                        self.said.values.push((span(expr), s));
+                    }
+                }
                 self.call(&call.func);
+                // an arrow built: what a call of it gives; also of a class looked up in a table (`ACTIVATIONS[name]()`),
+                // where each of its classes gives the same
+                let at = span(&*call.func);
+                let looked_up = matches!(&*call.func, ast::Expr::Subscript(_));
+                if looked_up || self.said.calls.last().is_some_and(|(r, reached, _)| *r == at && reached.arrow) {
+                    if let Some(s) = expr.inferred_type(self.model).and_then(|t| self.gives_when_called(t)) {
+                        self.said.called.push((at, s));
+                    }
+                }
                 // a function handed to another, to be called there: `executor.submit(work)`,
                 // `Thread(target=work)`
                 let handed = call.arguments.args.iter().chain(call.arguments.keywords.iter().map(|k| &k.value));

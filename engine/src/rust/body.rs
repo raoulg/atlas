@@ -3251,6 +3251,7 @@ const USES: UseSyntax = UseSyntax {
     propagates: Some(&["try_expression"]),
     catches: |_, _, _| None,
     args,
+    clauses: &[],
 };
 
 /// The arguments a Rust call writes, each with the parameter it fills (`body::placed`): the value a

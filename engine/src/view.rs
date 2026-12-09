@@ -337,8 +337,9 @@ fn glue(lib: &Library, dropped: &HashSet<String>) -> HashMap<String, Glued> {
     let overrides = lib.overrides(&lib.reach(usize::MAX));
     let gone = |id: &str| dropped.contains(id) && lib.library.contains(id);
     let mut out = HashMap::new();
-    for f in lib.nodes.values().filter(|n| n.library && matches!(n.kind, NodeKind::Function | NodeKind::Method) && !dropped.contains(&n.id))
-    {
+    // a body: a function's, or a composition's, what a field a constructor binds runs
+    let body = |n: &&Node| matches!(n.kind, NodeKind::Function | NodeKind::Method | NodeKind::Composition);
+    for f in lib.nodes.values().filter(|n| n.library && body(n) && !dropped.contains(&n.id)) {
         let line = |to: &str| f.sites.iter().find(|s| s.to == to).map_or(0, |s| s.line);
         // a class built runs its initializer: dropped, it lies beyond the border
         let init = |x: &str, kind: EdgeKind| -> Option<&str> {

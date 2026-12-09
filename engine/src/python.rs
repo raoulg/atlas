@@ -447,6 +447,7 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
     route_prefixes(&modules, &mut store, &types, &own);
     store.mark_library();
     passes::mark_called_classes(&mut store);
+    passes::mark_runs_on_call(&mut store);
     Ok((store, root))
 }
 

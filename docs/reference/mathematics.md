@@ -134,6 +134,44 @@ told apart by the fewest last parts of their modules that differ (`01_kernels.Ke
 `engine/tests/plans.mjs`, and told apart on the pair `pairs/blocks` (`plans.rs`,
 `the_classes_of_one_base_are_one_block_and_a_class_is_the_block_of_its_functions`).
 
+### A container is composition written as data
+**What.** Arrows `f₁: A → B`, `f₂: B → C`, … compose to one arrow `fₙ ∘ … ∘ f₁`. The composite can be written as a term
+(`f₃(f₂(f₁(x)))`) or kept as data, the list `[f₁, f₂, f₃]` with one rule that composes it when it is applied. Both say the
+same arrow: they are forms of one construct (Pushout: forms that say the same thing).
+**In Atlas.** A library class whose instance, called, runs the values it was built of in order (torch's `Sequential`,
+vectormesh's `Serial`; a table, `knowledge::PYTHON_RUNS_IN_ORDER`) is that list. A field a constructor binds to one
+(`self.block = nn.Sequential(a, b, c)`) is a composition: a body of its own (`NodeKind::Composition`), no method of its
+class and no route, whose steps are the members in the order the container runs them, each taking what the one before
+gave. A call of the field (`self.block(x)`) is a step of the method that makes it, named by the container and the field as
+the code writes it (`Sequential · self.block`), and opens into its members, each named by its class: a class of the
+program's own opens further into what its call runs, a library's is a step of its name. The same layers bound one by one
+and called written out (`self.c(self.b(self.a(x)))`) draw the same steps and the same lines; only the instance differs,
+handed to the container once through its field and to each layer through its own. A member is a value the container's
+constructor is handed for its members: one a step makes, each one `append`ed to a list handed whole, or each value a loop
+goes through. The members a loop builds are one member under the loop's head, said on its step
+(`Linear × for a, b in pairwise(widths)`, `Node::loop_heads`); the loop as a frame of its own is #485. The members a table
+holds (`ACTIVATIONS[config.activation]()`) are a coproduct: the arms of the choice its key makes, each taking the value
+before it and giving the same value after it (Coproducts).
+
+A member appended under a condition alone (`if config.norm: layers.append(norm)`) is in the composite when the condition
+holds and absent when it does not: the composite is `(norm + 1) ∘ g`, where `1` is the identity and the value passes it by.
+So the member stands in the one arm its condition has, and both the member and what came before it may be what the stage
+gives. Members under one condition, one after the other, are one place of the same kind, whatever the lengths of its arms:
+an arm is the composite of its members (`[a, b]` runs `b ∘ a`), the place is the coproduct of its arms (`(b ∘ a) + c`, or
+`(b ∘ a) + 1` where one arm runs none), and what follows takes the one value of the arm that ran. Where an arm runs no
+member that value is what reached the place, under its own name, as `h = f(h)` under a condition rebinds `h`; `norm + 1`
+is the case of lengths one and none (`Member::within`, `Member::optional`). A field *bound* in one arm alone (`if config.skip: self.projection = nn.Linear(..)`) is no such choice: in the
+other arm the field holds no value and a call of it fails, so there is no arrow there for `+ 1` to stand beside. The
+condition says where the field is defined, which is the binding's own fact; what a call of the field runs is the one
+value it can hold. A field bound in two arms or more is a choice between its bindings, each a composition from what the
+call is handed to what it gives; it names a container only where every binding builds the same one. A field bound once to a library's value that is no container is a step named by its
+class (`self.classifier(h)` is `Linear`).
+**Where.** `compositions` in `engine/src/builder.rs`; `Node::bound` and `bound_label` in `engine/src/model.rs`;
+`mark_runs_on_call` in `engine/src/python/passes.rs`; `boundLabel` and `loopOf` in `viewer/plan.js`; held on the pair
+`pairs/composed` (`pairs_python.rs`, `composed_a_container_is_a_body_of_its_members_in_order`,
+`composed_a_container_runs_as_its_layers_written_out`, `composed_arms_of_any_length_compose_as_written_out`, `composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call`)
+and its `clean.plan`.
+
 ### The terminal object
 **What.** A terminal object 1 has exactly one arrow into it from every object.
 **In Atlas.** A function that gives nothing back and has no effect is that unique arrow `A → 1`:

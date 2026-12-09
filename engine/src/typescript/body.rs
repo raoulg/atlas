@@ -2962,6 +2962,7 @@ const USES: UseSyntax = UseSyntax {
         .then(Vec::new)
     },
     args,
+    clauses: &[],
 };
 
 /// The arguments a TypeScript call writes, each with the parameter it fills (`body::placed`): the value

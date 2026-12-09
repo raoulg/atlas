@@ -1387,7 +1387,9 @@ fn occurrences<'g>(ix: &Ix<'g>, id: &str, on: &str, at: String, top: &str, under
 
 /// The arrows, worked out in `done`.
 fn arrows_in<'g>(g: &'g Graph, ix: &Ix<'g>, done: &mut Memo) -> BTreeMap<String, Arrow> {
-    let kinds = |n: &&Node| matches!(n.kind, NodeKind::Module | NodeKind::Class | NodeKind::Function | NodeKind::Method);
+    // a composition is a body as a function's is: its own arrow is what its members take and give
+    let kinds =
+        |n: &&Node| matches!(n.kind, NodeKind::Module | NodeKind::Class | NodeKind::Function | NodeKind::Method | NodeKind::Composition);
     // the bodies a route runs on a known class
     let on: Vec<(String, String)> = bodies(g)
         .into_keys()

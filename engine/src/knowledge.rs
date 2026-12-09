@@ -879,6 +879,22 @@ pub fn python_call_runs(module: &str, class: &str) -> Option<&'static str> {
     PYTHON_CALL_RUNS.iter().find(|(lib, c, _)| *c == class && within(lib)).map(|(_, _, m)| *m)
 }
 
+/// Library classes whose instance, called, runs the values it was built of, in the order it was handed them, each on
+/// what the one before gave: composition written as data (`Sequential(a, b, c)(x)` is `c(b(a(x)))`). By the library
+/// module ty finds the class in (or one above it), the class's name, and the parameter that holds the members: its
+/// place, its name, and whether every argument from that place on is one (`*modules`) or the argument is a collection
+/// of them (`components=[a, b]`). `ModuleList` holds values and runs none, so it is no row.
+pub const PYTHON_RUNS_IN_ORDER: &[(&str, &str, u32, &str, bool)] =
+    &[("torch.nn", "Sequential", 0, "modules", true), ("vectormesh.components", "Serial", 0, "components", false)];
+
+/// The parameter that holds the members of an instance of the library class `class`, which ty finds in the module
+/// `module`, where its instance runs them in order (`PYTHON_RUNS_IN_ORDER`): its place, its name and whether it is
+/// variadic.
+pub fn python_runs_in_order(module: &str, class: &str) -> Option<(u32, &'static str, bool)> {
+    let within = |lib: &str| module == lib || module.strip_prefix(lib).is_some_and(|r| r.starts_with('.'));
+    PYTHON_RUNS_IN_ORDER.iter().find(|(lib, c, ..)| *c == class && within(lib)).map(|(_, _, at, name, rest)| (*at, *name, *rest))
+}
+
 /// Library decorators that name the choice the function they decorate runs under, by the library module that
 /// defines the decorator, its name, and the argument that holds the name, by its place and by its keyword:
 /// vectormesh's `option("skip")` and `option(axis="skip")` say that the choice that runs the stage is the axis `skip`

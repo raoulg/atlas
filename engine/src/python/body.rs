@@ -776,12 +776,23 @@ impl<'a> Seen<'a> {
         annotated_shape(self.m, t, self)
     }
 
-    /// Whether calling `f` calls a value of the program's own class, which runs a method of it:
-    /// `__call__`, or what a library class it descends from runs (`By::Runs`). The value called is
-    /// what the method runs on, as `head.forward(x)` runs on `head`.
+    /// Whether calling `f` calls a value of a library's class whose instance, called, runs a method a library class
+    /// says (`By::Runs` into a library): `self.block(x)` with `self.block = nn.Sequential(..)`.
+    pub(super) fn calls_library_arrow(&self, f: TsNode) -> bool {
+        let reached = self.facts.map_or(&[][..], |x| x.callees(Self::range(f)));
+        reached.first().is_some_and(|c| c.by == By::Runs && matches!(c.target, Target::Lib(_)))
+    }
+
+    /// Whether calling `f` calls a value whose class runs a method of it: `__call__` of the program's own class, or
+    /// what a library class it descends from runs (`By::Runs`), in the program or in a library's code Atlas reads. The
+    /// value called is what the method runs on, as `head.forward(x)` runs on `head`. Where the value is a field its
+    /// class declares (`block: Serial`), the call reaches the declaration by its name first and the class by the
+    /// instance after it: a name that is no definition Atlas has is such a declaration.
     pub(super) fn calls_instance(&self, f: TsNode) -> bool {
         let reached = self.facts.map_or(&[][..], |x| x.callees(Self::range(f)));
-        reached.first().is_some_and(|c| matches!(c.by, By::Instance | By::Runs) && self.node(&c.target).is_some())
+        reached.iter().find(|c| c.by != By::Name || self.node(&c.target).is_some()).is_some_and(|c| {
+            matches!(c.by, By::Instance | By::Runs) && (matches!(c.target, Target::Here { .. }) || self.node(&c.target).is_some())
+        })
     }
 
     /// What calling `f` reaches. ty answers first. A library's call is named by the package the
@@ -1450,6 +1461,8 @@ fn link_body<'t>(
     for t in read.new_ext {
         store.ext_node(&t);
     }
+    store.containers.extend(read.containers);
+    store.gives_when_called.extend(read.gives_when_called);
     for t in read.used {
         store.used.insert((id.to_string(), t));
     }
@@ -1489,6 +1502,11 @@ struct Read<'t> {
     used: Vec<String>,
     changes: Vec<(String, String)>,
     new_ext: Vec<String>,
+    /// The library classes built whose instances run what they were built of in order, each with the parameter that
+    /// holds the members (`knowledge::PYTHON_RUNS_IN_ORDER`).
+    containers: Vec<(String, crate::model::Members)>,
+    /// The library classes built whose instances are arrows, each with what a call of one gives, where ty knows it.
+    gives_when_called: Vec<(String, String)>,
     exits: bool,
 }
 
@@ -1745,8 +1763,22 @@ impl<'a, 't> Body<'a, 't> {
         gives
     }
 
-    /// The library's class of the error a call builds, as ty says it: `ext:builtins.RuntimeError`.
-    fn raised_class(&self, c: TsNode) -> Option<String> {
+    /// Where the library class whose instance call `c` builds holds the values it runs in order, where it does
+    /// (`knowledge::PYTHON_RUNS_IN_ORDER`).
+    fn members_of(&self, c: TsNode) -> Option<crate::model::Members> {
+        let v = self.seen.value(c)?;
+        v.classes.iter().zip(&v.names).find_map(|(t, name)| match t {
+            Target::Lib(module) => knowledge::python_runs_in_order(module, name).map(|(at, name, rest)| crate::model::Members {
+                at,
+                name: name.to_string(),
+                rest,
+            }),
+            Target::Here { .. } => None,
+        })
+    }
+
+    /// The library's class of the value a call builds, as ty says it: `ext:builtins.RuntimeError`, `ext:torch.nn.Linear`.
+    fn class_made(&self, c: TsNode) -> Option<String> {
         let v = self.seen.value(c)?;
         v.classes.iter().zip(&v.names).find_map(|(t, name)| match t {
             Target::Lib(module) => {
@@ -1786,8 +1818,15 @@ impl<'a, 't> Body<'a, 't> {
         let Some(fnode) = c.child_by_field_name("function") else { return };
         let callee = self.seen.callee(fnode);
         let called = matches!(callee, Some(Callee::Def(_))) && self.seen.calls_instance(fnode);
-        let receiver = match called {
-            true => Some(fnode),
+        // a value of a library's class that is an arrow, called: the value called is what the call runs on
+        let arrow = matches!(callee, Some(Callee::Lib(_))) && self.seen.calls_library_arrow(fnode);
+        // `self.linear.forward(x)` is the call `self.linear(x)`: the value it runs on is what the method is named on
+        let by_name = (matches!(callee, Some(Callee::Lib(_))) && self.seen.facts.is_some_and(|f| f.runs_by_name(Seen::range(fnode))))
+            .then(|| fnode.child_by_field_name("object"))
+            .flatten();
+        let arrow = arrow || by_name.is_some();
+        let receiver = match called || arrow {
+            true => Some(by_name.unwrap_or(fnode)),
             false => (fnode.kind() == "attribute").then(|| fnode.child_by_field_name("object")).flatten(),
         };
         let hands = self.hands(c, receiver, &steps.kept);
@@ -1837,7 +1876,14 @@ impl<'a, 't> Body<'a, 't> {
             self.library_values.extend(gives.iter().map(|g| g.name.clone()).filter(|n| !n.is_empty()));
         }
         match callee {
-            Some(Callee::Def(t)) => self.own(steps, c, &t, receiver, called.then_some(fnode), hands, gives),
+            Some(Callee::Def(t)) => {
+                // a class of the program's whose instance is an arrow, built: what a call of it gives
+                let called_gives = self.seen.facts.and_then(|f| f.gives_when_called(Seen::range(fnode)));
+                if let Some(ty) = called_gives.and_then(|v| self.seen.drawn(v, self.ext).into_iter().next()) {
+                    self.read.gives_when_called.push((t.clone(), ty));
+                }
+                self.own(steps, c, &t, receiver, called.then_some(fnode), hands, gives)
+            }
             None if on_library => {
                 // a step where the body names what it gives; else what it gives goes into the code around it
                 if !assigned.is_empty() {
@@ -1856,7 +1902,39 @@ impl<'a, 't> Body<'a, 't> {
                 // it gives.
                 // what the tables say a call does: parse the command line, change a value, or, for
                 // Python's own, compute what it gives
-                let known = if let Some((op, options)) = self.command_line(&lib, fnode) {
+                if arrow {
+                    // what the value runs is what was bound to it: the graph settles it once every body is read
+                    // (`builder::compositions`); the step is named as the code writes the call until then. What it gives
+                    // is what the method it runs is annotated to return, in either form (`self.linear(x)`,
+                    // `self.linear.forward(x)`, `pytypes`). What a returned call gives without a name is what the body gives
+                    // back, which its own arrow carries
+                    let returned = parent(c).is_some_and(|p| p.kind() == "return_statement");
+                    let gives: Vec<Held> = gives.into_iter().filter(|g| !g.name.is_empty() || !returned).collect();
+                    let value = by_name.unwrap_or(fnode);
+                    steps.arrow_called(c, &written(value, self.src), value, hands, gives);
+                    self.library(steps, c, fnode, Some(lib));
+                    return;
+                }
+                let built = self.seen.facts.is_some_and(|f| f.builds_arrow(Seen::range(fnode))).then(|| self.class_made(c)).flatten();
+                let known = if let Some(class) = built {
+                    // a library's class whose instance is an arrow, built: a step named by its class, which gives the
+                    // value whatever keeps it (a name, a field, a call around it)
+                    self.read.new_ext.push(class.clone());
+                    if let Some(m) = self.members_of(c) {
+                        self.read.containers.push((class.clone(), m));
+                    }
+                    let called = self.seen.facts.and_then(|f| f.gives_when_called(Seen::range(fnode)));
+                    if let Some(ty) = called.and_then(|v| self.seen.drawn(v, self.ext).into_iter().next()) {
+                        self.read.gives_when_called.push((class.clone(), ty));
+                    }
+                    let op = class.rsplit('.').next().unwrap_or("").to_string();
+                    let gives = match gives.iter().find(|g| g.ty == class || g.ty.is_empty()) {
+                        Some(g) => vec![Held::new(class.clone(), g.name.clone())],
+                        None => vec![Held::new(class.clone(), assigned.clone())],
+                    };
+                    steps.op(c, &op, hands, gives);
+                    true
+                } else if let Some((op, options)) = self.command_line(&lib, fnode) {
                     steps.parses(c, &op, hands, gives, options);
                     true
                 } else if let Some(changed) = library_change(self.seen.facts, c, self.src) {
@@ -1871,7 +1949,7 @@ impl<'a, 't> Body<'a, 't> {
                             _ => Some(text(fnode, self.src).rsplit('.').next().unwrap_or("").to_string()),
                         };
                         steps.op(c, &op.unwrap_or_default(), hands, gives);
-                    } else if let Some(class) = steps.raised(c).then(|| self.raised_class(c)).flatten() {
+                    } else if let Some(class) = steps.raised(c).then(|| self.class_made(c)).flatten() {
                         // the error the body raises is a step of its class, whatever library the class is of
                         self.read.new_ext.push(class.clone());
                         let op = format!("{}()", class.rsplit('.').next().unwrap_or(""));
@@ -1975,6 +2053,11 @@ impl<'a, 't> Body<'a, 't> {
                         false => built.into_iter().map(|ty| Held::new(ty, assigned)).collect(),
                     };
                     self.read.new_ext.extend(gives.iter().map(|h| h.ty.clone()).filter(|t| ext::is(t)));
+                    // an entry whose instance is an arrow: what a call of it gives, as for a class built by its name
+                    let called = self.seen.facts.and_then(|facts| facts.gives_when_called(Seen::range(f)));
+                    if let Some(ty) = called.and_then(|v| self.seen.drawn(v, self.ext).into_iter().next()) {
+                        self.read.gives_when_called.extend(gives.iter().filter(|h| ext::is(&h.ty)).map(|h| (h.ty.clone(), ty.clone())));
+                    }
                     steps.op(c, &op, hands.to_vec(), gives);
                 }
             }
@@ -2510,7 +2593,8 @@ fn file_calls<'t>(
 }
 
 /// The name the body keeps a call's value by: the target of the assignment (or `:=`) it is the
-/// value of, through its wrappers and the arms of a choice (`a if c else b`, `x or y`).
+/// value of, through its wrappers, the arms of a choice (`a if c else b`, `x or y`) and a list or tuple it is an
+/// element of (`layers = [nn.Linear(4, 8)]` keeps the layer by `layers`).
 /// A value assigned to `_` is not kept.
 fn kept_as(c: TsNode, src: &[u8]) -> Option<String> {
     let mut n = c;
@@ -2519,6 +2603,8 @@ fn kept_as(c: TsNode, src: &[u8]) -> Option<String> {
         let value = |field: &str| p.child_by_field_name(field).map(|v| v.id()) == Some(n.id());
         match p.kind() {
             k if WRAPPERS.contains(&k) => n = p,
+            // an element of a display is kept by the name the display is bound to, as an element appended to it is
+            "list" | "tuple" if parent(p).is_some_and(|a| a.kind() == "assignment") => n = p,
             _ if (CHOICES.chooses)(p, src) && !matches!((CHOICES.part)(p, n, src), Part::Decides) => n = p,
             "assignment" if value("right") => {
                 return p
@@ -2883,6 +2969,7 @@ const USES: UseSyntax = UseSyntax {
     propagates: None,
     catches: handlers,
     args,
+    clauses: &["for_in_clause"],
 };
 
 /// The arguments a Python call writes, each with the parameter it fills (`body::placed`): the object a

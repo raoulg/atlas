@@ -1134,6 +1134,46 @@ pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
     }
 }
 
+/// What a call of an instance of each class of the graph runs, its own or a library's read as code, where Python says:
+/// along the class's bases in Python's order, the first class that defines `__call__` runs that, and before a library
+/// class that says which method runs (`knowledge::PYTHON_CALL_RUNS`), the first that defines that method runs it. And
+/// the classes of the graph whose instances run the values they were built of in order (`knowledge::PYTHON_RUNS_IN_ORDER`).
+/// The composition a constructor binds is read from both (`builder::compositions`).
+pub(super) fn mark_runs_on_call(store: &mut GraphBuilder) {
+    let mut bases: HashMap<String, Vec<String>> = HashMap::new();
+    for e in store.edges.iter().filter(|e| e.kind == EdgeKind::Inherits) {
+        bases.entry(e.src.clone()).or_default().push(e.dst.clone());
+    }
+    let runs = |c: &str| {
+        let path = ext::path(c).unwrap_or(c);
+        let (module, class) = path.rsplit_once('.')?;
+        knowledge::python_call_runs(module, class)
+    };
+    let defines = |c: &str, m: &str| store.nodes.get(&format!("{c}.{m}")).is_some_and(|n| n.kind == NodeKind::Method);
+    let mut found = HashMap::new();
+    let mut containers = vec![];
+    for n in store.nodes.values().filter(|n| n.kind == NodeKind::Class) {
+        if let Some((at, name, rest)) = knowledge::python_runs_in_order(&n.module, &n.name) {
+            containers.push((n.id.clone(), crate::model::Members { at, name: name.to_string(), rest }));
+        }
+        let of = |c: &str| -> Vec<&str> { bases.get(c).map(|b| b.iter().map(String::as_str).collect()).unwrap_or_default() };
+        let order = crate::model::linearization(n.id.as_str(), &of, &mut HashMap::new());
+        let Some(method) = order.iter().find_map(|c| runs(c)) else { continue };
+        for c in &order {
+            if runs(c).is_some() {
+                break;
+            }
+            let m = ["__call__", method].into_iter().find(|m| defines(c, m));
+            if let Some(m) = m {
+                found.insert(n.id.clone(), format!("{c}.{m}"));
+                break;
+            }
+        }
+    }
+    store.runs_on_call.extend(found);
+    store.containers.extend(containers);
+}
+
 /// A module-level type alias: `Result = Union[FitResult, FailedFit]`, `Id = int | str`,
 /// `T = TypeVar("T", bound="Base")`.
 struct Alias {

@@ -74,8 +74,13 @@ itself takes and what it gives back, at the step's moment: what the body's own c
 handed crosses the frame to the step inside that takes it. A call into a library the program does not read is an
 occurrence where the body names what it gives (`con = duckdb.connect(path)`) or where it changes the value it runs on
 (`rows.append(row)`), labelled by the operation (`connect`, `append`); otherwise what it gives goes into the call around
-it. What a library operation touches at a place is its caller's own touch, whether or not it is a step: naming its
-result changes no line to the place (`design.md`, "An opened route is the fiber of its calls").
+it. A call of a field a constructor binds to a library's arrow (`self.norm(h)` with `self.norm = nn.LayerNorm(n)`, or
+`self.norm.forward(h)`) is an occurrence whether or not the body names what it gives, labelled by the class (`LayerNorm`);
+what it gives is of the type the method its call runs is annotated to return. A field bound to a container, or bound in
+two arms of a choice, is a frame labelled by the container and the field (`Sequential · self.block`) that opens into the
+values it runs, each an occurrence of its own (`Sequential · self.block/Linear`). What a library operation touches at a
+place is its caller's own touch, whether or not it is a step: naming its result changes no line to the place
+(`design.md`, "An opened route is the fiber of its calls").
 A call into a family may run one of several functions: the one it reaches, unless an interface, a protocol, a trait or
 an abstract class only declares it, and each other one a class its value may be runs for it
 (`docs/reference/mathematics.md`, "Method resolution order"); each is named by the class it runs on, `Section.show` for
