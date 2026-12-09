@@ -287,6 +287,8 @@ pub struct Step {
     pub after: String,
     /// The method the call runs on the receiver by its name (`Site::runs`).
     pub runs: String,
+    /// The call as the code writes it, which names the step where nothing the graph holds runs (`Site::op`).
+    pub op: String,
     pub hands: Vec<Held>,
     pub gives: Vec<Held>,
     pub command_line: Option<Vec<String>>,
@@ -1615,6 +1617,7 @@ impl<'t, 's> Steps<'t, 's> {
             named: step.named,
             after: step.after,
             runs: step.runs,
+            op: step.op,
             hands: step.hands,
             gives: step.gives,
             args,

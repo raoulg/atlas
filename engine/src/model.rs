@@ -331,6 +331,10 @@ pub struct Node {
     pub bases: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub methods: Vec<String>,
+    /// The methods of a class that, called, run another method of the receiver's by its name, where the language's
+    /// tables say so (`knowledge::PYTHON_CALL_RUNS`): torch's `Module`, whose `__call__` runs `forward`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs_by_name: Vec<(String, String)>,
     /// For a class: the fields it declares, by name, beside its methods.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,
@@ -1015,11 +1019,11 @@ pub struct Site {
     /// order finds, and no override of it, whatever the class of the value it runs on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named: bool,
-    /// The method the call runs on the body's own receiver by its name, where the next method along the bases is a
-    /// library's that says which method its call runs (`knowledge::PYTHON_CALL_RUNS`): `super().__call__(x)` in a class
-    /// below torch's `Module` runs `forward`, of the receiver's class, as `self.forward(x)` does. `to` is then empty: which
-    /// function runs is the receiver's class's to say, and for a class that runs none of its own, each class's below it
-    /// (`flow::Runs`).
+    /// The name a `super()` call written in class `after` looks up along the order of the receiver's class, where no class
+    /// after `after` that was read defines it along `after`'s own order (`super().__call__(x)` in a class below a library's
+    /// `Module`, or in a mixin). `to` is then empty: which function runs is each receiver class's to say (`flow::Runs`). A
+    /// class after `after` along its order that defines the name runs that method; one that runs another method of the
+    /// receiver's by the name (`Node::runs_by_name`: torch's `Module` runs `forward`) runs the receiver's class's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub runs: String,
     /// The class a `super()` call is written in (`super().read()` in `Buffered`): the call runs

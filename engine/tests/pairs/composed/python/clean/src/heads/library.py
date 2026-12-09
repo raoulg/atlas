@@ -1,7 +1,7 @@
 """A layer of a library read as code, whose base with a call of its own lies behind a class of the library that is not
 read, against the same layer written in the program."""
 
-from blocks.layers import Dense
+from blocks.layers import Dense, Loose
 from torch import Tensor, nn
 
 
@@ -36,3 +36,26 @@ class UsesDense(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         return self.layer(x)
+
+
+class OwnLoose(nn.Module):
+    """The library's loose layer as the program would write it, the module inherited directly."""
+
+    def __init__(self, width: int, hidden: int) -> None:
+        super().__init__()
+        self.first = nn.Linear(width, hidden)
+
+    def forward(self, x):
+        return self.first(x)
+
+
+class UsesLooseLayers(nn.Module):
+    """Stages bound to the program's loose layer and to the library's, each handed a tensor."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.own = OwnLoose(4, 8)
+        self.lib = Loose(8, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.lib(self.own(x))

@@ -81,7 +81,7 @@ home Tensor@Head.forward/Head.hidden/Sequential · self.block/?1 Head.forward/He
 
 side entry left
 
-# A module's call runs the instance's `forward` (mathematics.md, "A call by a method's name runs on the receiver").
+# A module's call runs the instance's `forward` (mathematics.md, "Method resolution order").
 # `UsesBased.forward` calls `self.layer`, bound to `Based`, whose call is the base's: `Base.__call__` hands on to the
 # module's call with `super().__call__(*args, **kwargs)`, which runs `forward` of the receiver's class. The step is named
 # by the class it runs on, `Based.__call__`, and opens into `Based.forward`, which runs the two layers as the direct form
@@ -148,5 +148,38 @@ home Tensor@UsesDense.forward UsesDense.forward
 home Tensor@UsesDense.forward/Dense.__call__ UsesDense.forward
 home Tensor@UsesDense.forward/Dense.__call__/Dense.forward UsesDense.forward/Dense.__call__
 home Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body
+
+side entry left
+
+# A cooperative mixin is the same form as the base: `Mixin.__call__` has no base of its own that defines `__call__`, and
+# its `super().__call__(*args, **kwargs)` looks the name up along the order of the receiver's class, `Mixed`, `Mixin`,
+# `nn.Module`: the module's call, which runs `Mixed.forward`. The step is named by the class it runs on, `Mixed.__call__`,
+# and opens as `Based.__call__` does.
+route heads.based.UsesMixed.forward
+step UsesMixed.forward/Mixed.__call__
+step UsesMixed.forward/Mixed.__call__/Mixed.forward
+step UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear
+step UsesMixed.forward/Mixed.__call__/Mixed.forward/GELU
+
+line entry > UsesMixed.forward call
+line UsesMixed > UsesMixed.forward value
+line UsesMixed > UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear value
+line UsesMixed > UsesMixed.forward/Mixed.__call__/Mixed.forward/GELU value
+line Tensor·x > UsesMixed.forward value
+line Tensor·x > UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear value
+line UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear > Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear value
+line Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear > UsesMixed.forward/Mixed.__call__/Mixed.forward/GELU value
+line UsesMixed.forward/Mixed.__call__/Mixed.forward > Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward value
+line Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward > UsesMixed.forward/Mixed.__call__ value
+line UsesMixed.forward/Mixed.__call__ > Tensor@UsesMixed.forward/Mixed.__call__ value
+line Tensor@UsesMixed.forward/Mixed.__call__ > UsesMixed.forward value
+line UsesMixed.forward > Tensor@UsesMixed.forward value
+
+home UsesMixed UsesMixed.forward
+home Tensor·x UsesMixed.forward
+home Tensor@UsesMixed.forward UsesMixed.forward
+home Tensor@UsesMixed.forward/Mixed.__call__ UsesMixed.forward
+home Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward UsesMixed.forward/Mixed.__call__
+home Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear UsesMixed.forward/Mixed.__call__/Mixed.forward
 
 side entry left

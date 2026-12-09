@@ -13,3 +13,14 @@ class Dense(Shaped):
 
     def forward(self, x: Tensor) -> Tensor:
         return self.body(x)
+
+
+class Loose(Shaped):
+    """A linear layer whose `forward` says nothing of what it is handed."""
+
+    def __init__(self, width: int, hidden: int) -> None:
+        super().__init__()
+        self.first = nn.Linear(width, hidden)
+
+    def forward(self, x):
+        return self.first(x)

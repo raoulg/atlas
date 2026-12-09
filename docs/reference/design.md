@@ -497,8 +497,8 @@ The rule is the same in every language. TypeScript reads a package in `node_modu
 its `package.json` exports as code, through its re-exports; Rust reads a crate where Cargo keeps
 it, a path dependency or the version the lock names, through its `pub use`. What the graph keeps
 of a library is the fiber over "reached from the project" (`view::reached`): the functions the
-project's calls reach within the N rounds, a round a call, and the types those take, give and
-run on; the rest of a module read is dropped, so the graph grows with what the project uses, not
+project's calls reach within the N rounds, a round a call (a composition is the body of the step
+that calls it, at that step's round), and the types those take, give and run on; the rest of a module read is dropped, so the graph grows with what the project uses, not
 with the size of the library (*Decision, PTT-491*). What lies beyond the fiber is not lost but
 glued into the library function at its border: every body of the code read is traced, and a
 kept library function is one arrow that touches every place its code reaches inside the library,

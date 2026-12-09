@@ -95,3 +95,112 @@ class UsesNormed(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         return self.layer(x)
+
+
+class Stopper(nn.Module):
+    """A call of its own that hands nothing on: an instance's call never runs a `forward`."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return None
+
+
+class Diamond(Base, Stopper):
+    """Below the base and the stopper: along its order the base's `super().__call__` runs the stopper's call, never the
+    module's, so its `forward` never runs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.first(x)
+
+
+class Mixin:
+    """A cooperative mixin: its `super().__call__` reaches the module's call along the order of the class it is mixed
+    into."""
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return super().__call__(*args, **kwargs)
+
+
+class Mixed(Mixin, nn.Module):
+    """The same two layers as `Direct`, the module inherited after the mixin."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+        self.activation = nn.GELU()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.activation(self.first(x))
+
+
+class Plain(nn.Module):
+    """A call of its own that hands nothing on: its `forward` is never run by a call of an instance."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def __call__(self, x: Tensor) -> Tensor:
+        return x
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.first(x)
+
+
+class LooseDirect(nn.Module):
+    """One layer, the module inherited directly, its `forward` saying nothing of what it is handed."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x):
+        return self.first(x)
+
+
+class LooseBased(Base):
+    """The same layer, the module inherited through the base."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x):
+        return self.first(x)
+
+
+class UsesDiamond(nn.Module):
+    """A stage bound to the class whose call the stopper ends."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Diamond()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class UsesMixed(nn.Module):
+    """A stage bound to the class with the mixin."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Mixed()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class UsesLoose(nn.Module):
+    """Stages bound to the two loose layers, each handed a tensor."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.direct = LooseDirect()
+        self.based = LooseBased()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.based(self.direct(x))

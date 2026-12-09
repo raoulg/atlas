@@ -448,22 +448,11 @@ impl GraphBuilder {
         self.order(cls).into_iter().map(|c| format!("{c}.{name}")).find(|m| self.nodes.contains_key(m))
     }
 
-    /// The method a `super().<name>(..)` call written in class `cls` runs on the receiver by its name: where the next class
-    /// along `cls`'s bases that defines `name` or says what its call runs is a library's class that says so
-    /// (`knowledge::PYTHON_CALL_RUNS`: torch's `Module` runs `forward` when called) and `name` is `__call__`.
-    pub fn runs_after(&self, cls: &str, name: &str) -> Option<&'static str> {
-        let order = self.order_with_outside(cls);
-        for c in order.iter().skip(1) {
-            if self.nodes.contains_key(&format!("{c}.{name}")) {
-                return None;
-            }
-            let path = ext::path(c).unwrap_or(c);
-            let runs = path.rsplit_once('.').and_then(|(module, class)| crate::knowledge::python_call_runs(module, class));
-            if let Some(r) = runs {
-                return (name == "__call__").then_some(r);
-            }
-        }
-        None
+    /// Whether a class after `cls` along its own order, the classes beyond what was read standing in it as the bases name
+    /// them, defines `name`: where none does, a `super().<name>(..)` written in `cls` names nothing the program holds by
+    /// itself, and what it runs is the receiver's class's to say (`Site::runs`).
+    pub fn defined_after(&self, cls: &str, name: &str) -> bool {
+        self.order_with_outside(cls).iter().skip(1).any(|c| self.nodes.contains_key(&format!("{c}.{name}")))
     }
 
     /// The initializer building a value of class `cls` runs (`model::initializer_along`): what a

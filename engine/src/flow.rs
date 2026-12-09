@@ -1235,56 +1235,47 @@ impl<'g> Ix<'g> {
         Step { to, on: runs_on.to_string(), site: None, named, instead }
     }
 
-    /// What a call that names its method alone runs on the body's receiver (`Site::runs`), in a body run on class `on`:
-    /// on a known class the method that class runs; on a class or any below it, the method that class runs and in its
-    /// place each one a class below runs, and where the class runs none of its own, each class's below it that runs
-    /// one (`each_below`); nothing where the class is not known.
+    /// What a `super()` call by a name alone runs (`Site::runs`), written in class `after`, in a body run on class `on`:
+    /// for each class the receiver may be (the class it is known to be, or the class the call is written in or the one it is
+    /// declared of and each class below), what `by_name_after` finds along that class's order, the first on that class and
+    /// each other one in its place, named by the class it runs on; nothing where no class finds one.
     fn step_by_name(&self, s: &Site, on: &str) -> Step {
-        let value = Self::value_of(s, on);
+        let (top, below) = match Self::value_of(s, on) {
+            Value::Is(c) => (c, vec![]),
+            Value::Below(k) => (k, self.below(k)),
+            Value::Unknown => (s.after.as_str(), self.below(&s.after)),
+        };
         let mut step = Step::default();
-        match value {
-            Value::Is(c) => {
-                step.to = self.method_on(c, &s.runs).unwrap_or_default();
-                step.on = c.to_string();
-            }
-            Value::Below(k) => {
-                let runs = match self.method_on(k, &s.runs) {
-                    Some(_) => self.runs_below(k, &s.runs),
-                    None => self.each_below(k, &s.runs),
-                };
-                let mut runs = runs.into_iter();
-                if let Some((f, c)) = runs.next() {
-                    step.to = f;
-                    step.on = if c.is_empty() { k.to_string() } else { c };
-                }
-                for (f, c) in runs {
-                    let k = key(&f, &c);
-                    if !step.instead.contains(&k) {
-                        step.instead.push(k);
-                    }
+        for c in std::iter::once(top.to_string()).chain(below) {
+            let Some(f) = self.by_name_after(&c, &s.after, &s.runs) else { continue };
+            if step.to.is_empty() {
+                (step.to, step.on) = (f, c);
+            } else if f != step.to {
+                let k = key(&f, &c);
+                if !step.instead.contains(&k) {
+                    step.instead.push(k);
                 }
             }
-            Value::Unknown => {}
         }
         step.named = !step.instead.is_empty();
         step
     }
 
-    /// What a call by name for `name` runs on a value of a class below `k`, where `k` runs none of its own: for each class
-    /// below, the method it runs, on any value of its class where the method is that class's own or one below `k`, else
-    /// on the class that runs it.
-    fn each_below(&self, k: &str, name: &str) -> Vec<(String, String)> {
-        let below = self.below(k);
-        let mut out: Vec<(String, String)> = vec![];
-        for c in &below {
-            let Some(m) = self.method_on(c, name) else { continue };
-            let of = self.nodes.get(m.as_str()).and_then(|m| m.cls.as_deref()).unwrap_or_default();
-            let at = if below.iter().any(|b| b == of) { String::new() } else { c.clone() };
-            if !out.iter().any(|(f, a)| *f == m && *a == at) {
-                out.push((m, at));
+    /// What `name` looked up after class `after` runs on a value of class `c` (mathematics.md, "Method resolution order"):
+    /// along `c`'s order after `after`, the first class that defines it runs that method, as any `super()` call does; the
+    /// first that runs another method of the receiver's by the name when called (`Node::runs_by_name`) runs the one `c`
+    /// runs for it. Nothing where `c` is not `after` or below it, or where no class along its order says.
+    fn by_name_after(&self, c: &str, after: &str, name: &str) -> Option<String> {
+        for k in self.mro(c).into_iter().skip_while(|k| *k != after).skip(1) {
+            let m = format!("{k}.{name}");
+            if self.nodes.contains_key(m.as_str()) {
+                return Some(m);
+            }
+            if let Some((_, r)) = self.nodes.get(k).and_then(|n| n.runs_by_name.iter().find(|(n, _)| n == name)) {
+                return self.method_on(c, r);
             }
         }
-        out
+        None
     }
 
     /// What a call by name for `name` runs on a value of class `k` or of a class below it, one of them, each with the
@@ -1715,7 +1706,6 @@ impl<'g> Runs<'g> {
         Runs(Ix::of(nodes.values(), edges, vec![]))
     }
 
-    /// The functions call `s` may run, each once: one of them runs.
     /// The functions of a graph read whole: what a pass over a finished graph asks (`view::reached`).
     pub fn of_graph(g: &'g Graph) -> Self {
         Runs(Ix::new(g))
@@ -1732,6 +1722,7 @@ impl<'g> Runs<'g> {
         out
     }
 
+    /// The functions call `s` may run, each once: one of them runs.
     pub fn of(&self, s: &Site) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for (f, _) in self.0.may_run(s, "") {
@@ -2278,7 +2269,7 @@ fn body_of(ix: &Ix, n: &Node, on: &str) -> Body {
                 if !s.runs.is_empty() {
                     let step = ix.step_by_name(s, on);
                     let step = match step.to.is_empty() {
-                        true => Step { to: format!("op:{}", s.runs), on: String::new(), instead: vec![], ..step },
+                        true => Step { to: format!("op:{}", s.op), on: String::new(), instead: vec![], ..step },
                         false => step,
                     };
                     return Some((Step { site: Some(i), ..step }, s.arms.clone()));

@@ -1074,9 +1074,27 @@ pub(super) fn mark_exports(modules: &IndexMap<String, Module>, store: &mut Graph
 /// (`knowledge::PYTHON_CALL_RUNS`: torch's `Module` runs `forward`) is a route of its own: the class is the
 /// arrow its instance is (mathematics.md, "Currying: a class is the arrow it carries"), and that arrow is the
 /// method. The route starts at the method, labelled by the class; the constructor, which fixes the instance,
-/// is no step of it. Along the class's bases in Python's order the first definition of the method before the
-/// library's class is the one that runs; a class on the way that defines `__call__` is called as any class is.
+/// is no step of it. Along the class's bases in Python's order, the first class that defines `__call__` or is
+/// the library's class decides: the library's class runs the first definition of the method along the order; a
+/// `__call__` runs what its call by the name alone runs on an instance of the class (`flow::Runs`, `Site::runs`),
+/// followed through each later `__call__` it reaches, and one that hands nothing on runs no such method. A class
+/// the library says so of runs that method by name (`Node::runs_by_name`), which the route asks of the graph.
 pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
+    let says: Vec<(String, &'static str)> = store
+        .nodes
+        .values()
+        .filter(|n| matches!(n.kind, NodeKind::Class | NodeKind::External))
+        .filter_map(|n| {
+            let path = ext::path(&n.id).unwrap_or(&n.id);
+            let (module, class) = path.rsplit_once('.')?;
+            Some((n.id.clone(), knowledge::python_call_runs(module, class)?))
+        })
+        .collect();
+    for (id, r) in says {
+        if let Some(n) = store.nodes.get_mut(&id) {
+            n.runs_by_name = vec![("__call__".to_string(), r.to_string())];
+        }
+    }
     let mut bases: HashMap<String, Vec<String>> = HashMap::new();
     for e in store.edges.iter().filter(|e| e.kind == EdgeKind::Inherits) {
         bases.entry(e.src.clone()).or_default().push(e.dst.clone());
@@ -1093,29 +1111,38 @@ pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
         knowledge::python_call_runs(module, class)
     };
     let defines = |c: &str, m: &str| store.nodes.get(&format!("{c}.{m}")).is_some_and(|n| n.kind == NodeKind::Method);
-    // a call of its own that runs a method of the receiver by its name alone (`super().__call__(..)`, `Site::runs`) hands
-    // on, and the class's call goes on to what the classes after it run
-    let hands_on = |c: &str| store.nodes.get(&format!("{c}.__call__")).is_some_and(|n| n.sites.iter().any(|s| !s.runs.is_empty()));
+    let flow = crate::flow::Runs::new(&store.nodes, &store.edges);
+    // what a call of an instance of class `id` runs through the `__call__` it reaches first, `call`: the method its call by
+    // the name alone runs on the instance, through each later `__call__` that call reaches
+    let through = |id: &str, call: String| -> Option<String> {
+        let (mut call, mut seen) = (call, HashSet::new());
+        while seen.insert(call.clone()) {
+            let site = store.nodes.get(&call)?.sites.iter().find(|s| !s.runs.is_empty())?;
+            let runs = flow.on(site, id);
+            let next = runs.into_iter().next()?;
+            if !next.ends_with(".__call__") {
+                return Some(next);
+            }
+            call = next;
+        }
+        None
+    };
     // each class that is such a route, by the method that runs, with its name and its module
     let mut found: Vec<(String, &str, &str)> = vec![];
     for (id, name, module) in &classes {
         let of = |c: &str| -> Vec<&str> { bases.get(c).map(|b| b.iter().map(String::as_str).collect()).unwrap_or_default() };
         let order = crate::model::linearization(id.as_str(), &of, &mut HashMap::new());
         let Some(method) = order.iter().find_map(|c| runs(c)) else { continue };
-        let mut runner = None;
-        for c in &order {
-            if runs(c).is_some() || defines(c, "__call__") && !hands_on(c) {
-                break;
-            }
-            if defines(c, method) {
-                runner = Some(format!("{c}.{method}"));
-                break;
-            }
-        }
+        let runner = match order.iter().find(|c| runs(c).is_some() || defines(c, "__call__")) {
+            Some(c) if runs(c).is_some() => order.iter().find(|c| defines(c, method)).map(|c| format!("{c}.{method}")),
+            Some(c) => through(id, format!("{c}.__call__")).filter(|r| defines(r.rsplit_once('.').map_or("", |(c, _)| c), method)),
+            None => None,
+        };
         if let Some(runner) = runner {
             found.push((runner, name, module));
         }
     }
+    drop(flow);
     // a label two of them share carries the fewest last parts of each one's module that tell them apart
     // (`01_kernels.Kernels` beside `02_state_and_gates.Kernels`)
     let label = |name: &str, module: &str| -> String {

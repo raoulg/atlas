@@ -879,7 +879,10 @@ the new object to the one it replaces. A prophecy is fulfilled when the marker i
 collapsing a part R of G onto a point b is the pushout of `G ← R → {b}`.
 **In Atlas.** Zooming out glues each family of types into one point, one box. Of a library, what
 lies beyond the fiber the project reaches is glued into the function at the fiber's border: that
-function is one arrow, whose effects are all its code reaches inside the library.
+function is one arrow, whose effects are all its code reaches inside the library. The fiber is
+counted in calls, a round a call; a composition (a container's members, a field bound in two arms)
+is the body of the step that calls it, so it stands at its caller's round and its members one call
+further.
 **Where.** `design.md` §0, "Zoom is a quotient on types"; `view::reached`. Held by `engine/tests/arrows.rs`: what the
 program reaches at places is the same at every depth the library is read to.
 
@@ -1705,13 +1708,18 @@ call of a module runs the first `forward` along its class's order that comes bef
 `head.forward(x)`), and a class before `Module` that defines `__call__` itself is called through that. The library's
 word is a table (`knowledge::PYTHON_CALL_RUNS`), never a rule for every `__call__`: a class no such library class is
 above is called through its `__call__`, whatever else it names `forward`.
-A `__call__` that hands on to such a class's call (`return super().__call__(*args, **kwargs)`) runs, on the receiver,
-the method that class runs: a call by the method's name alone, which names no function but a name to look up along the
-order of the receiver's class. On a value of a known class it runs that class's `forward`; on one that may be `K` or any
-class below, the `forward` each of them runs, one alternative per class, named by the class it runs on (`Based.__call__`
-opens into `Based.forward`). It hands on what the call was handed (`*args` and `**kwargs` gather the call's arguments),
-and where its own signature says nothing of what it gives (`-> Any`), it gives what the method it runs gives. The
-library's method is no step of its own: the library says only which name runs. The order goes on through a class the
+A `super().__call__(..)` written in `K`, where no class after `K` along `K`'s own order defines `__call__`
+(`return super().__call__(*args, **kwargs)` in a base below `Module`, or in a cooperative mixin), is the name looked up
+along the order of the receiver's class after `K`, as every `super()` call is: on a value of class `D`, the first class
+after `K` along `D`'s order that defines `__call__` runs it, and a library's class that says what its call runs (torch's
+`Module`, `Node::runs_by_name`) runs the method `D` runs for that name, `D.forward`. So in `Diamond(Base, Stopper)` the
+base's call runs `Stopper.__call__`, which hands nothing on, and no `forward` runs; in `Mixed(Mixin, nn.Module)` the
+mixin's call runs `Mixed.forward`. On a value that may be `K` or any class below, it runs, for each, what that class's
+order gives, one alternative per class, named by the class it runs on (`Based.__call__` opens into `Based.forward`). It
+hands on what the call was handed (`*args` and `**kwargs` gather the call's arguments), and where its own signature says
+nothing of what it gives (`-> Any`), it gives what the functions it may run give. The library's method is no step of its
+own: the library says only which name runs. A class is a route by the method its call runs, found the same way: its
+first `__call__` along its order, followed through what each runs on an instance of the class. The order goes on through a class the
 reading does not reach: ty knows the bases of a library's class whose module Atlas has not read, and where such a class
 lies on the way from a class that is read to one that is (`Dense(Shaped)`, `Shaped(Component)`), it stands in the order
 as an outside class with the bases ty gives it, so that the builder, the passes that settle parameters, the library's
@@ -1721,8 +1729,9 @@ fiber and the route walk one order.
 `built_from`, `Step::named`, `Ix::step_of`, `Ix::runs_below`, `Runs`: what a call runs, asked by the route and by the passes that settle parameters and errors);
 the method a called instance runs in `pytypes.rs` (`Reader::runs_on_call`, `By::Runs`) and its receiver in `body.rs`
 (`Step::called`); the pair `modules/python`; a call by a method's name on the receiver in `python/body.rs`
-(`Body::by_name_on_receiver`, from `builder::runs_after`), on the site as `Site::runs`, run by `flow.rs` (`Ix::step_by_name`,
-`Ix::each_below`, `Ix::gives`) and kept by the library's fiber through the same `Runs` (`view.rs`, `Library::reach`); the
+(`Body::by_name_on_receiver`, from `builder::defined_after`), on the site as `Site::runs` with `Site::after`, run by
+`flow.rs` (`Ix::step_by_name`, `Ix::by_name_after`, `Ix::gives`), asked of the same `Runs` by the routes a class is
+(`python/passes.rs`, `mark_called_classes`) and by the library's fiber (`view.rs`, `Library::reach`); the
 bases ty knows of a class not read in `pytypes.rs` (`Said::lineage`), made edges in `python/passes.rs` (`lineage`); the
 pair `composed/python` (`heads.based`, `heads.library`; #492);
 Rust's supertraits in `rust/passes.rs` (`collect_impls`), its unit structs and calls through a trait in `rust/body.rs`

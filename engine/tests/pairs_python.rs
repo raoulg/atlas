@@ -4203,7 +4203,11 @@ fn opened(facts: &BTreeSet<String>, frame: Option<&str>, stage: &str, names: &[(
 /// `__call__` a frame around them. Twice: the base in the program (`heads.based`), and in a library read as code, behind a
 /// class of the library that is not read (`blocks.layers.Dense` below `blocks.contracts.Shaped` below
 /// `blocks.base.Component`, `heads.library`). The `super()` call runs the `forward` of the receiver's own class:
-/// `UsesNormed` opens into `Normed`'s layers and no other's.
+/// `UsesNormed` opens into `Normed`'s layers and no other's. A cooperative mixin whose `super().__call__` reaches the module
+/// only along the order of the class it is mixed into (`Mixed(Mixin, nn.Module)`) is the same form. The base's frame holds
+/// the layer's `forward` and nothing else. Where the order of the receiver's class puts a call that hands nothing on
+/// between the base and the module (`Diamond(Base, Stopper)`), Python never runs the `forward`, and the stage opens into no
+/// layer.
 #[test]
 fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     let g = &composed().clean;
@@ -4213,16 +4217,37 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
         "heads.based.UsesNormed.forward",
         "heads.library.UsesOwn.forward",
         "heads.library.UsesDense.forward",
+        "heads.based.UsesMixed.forward",
+        "heads.based.UsesDiamond.forward",
     ];
     let plans = common::planned_routes(g, "composed-based", None, &routes);
+    // the steps inside the frame `frame` of a route that are not the layer's `forward` or inside it
+    let besides = |route: &str, frame: &str, forward: &str| -> Vec<String> {
+        plans[route]
+            .iter()
+            .filter_map(|f| f.strip_prefix("step "))
+            .filter(|p| p.contains(&format!("/{frame}/")) && !p.contains(&format!("/{frame}/{forward}")))
+            .map(str::to_string)
+            .collect()
+    };
     let direct = opened(&plans[routes[0]], None, "L.forward", &[("UsesDirect", "R"), ("Direct", "L")]);
     let based = opened(&plans[routes[1]], Some("Based.__call__"), "L.forward", &[("UsesBased", "R"), ("Based", "L")]);
     assert!(direct.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{direct:#?}");
     assert_eq!(based, direct, "through the base in the program");
+    assert!(besides(routes[1], "Based.__call__", "Based.forward").is_empty(), "the base's frame holds the forward alone");
+    let mixed = opened(&plans[routes[5]], Some("Mixed.__call__"), "L.forward", &[("UsesMixed", "R"), ("Mixed", "L")]);
+    assert_eq!(mixed, direct, "through a mixin, along the order of the class it is mixed into");
+    assert!(besides(routes[5], "Mixed.__call__", "Mixed.forward").is_empty(), "the mixin's frame holds the forward alone");
+    let diamond: Vec<&String> = plans[routes[6]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(
+        !diamond.iter().any(|f| f.contains("/Diamond.forward") || f.ends_with("/Linear")),
+        "a call the stopper ends runs no forward: {diamond:#?}"
+    );
     let mine = opened(&plans[routes[3]], None, "L.forward", &[("UsesOwn", "R"), ("OwnDense", "L")]);
     let dense = opened(&plans[routes[4]], Some("Dense.__call__"), "L.forward", &[("UsesDense", "R"), ("Dense", "L")]);
     assert!(mine.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{mine:#?}");
     assert_eq!(dense, mine, "through the base in a library, behind a class not read");
+    assert!(besides(routes[4], "Dense.__call__", "Dense.forward").is_empty(), "the library base's frame holds the forward alone");
     // and the route gives back, in both forms, what the stage's call gives
     let given = |route: &str, label: &str| -> BTreeSet<String> {
         let to = format!(" > {label} value");
@@ -4272,6 +4297,18 @@ fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
             assert!(handed.contains("x"), "{c}.forward keeps what it is handed: {:?}", forward.sites);
         }
     }
+    // a `forward` that says nothing of what it is handed holds what its calls hand it (`builder::settle_parameters`): through
+    // the base what the direct form holds, in the program and in the library
+    let kept = |id: &str| -> BTreeSet<String> {
+        let n = g.node(id).unwrap_or_else(|| panic!("{id} is kept"));
+        n.sites.iter().flat_map(|s| &s.hands).filter(|h| h.name == "x").map(|h| format!("{}:{}", h.ty, h.param)).collect()
+    };
+    let loose = kept("heads.based.LooseDirect.forward");
+    assert!(!loose.is_empty(), "the direct form's forward keeps what it is handed");
+    assert_eq!(kept("heads.based.LooseBased.forward"), loose, "and so does the form through the base");
+    let own = kept("heads.library.OwnLoose.forward");
+    assert!(!own.is_empty(), "the program's loose layer keeps what it is handed");
+    assert_eq!(kept("blocks.layers.Loose.forward"), own, "and so does the library's, through its base");
     assert!(g.node("blocks.layers.Dense.body").is_some_and(|n| n.kind == NodeKind::Composition), "the library's container is kept");
     let shaped = "ext:blocks.contracts.Shaped";
     assert!(edge(g, "blocks.layers.Dense", shaped, EdgeKind::Inherits), "Dense inherits the class not read");
@@ -4280,13 +4317,18 @@ fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
 
 /// A module's call runs the instance's `forward` (`knowledge::PYTHON_CALL_RUNS`), so a class whose call reaches the module's
 /// is a route by its `forward`: one that inherits the module directly, one that inherits it through a base whose call hands
-/// on to the module's, and one whose own call hands on, alike (#492).
+/// on to the module's, one whose own call hands on, and one with a mixin that hands on, alike (#492). A class whose call
+/// hands nothing on runs no `forward` when called, and is no route by it: its own call (`Plain`), or one its order puts
+/// before the module's (`Diamond(Base, Stopper)`).
 #[test]
 fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
     let g = &composed().clean;
     let entry = |c: &str| g.node(&format!("heads.based.{c}.forward")).is_some_and(|n| n.entry.is_some());
     assert!(entry("Direct"), "the direct form is a route");
-    for c in ["Based", "Normed", "Whole"] {
+    for c in ["Based", "Normed", "Whole", "Mixed"] {
         assert_eq!(entry(c), entry("Direct"), "{c} is a route as the direct form is");
+    }
+    for c in ["Plain", "Diamond"] {
+        assert!(!entry(c), "{c}'s call runs no forward, so it is no route by it");
     }
 }

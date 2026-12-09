@@ -2177,18 +2177,23 @@ impl<'a, 't> Body<'a, 't> {
         self.read.args.extend(args);
     }
 
-    /// `super().__call__(x)` in a class whose next class along its bases is a library's that says which method its call
-    /// runs (`GraphBuilder::runs_after`: torch's `Module` runs `forward`): a call of that method on the body's own
-    /// receiver, by its name, as `self.forward(x)` is (`Site::runs`). Which function runs is the receiver's class's.
+    /// `super().__call__(x)` in a class none of whose later classes along its own order defines `__call__`
+    /// (`GraphBuilder::defined_after`): a call on the body's own receiver of the name, looked up along the order of the
+    /// receiver's class after the class it is written in (`Site::runs`, `Site::after`). Which function runs is each receiver
+    /// class's: a later class's `__call__`, or the method a library's class runs when called (torch's `Module` runs
+    /// `forward`).
     fn by_name_on_receiver(&mut self, steps: &mut Steps<'t, '_>, c: TsNode<'t>, fnode: TsNode<'t>) -> bool {
         let Some(object) = fnode.child_by_field_name("object") else { return false };
         let Some(name) = fnode.child_by_field_name("attribute").map(|a| text(a, self.src)) else { return false };
         let Some((cls, None)) = self.written_in(object) else { return false };
-        let Some(runs) = self.seen.store.runs_after(&cls, name) else { return false };
+        if name != "__call__" || self.seen.store.defined_after(&cls, name) {
+            return false;
+        }
         let hands = self.hands(c, Some(object), &steps.kept);
         let assigned = kept_as(c, self.src).unwrap_or_default();
         let gives = self.gives(c, &assigned, &hands);
-        let step = Step { on: cls, on_receiver: true, runs: runs.to_string(), hands, gives, ..Default::default() };
+        let op = text(fnode, self.src).to_string();
+        let step = Step { on: cls.clone(), on_receiver: true, after: cls, runs: name.to_string(), op, hands, gives, ..Default::default() };
         steps.call(c, "", EdgeKind::Calls, None, step);
         true
     }
