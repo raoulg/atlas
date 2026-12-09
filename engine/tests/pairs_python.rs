@@ -3536,7 +3536,8 @@ fn stages() -> &'static Pair {
 fn stages_each_stage_is_defined_under_what_its_code_writes_above_it() {
     let pairs = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/stages/python");
     for (side, g) in [("clean", &stages().clean), ("shortcut", &stages().shortcut)] {
-        let text = std::fs::read_to_string(pairs.join(side).join("pipeline.py")).unwrap();
+        // a checkout may end its lines as its platform does
+        let text = std::fs::read_to_string(pairs.join(side).join("pipeline.py")).unwrap().replace("\r\n", "\n");
         for stage in ["collect", "tidy", "scale", "clip"] {
             let written = text.contains(&format!("@timed\ndef {stage}("));
             let under = g.node(&format!("pipeline.{stage}")).unwrap().guards == ["pipeline.timed"];
