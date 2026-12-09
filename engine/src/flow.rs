@@ -1257,14 +1257,18 @@ impl<'g> Ix<'g> {
                 }
             }
         }
-        step.named = !step.instead.is_empty();
+        // a call that runs the method by the name it looks up names that method, as any `super()` call does; one that runs
+        // the method the receiver's class runs for it (its `forward`) is named by the receiver's class
+        step.named = !step.instead.is_empty() || self.nodes.get(step.to.as_str()).is_some_and(|n| n.name == s.runs);
         step
     }
 
     /// What `name` looked up after class `after` runs on a value of class `c` (mathematics.md, "Method resolution order"):
     /// along `c`'s order after `after`, the first class that defines it runs that method, as any `super()` call does; the
     /// first that runs another method of the receiver's by the name when called (`Node::runs_by_name`) runs the one `c`
-    /// runs for it. Nothing where `c` is not `after` or below it, or where no class along its order says.
+    /// runs for it. Nothing where `c` is not `after` or below it, where no class along its order says, or where the walk
+    /// passes a class beyond what was read before one says: that the graph holds no method of such a class is no fact about
+    /// the class, unless what its body defines is known (`Node::defines`).
     fn by_name_after(&self, c: &str, after: &str, name: &str) -> Option<String> {
         for k in self.mro(c).into_iter().skip_while(|k| *k != after).skip(1) {
             let m = format!("{k}.{name}");
@@ -1273,6 +1277,11 @@ impl<'g> Ix<'g> {
             }
             if let Some((_, r)) = self.nodes.get(k).and_then(|n| n.runs_by_name.iter().find(|(n, _)| n == name)) {
                 return self.method_on(c, r);
+            }
+            // a class beyond what was read is passed only where what its body defines is known and holds no `name`
+            if self.nodes.get(k).is_none_or(|n| n.kind != NodeKind::Class && n.defines.as_ref().is_none_or(|d| d.iter().any(|d| d == name)))
+            {
+                return None;
             }
         }
         None

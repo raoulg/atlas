@@ -210,12 +210,14 @@ pub struct Facts {
 
 /// A class along the bases of a class of the file, as ty finds it (`Facts::lineage`): where it is defined (a file Atlas
 /// reads, or a library's module), its name, and its bases in the order it writes them, each by its place in the same
-/// lineage where ty knows it.
+/// lineage where ty knows it, and whether its own body defines `__call__`: ty reads the body of a class it finds, read
+/// by Atlas or not.
 #[derive(Clone, Debug)]
 pub struct Line {
     pub class: Target,
     pub name: String,
     pub bases: Vec<Option<usize>>,
+    pub calls: bool,
 }
 
 impl Facts {
@@ -351,6 +353,9 @@ struct Ancestor {
     at: Place,
     name: String,
     bases: Vec<Option<usize>>,
+    /// Its own body defines `__call__`.
+    #[serde(default)]
+    calls: bool,
 }
 
 /// A value's type as ty writes it, with the classes of the values it holds and where each is
@@ -471,8 +476,10 @@ impl Here<'_> {
             }
         }
         for (at, ancestors) in &said.lineage {
-            let line: Option<Vec<Line>> =
-                ancestors.iter().map(|a| Some(Line { class: self.target(&a.at)?, name: a.name.clone(), bases: a.bases.clone() })).collect();
+            let line: Option<Vec<Line>> = ancestors
+                .iter()
+                .map(|a| Some(Line { class: self.target(&a.at)?, name: a.name.clone(), bases: a.bases.clone(), calls: a.calls }))
+                .collect();
             if let Some(line) = line {
                 f.lineage.insert(*at, line);
             }
@@ -1700,6 +1707,7 @@ impl Reader<'_, '_> {
                 at: self.place(*at),
                 name: class.name.clone(),
                 bases: class.bases.iter().map(|(_, r)| index(r)).collect(),
+                calls: class.calls.is_some(),
             })
             .collect()
     }

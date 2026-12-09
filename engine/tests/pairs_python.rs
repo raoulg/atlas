@@ -4223,6 +4223,8 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
         "heads.library.UsesLibMixed.forward",
         "heads.based.UsesCallable.forward",
         "heads.library.UsesLibStop.forward",
+        "heads.library.UsesVeiled.forward",
+        "heads.based.UsesLayered.forward",
     ];
     let plans = common::planned_routes(g, "composed-based", None, &routes);
     // the steps inside the frame `frame` of a route that are not the layer's `forward` or inside it
@@ -4279,6 +4281,14 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
         steps(routes[6], &[("UsesDiamond", "R"), ("Diamond", "X"), ("Stopper", "S")]),
         "a call the library's gate ends runs no forward, as one the program's stopper ends"
     );
+    // a walk that passes a class nothing read says the members of learns nothing of it: the mixin's call stays as written,
+    // and no forward is drawn on the strength of what was not read
+    let veiled: Vec<&String> = plans[routes[11]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(veiled.iter().any(|f| f.ends_with("/Veiled.__call__")), "the stage's call is drawn: {veiled:#?}");
+    assert!(
+        !veiled.iter().any(|f| f.contains("/Veiled.forward") || f.ends_with("/Linear")),
+        "past a class not read, the mixin's call runs nothing Atlas can name: {veiled:#?}"
+    );
     // and the route gives back, in both forms, what the stage's call gives
     let given = |route: &str, label: &str| -> BTreeSet<String> {
         let to = format!(" > {label} value");
@@ -4294,14 +4304,26 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     assert_eq!(given(routes[4], "UsesDense.forward"), given(routes[3], "UsesOwn.forward"), "and the form through the library's base");
     let normed: Vec<&String> = plans[routes[2]].iter().filter(|f| f.starts_with("step ")).collect();
     assert!(normed.iter().any(|f| f.ends_with("/LayerNorm")) && !normed.iter().any(|f| f.ends_with("/GELU")), "{normed:#?}");
+    // the method the receiver's class runs for the call is the receiver's (`model::step_label`), as a method run on a
+    // class below the one that defines it is: a class that inherits its `forward` opens as the class that defines it
+    let steps_of = |route: &str, names: &[(&str, &str)]| -> BTreeSet<String> {
+        let rename = |f: &str| names.iter().fold(f.to_string(), |f, (from, to)| f.replace(from, to));
+        plans[route].iter().filter(|f| f.starts_with("step ")).map(|f| rename(f)).collect()
+    };
+    assert_eq!(
+        steps_of(routes[12], &[("UsesLayered", "R"), ("Layered", "L")]),
+        steps_of(routes[2], &[("UsesNormed", "R"), ("Normed", "L")]),
+        "the forward a class inherits is named by the class it runs on"
+    );
 }
 
 /// What a call through a base hands on reaches the `forward` of each class below the base, and the library's code it runs
-/// is kept: the rule that says which `forward` a `super().__call__` runs (`flow::Runs`) is the one that settles what a
-/// parameter holds (`builder::settle_parameters`) and the one the library's fiber keeps by (`view::reached`). Each class
-/// below the base, in the program and in the library, keeps the value its `forward` is handed, and the library's class,
-/// its `forward` and the container its constructor binds (`Dense.body`) stand in the graph. The order of bases goes on
-/// through the class the library does not read: `Dense` inherits `Shaped`, which inherits `Component`, as ty reads them.
+/// is kept (#492): a `forward` below the base is handed what the direct form's is, and a route through the base carries
+/// the value its stage is handed to the layer inside as the direct form's does, in the program and in the library. Each
+/// class below the base keeps the value its `forward` is handed, and the library's class, its `forward` and the container
+/// its constructor binds (`Dense.body`) stand in the graph. The order of bases goes on through the class the library does
+/// not read: `Dense` inherits `Shaped`, which inherits `Component`, as ty reads them, and ty reads `Shaped`'s body, which
+/// defines no `__call__`.
 #[test]
 fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
     let g = &composed().clean;
@@ -4328,9 +4350,8 @@ fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
             assert!(handed.contains("x"), "{c}.forward keeps what it is handed: {:?}", forward.sites);
         }
     }
-    // a `forward` that says nothing of what it is handed holds what its calls hand it (`builder::settle_parameters` keeps
-    // the value by the parameter's name; the plan carries the caller's value to the step that takes it): the layer inside
-    // takes the `Tensor` the route is handed, through the base as in the direct form, in the program and in the library
+    // a `forward` that says nothing of what it is handed holds what its calls hand it: the layer inside takes the `Tensor`
+    // the route is handed, through the base as in the direct form, in the program and in the library
     let routes = [
         "heads.based.UsesLooseDirect.forward",
         "heads.based.UsesLooseBased.forward",
@@ -4350,6 +4371,7 @@ fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
     let shaped = "ext:blocks.contracts.Shaped";
     assert!(edge(g, "blocks.layers.Dense", shaped, EdgeKind::Inherits), "Dense inherits the class not read");
     assert!(edge(g, shaped, "blocks.base.Component", EdgeKind::Inherits), "which inherits the base, as ty reads it");
+    assert_eq!(g.node(shaped).and_then(|n| n.defines.clone()), Some(vec![]), "and whose body defines no call, as ty reads it");
 }
 
 /// A module's call runs the instance's `forward` (`knowledge::PYTHON_CALL_RUNS`), so a class whose call reaches the module's
@@ -4372,6 +4394,10 @@ fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
     assert!(
         !g.node("heads.library.LibStop.forward").is_some_and(|n| n.entry.is_some()),
         "nor is the class whose call the library's gate ends, as Diamond is not"
+    );
+    assert!(
+        !g.node("heads.library.Veiled.forward").is_some_and(|n| n.entry.is_some()),
+        "nor one whose call passes a class nothing read says the members of"
     );
 }
 

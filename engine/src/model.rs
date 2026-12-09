@@ -335,6 +335,11 @@ pub struct Node {
     /// tables say so (`knowledge::PYTHON_CALL_RUNS`): torch's `Module`, whose `__call__` runs `forward`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub runs_by_name: Vec<(String, String)>,
+    /// For a class beyond what was read whose body the language's types read (`Facts::lineage`): of the names a call by
+    /// name looks up (`Site::runs`), those its own body defines. None where nothing is known of its members: a walk along
+    /// an order that passes it learns nothing of what it defines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defines: Option<Vec<String>>,
     /// For a class: the fields it declares, by name, beside its methods.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,

@@ -1213,6 +1213,7 @@ pub(super) fn mark_runs_on_call(store: &mut GraphBuilder) {
 fn lineage(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, types: &Types, ids: &[String]) {
     let here = sites(modules, store);
     let mut found: Vec<(String, String)> = vec![];
+    let mut defines: Vec<(String, bool)> = vec![];
     for id in ids.iter().filter(|id| store.nodes[*id].kind == NodeKind::Class) {
         let n = &store.nodes[id];
         let Some(m) = modules.get(&n.module) else { continue };
@@ -1250,6 +1251,7 @@ fn lineage(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, types: 
         }
         for (i, l) in lines.iter().enumerate().skip(1).filter(|(i, l)| matches!(l.class, Target::Lib(_)) && leads[*i]) {
             let Some(from) = &named[i] else { continue };
+            defines.push((from.clone(), l.calls));
             for b in l.bases.iter().flatten().filter(|&&b| leads[b] || read(b)) {
                 if let Some(to) = &named[*b] {
                     found.push((from.clone(), to.clone()));
@@ -1266,6 +1268,12 @@ fn lineage(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, types: 
         }
         store.add_edge(&from, &to, EdgeKind::Inherits, None);
         store.classes.entry(from).or_default().resolved.push(to);
+    }
+    // what a class beyond what was read defines of the names a call by name looks up, as ty reads its body
+    for (c, calls) in defines {
+        if let Some(n) = store.nodes.get_mut(&c).filter(|n| n.kind == NodeKind::External) {
+            n.defines = Some(if calls { vec!["__call__".to_string()] } else { vec![] });
+        }
     }
 }
 

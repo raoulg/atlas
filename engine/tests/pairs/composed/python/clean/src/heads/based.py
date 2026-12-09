@@ -267,3 +267,18 @@ class UsesCallable(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         return self.layer(x)
+
+
+class Layered(Normed):
+    """Below a class below the base, with the `forward` it inherits: its call runs that `forward` on a `Layered`."""
+
+
+class UsesLayered(nn.Module):
+    """A stage bound to the class that inherits its forward."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Layered()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)

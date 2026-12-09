@@ -7,6 +7,7 @@ from blocks.gated import Gated
 from blocks.marks import Marked
 from blocks.layers import Dense, Loose
 from torch import Tensor, nn
+from veiled import Unseen
 
 
 class OwnDense(nn.Module):
@@ -123,6 +124,29 @@ class UsesLibStop(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         self.layer = LibStop()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class Veiled(Mixin, Unseen, nn.Module):
+    """The mixin before a class of a library that is not installed, the module after it: along its order, the mixin's call
+    runs whatever `Unseen` defines, or the module's where it defines no call, and nothing read says which."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.first(x)
+
+
+class UsesVeiled(nn.Module):
+    """A stage bound to the class whose call passes the class not read."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Veiled()
 
     def forward(self, x: Tensor) -> Tensor:
         return self.layer(x)
