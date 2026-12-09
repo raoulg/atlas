@@ -331,15 +331,16 @@ struct Reached {
     /// (`self.linear.forward(x)`): the same call as calling the instance.
     #[serde(default)]
     runs_by_name: bool,
-    /// The `__call__` a call of the instance runs, where a class along its class's bases defines one: the code the call
-    /// goes into, read with it, whichever way the graph then finds it.
+    /// Each `__call__` a call of the instance runs, along its class's bases: the first one a class defines, and after it
+    /// each the one before hands on to (`super().__call__(..)`). The code the call goes into, read with it, whichever way
+    /// the graph then finds it.
     #[serde(default)]
-    call: Option<Place>,
+    calls: Vec<Place>,
 }
 
 impl Reached {
     fn places(&self) -> impl Iterator<Item = &Place> {
-        self.typed.iter().map(|(p, _)| p).chain(&self.named).chain(&self.instance).chain(&self.runs).chain(&self.call)
+        self.typed.iter().map(|(p, _)| p).chain(&self.named).chain(&self.instance).chain(&self.runs).chain(&self.calls)
     }
 }
 
@@ -418,7 +419,7 @@ impl Here<'_> {
     /// its name is defined, and for an instance also by its class.
     fn callees(&self, r: &Reached) -> Vec<Callee> {
         // the `__call__` the instance's call goes into is read with the call, as code the call reaches
-        if let Some(p) = &r.call {
+        for p in &r.calls {
             self.called(p);
         }
         if let Some(target) = r.runs.as_ref().and_then(|p| self.called(p)) {
@@ -1435,6 +1436,8 @@ struct Along {
 #[derive(Default)]
 struct Walk {
     call: Option<FileRange>,
+    /// Every `__call__` the walk passes while each hands on, the first one first.
+    calls: Vec<FileRange>,
     hands_on: bool,
     method: Option<FileRange>,
 }
@@ -1604,7 +1607,7 @@ impl Reader<'_, '_> {
         if matches!(ty, Type::NominalInstance(_)) {
             out.instance = self.place_of(ty);
             out.runs = self.runs_on_call(ty);
-            out.call = self.walk(ty).and_then(|w| w.call).map(|r| self.place(r));
+            out.calls = self.walk(ty).map_or(vec![], |w| w.calls.iter().map(|r| self.place(*r)).collect());
         }
         // a value that holds one of several instances, each of which runs a method when called (a field bound to
         // `nn.LayerNorm(..)` in one arm and to `nn.Sequential(..)` in the other): a call of it runs what the instance it
@@ -1732,6 +1735,7 @@ impl Reader<'_, '_> {
                 return Some(out);
             }
             if let Some(call) = class.calls {
+                out.calls.push(call);
                 if out.call.is_none() {
                     (out.call, out.hands_on) = (Some(call), class.hands_on);
                 }

@@ -2177,24 +2177,27 @@ impl<'a, 't> Body<'a, 't> {
         self.read.args.extend(args);
     }
 
-    /// `super().__call__(x)` in a class none of whose later classes along its own order defines `__call__`
-    /// (`GraphBuilder::defined_after`): a call on the body's own receiver of the name, looked up along the order of the
-    /// receiver's class after the class it is written in (`Site::runs`, `Site::after`). Which function runs is each receiver
-    /// class's: a later class's `__call__`, or the method a library's class runs when called (torch's `Module` runs
-    /// `forward`).
+    /// `super().__call__(x)`: a call on the body's own receiver of the name, looked up along the order of the receiver's
+    /// class after the class it is written in (`Site::runs`, `Site::after`). Which function runs is each receiver class's: a
+    /// later class's `__call__`, or the method a library's class runs when called (torch's `Module` runs `forward`,
+    /// `knowledge::PYTHON_CALL_RUNS`). The site's `to` is the `__call__` the writing class's own order names after it, the
+    /// edge of the call graph (`GraphBuilder::defined_after`). It is asked for `__call__` alone: the tables say what calling
+    /// an instance runs, which Python does through `__call__`; a `super()` call of any other name runs a method a class
+    /// defines along the receiver's order, which `flow` finds from the site's `after` (`Ix::method_after`).
     fn by_name_on_receiver(&mut self, steps: &mut Steps<'t, '_>, c: TsNode<'t>, fnode: TsNode<'t>) -> bool {
         let Some(object) = fnode.child_by_field_name("object") else { return false };
         let Some(name) = fnode.child_by_field_name("attribute").map(|a| text(a, self.src)) else { return false };
         let Some((cls, None)) = self.written_in(object) else { return false };
-        if name != "__call__" || self.seen.store.defined_after(&cls, name) {
+        if name != "__call__" {
             return false;
         }
+        let to = self.seen.store.defined_after(&cls, name).unwrap_or_default();
         let hands = self.hands(c, Some(object), &steps.kept);
         let assigned = kept_as(c, self.src).unwrap_or_default();
         let gives = self.gives(c, &assigned, &hands);
         let op = text(fnode, self.src).to_string();
         let step = Step { on: cls.clone(), on_receiver: true, after: cls, runs: name.to_string(), op, hands, gives, ..Default::default() };
-        steps.call(c, "", EdgeKind::Calls, None, step);
+        steps.call(c, &to, EdgeKind::Calls, None, step);
         true
     }
 

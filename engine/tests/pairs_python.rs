@@ -4219,6 +4219,9 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
         "heads.library.UsesDense.forward",
         "heads.based.UsesMixed.forward",
         "heads.based.UsesDiamond.forward",
+        "heads.based.UsesCrossed.forward",
+        "heads.library.UsesLibMixed.forward",
+        "heads.based.UsesCallable.forward",
     ];
     let plans = common::planned_routes(g, "composed-based", None, &routes);
     // the steps inside the frame `frame` of a route that are not the layer's `forward` or inside it
@@ -4238,6 +4241,14 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     let mixed = opened(&plans[routes[5]], Some("Mixed.__call__"), "L.forward", &[("UsesMixed", "R"), ("Mixed", "L")]);
     assert_eq!(mixed, direct, "through a mixin, along the order of the class it is mixed into");
     assert!(besides(routes[5], "Mixed.__call__", "Mixed.forward").is_empty(), "the mixin's frame holds the forward alone");
+    // where the receiver's order puts the module before a later `__call__` of the program, the module's call runs
+    let crossed = opened(&plans[routes[7]], Some("Crossed.__call__"), "L.forward", &[("UsesCrossed", "R"), ("Crossed", "L")]);
+    assert_eq!(crossed, direct, "along the receiver's order, past a later call the writing class's own order names");
+    assert!(besides(routes[7], "Crossed.__call__", "Crossed.forward").is_empty(), "that frame holds the forward alone");
+    // and the call that hands on, on a field that holds a `Callable1` or a class below it, runs the call after it along
+    // `Callable1`'s own order, and for a `Crossed` the crossed class's forward in its place
+    let alone: Vec<&String> = plans[routes[9]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(alone.iter().any(|f| f.contains("/Callable1.__call__/Callable0.__call__")), "it runs Callable0's call: {alone:#?}");
     let diamond: Vec<&String> = plans[routes[6]].iter().filter(|f| f.starts_with("step ")).collect();
     assert!(
         !diamond.iter().any(|f| f.contains("/Diamond.forward") || f.ends_with("/Linear")),
@@ -4248,6 +4259,12 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     assert!(mine.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{mine:#?}");
     assert_eq!(dense, mine, "through the base in a library, behind a class not read");
     assert!(besides(routes[4], "Dense.__call__", "Dense.forward").is_empty(), "the library base's frame holds the forward alone");
+    // a mixin before the library's class not read: its call runs the library base's, which runs the layer's forward
+    let lib_mixed: Vec<&String> = plans[routes[8]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(
+        lib_mixed.iter().any(|f| f.contains("/LibMixed.forward/") && f.ends_with("/Linear")),
+        "the mixin's call reaches the library's base and the layer's forward: {lib_mixed:#?}"
+    );
     // and the route gives back, in both forms, what the stage's call gives
     let given = |route: &str, label: &str| -> BTreeSet<String> {
         let to = format!(" > {label} value");
@@ -4297,18 +4314,24 @@ fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
             assert!(handed.contains("x"), "{c}.forward keeps what it is handed: {:?}", forward.sites);
         }
     }
-    // a `forward` that says nothing of what it is handed holds what its calls hand it (`builder::settle_parameters`): through
-    // the base what the direct form holds, in the program and in the library
-    let kept = |id: &str| -> BTreeSet<String> {
-        let n = g.node(id).unwrap_or_else(|| panic!("{id} is kept"));
-        n.sites.iter().flat_map(|s| &s.hands).filter(|h| h.name == "x").map(|h| format!("{}:{}", h.ty, h.param)).collect()
-    };
-    let loose = kept("heads.based.LooseDirect.forward");
-    assert!(!loose.is_empty(), "the direct form's forward keeps what it is handed");
-    assert_eq!(kept("heads.based.LooseBased.forward"), loose, "and so does the form through the base");
-    let own = kept("heads.library.OwnLoose.forward");
-    assert!(!own.is_empty(), "the program's loose layer keeps what it is handed");
-    assert_eq!(kept("blocks.layers.Loose.forward"), own, "and so does the library's, through its base");
+    // a `forward` that says nothing of what it is handed holds what its calls hand it (`builder::settle_parameters` keeps
+    // the value by the parameter's name; the plan carries the caller's value to the step that takes it): the layer inside
+    // takes the `Tensor` the route is handed, through the base as in the direct form, in the program and in the library
+    let routes = [
+        "heads.based.UsesLooseDirect.forward",
+        "heads.based.UsesLooseBased.forward",
+        "heads.library.UsesOwnLoose.forward",
+        "heads.library.UsesLoose.forward",
+    ];
+    let plans = common::planned_routes(g, "composed-loose", None, &routes);
+    let direct = opened(&plans[routes[0]], None, "L.forward", &[("UsesLooseDirect", "R"), ("LooseDirect", "L")]);
+    assert!(direct.contains("line Tensor·x > R.forward/L.forward/Linear value"), "the direct form's layer takes the tensor: {direct:#?}");
+    let based = opened(&plans[routes[1]], Some("LooseBased.__call__"), "L.forward", &[("UsesLooseBased", "R"), ("LooseBased", "L")]);
+    assert_eq!(based, direct, "and so does the form through the base");
+    let own = opened(&plans[routes[2]], None, "L.forward", &[("UsesOwnLoose", "R"), ("OwnLoose", "L")]);
+    assert!(own.contains("line Tensor·x > R.forward/L.forward/Linear value"), "the program's loose layer takes the tensor: {own:#?}");
+    let lib = opened(&plans[routes[3]], Some("Loose.__call__"), "L.forward", &[("UsesLoose", "R"), ("Loose", "L")]);
+    assert_eq!(lib, own, "and so does the library's, through its base");
     assert!(g.node("blocks.layers.Dense.body").is_some_and(|n| n.kind == NodeKind::Composition), "the library's container is kept");
     let shaped = "ext:blocks.contracts.Shaped";
     assert!(edge(g, "blocks.layers.Dense", shaped, EdgeKind::Inherits), "Dense inherits the class not read");
@@ -4325,9 +4348,10 @@ fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
     let g = &composed().clean;
     let entry = |c: &str| g.node(&format!("heads.based.{c}.forward")).is_some_and(|n| n.entry.is_some());
     assert!(entry("Direct"), "the direct form is a route");
-    for c in ["Based", "Normed", "Whole", "Mixed"] {
+    for c in ["Based", "Normed", "Whole", "Mixed", "Crossed"] {
         assert_eq!(entry(c), entry("Direct"), "{c} is a route as the direct form is");
     }
+    assert!(g.node("heads.library.LibMixed.forward").is_some_and(|n| n.entry.is_some()), "so is the mixin before the library's base");
     for c in ["Plain", "Diamond"] {
         assert!(!entry(c), "{c}'s call runs no forward, so it is no route by it");
     }

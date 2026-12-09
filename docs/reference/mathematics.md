@@ -1708,13 +1708,15 @@ call of a module runs the first `forward` along its class's order that comes bef
 `head.forward(x)`), and a class before `Module` that defines `__call__` itself is called through that. The library's
 word is a table (`knowledge::PYTHON_CALL_RUNS`), never a rule for every `__call__`: a class no such library class is
 above is called through its `__call__`, whatever else it names `forward`.
-A `super().__call__(..)` written in `K`, where no class after `K` along `K`'s own order defines `__call__`
-(`return super().__call__(*args, **kwargs)` in a base below `Module`, or in a cooperative mixin), is the name looked up
-along the order of the receiver's class after `K`, as every `super()` call is: on a value of class `D`, the first class
-after `K` along `D`'s order that defines `__call__` runs it, and a library's class that says what its call runs (torch's
-`Module`, `Node::runs_by_name`) runs the method `D` runs for that name, `D.forward`. So in `Diamond(Base, Stopper)` the
-base's call runs `Stopper.__call__`, which hands nothing on, and no `forward` runs; in `Mixed(Mixin, nn.Module)` the
-mixin's call runs `Mixed.forward`. On a value that may be `K` or any class below, it runs, for each, what that class's
+A `super().__call__(..)` written in `K` (`return super().__call__(*args, **kwargs)` in a base below `Module`, or in a
+cooperative mixin) is the name looked up along the order of the receiver's class after `K`, as every `super()` call is:
+on a value of class `D`, the first class after `K` along `D`'s order that defines `__call__` runs it, and a library's
+class that says what its call runs (torch's `Module`, `Node::runs_by_name`) runs the method `D` runs for that name,
+`D.forward`. So in `Diamond(Base, Stopper)` the base's call runs `Stopper.__call__`, which hands nothing on, and no
+`forward` runs; in `Mixed(Mixin, nn.Module)` the mixin's call runs `Mixed.forward`; and in `Crossed(Callable1, Module0)`,
+whose order puts the module before `Callable0`, `Callable1`'s call runs `Crossed.forward`, though along `Callable1`'s own
+order the call after it is `Callable0`'s. It is asked for `__call__` alone, the name through which an instance is called,
+which is what the tables speak of. On a value that may be `K` or any class below, it runs, for each, what that class's
 order gives, one alternative per class, named by the class it runs on (`Based.__call__` opens into `Based.forward`). It
 hands on what the call was handed (`*args` and `**kwargs` gather the call's arguments), and where its own signature says
 nothing of what it gives (`-> Any`), it gives what the functions it may run give. The library's method is no step of its

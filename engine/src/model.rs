@@ -1019,11 +1019,12 @@ pub struct Site {
     /// order finds, and no override of it, whatever the class of the value it runs on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named: bool,
-    /// The name a `super()` call written in class `after` looks up along the order of the receiver's class, where no class
-    /// after `after` that was read defines it along `after`'s own order (`super().__call__(x)` in a class below a library's
-    /// `Module`, or in a mixin). `to` is then empty: which function runs is each receiver class's to say (`flow::Runs`). A
-    /// class after `after` along its order that defines the name runs that method; one that runs another method of the
-    /// receiver's by the name (`Node::runs_by_name`: torch's `Module` runs `forward`) runs the receiver's class's.
+    /// The name a `super()` call written in class `after` looks up along the order of the receiver's class, where a class
+    /// may say what its call runs (`super().__call__(x)`, `Node::runs_by_name`). Which function runs is each receiver
+    /// class's to say (`flow::Runs`): a class after `after` along its order that defines the name runs that method; one
+    /// that runs another method of the receiver's by the name (torch's `Module` runs `forward`) runs the receiver's
+    /// class's. `to` is then what `after`'s own order names after it, or empty: the edge of the call graph, never what
+    /// runs.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub runs: String,
     /// The class a `super()` call is written in (`super().read()` in `Buffered`): the call runs

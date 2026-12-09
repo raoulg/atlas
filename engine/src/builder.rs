@@ -448,11 +448,11 @@ impl GraphBuilder {
         self.order(cls).into_iter().map(|c| format!("{c}.{name}")).find(|m| self.nodes.contains_key(m))
     }
 
-    /// Whether a class after `cls` along its own order, the classes beyond what was read standing in it as the bases name
-    /// them, defines `name`: where none does, a `super().<name>(..)` written in `cls` names nothing the program holds by
-    /// itself, and what it runs is the receiver's class's to say (`Site::runs`).
-    pub fn defined_after(&self, cls: &str, name: &str) -> bool {
-        self.order_with_outside(cls).iter().skip(1).any(|c| self.nodes.contains_key(&format!("{c}.{name}")))
+    /// The method `name` a class after `cls` along `cls`'s own order defines first, the classes beyond what was read
+    /// standing in it as the bases name them: what a `super().<name>(..)` written in `cls` names by itself, the call's
+    /// edge in the call graph. What it runs on a receiver is that receiver's order's to say (`Site::runs`).
+    pub fn defined_after(&self, cls: &str, name: &str) -> Option<String> {
+        self.order_with_outside(cls).iter().skip(1).map(|c| format!("{c}.{name}")).find(|m| self.nodes.contains_key(m))
     }
 
     /// The initializer building a value of class `cls` runs (`model::initializer_along`): what a

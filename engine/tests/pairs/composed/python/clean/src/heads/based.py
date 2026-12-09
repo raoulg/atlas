@@ -194,13 +194,76 @@ class UsesMixed(nn.Module):
         return self.layer(x)
 
 
-class UsesLoose(nn.Module):
-    """Stages bound to the two loose layers, each handed a tensor."""
+class UsesLooseDirect(nn.Module):
+    """A stage bound to the loose layer that inherits the module directly, handed a tensor."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.direct = LooseDirect()
-        self.based = LooseBased()
+        self.layer = LooseDirect()
 
     def forward(self, x: Tensor) -> Tensor:
-        return self.based(self.direct(x))
+        return self.layer(x)
+
+
+class UsesLooseBased(nn.Module):
+    """A stage bound to the loose layer below the base, handed a tensor."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = LooseBased()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class Callable0:
+    """A class of the program that is called through its own `__call__`."""
+
+    def __call__(self, x: Tensor) -> Tensor:
+        return x
+
+
+class Callable1(Callable0):
+    """A call that hands on to the call after it: along its own order, `Callable0`'s."""
+
+    def __call__(self, x: Tensor) -> Tensor:
+        return super().__call__(x)
+
+
+class Module0(nn.Module, Callable0):
+    """The module before `Callable0`: a call of an instance runs the module's call."""
+
+
+class Crossed(Callable1, Module0):
+    """The same two layers as `Direct`. Along its order, `Crossed`, `Callable1`, `Module0`, `nn.Module`, `Callable0`,
+    `Callable1`'s `super().__call__` runs the module's call, which runs `Crossed.forward`, never `Callable0`'s call."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+        self.activation = nn.GELU()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.activation(self.first(x))
+
+
+class UsesCrossed(nn.Module):
+    """A stage bound to the crossed class."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Crossed()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class UsesCallable(nn.Module):
+    """A stage bound to the call that hands on, by itself."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Callable1()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)

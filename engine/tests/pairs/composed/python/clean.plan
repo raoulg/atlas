@@ -183,3 +183,30 @@ home Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward UsesMixed.forward/Mix
 home Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear UsesMixed.forward/Mixed.__call__/Mixed.forward
 
 side entry left
+
+# The base's call on a class whose order puts a call that hands nothing on before the module's: along `Diamond`, `Base`,
+# `Stopper`, `nn.Module`, the base's `super().__call__(*args, **kwargs)` runs `Stopper.__call__`, a `super()` call named by
+# the class that defines it, which returns `None`. No `forward` runs, and no layer. What the base's call gives back on a
+# `Diamond` is what the stopper's gives, no type of the code's: it goes back to the stage. The arrow of `Base.__call__` is
+# one for every receiver and says `Tensor`, what it gives on the classes whose order reaches the module (#493).
+route heads.based.UsesDiamond.forward
+step UsesDiamond.forward/Diamond.__call__
+step UsesDiamond.forward/Diamond.__call__/Stopper.__call__
+
+line entry > UsesDiamond.forward call
+line UsesDiamond > UsesDiamond.forward value
+line UsesDiamond > UsesDiamond.forward/Diamond.__call__/Stopper.__call__ value                 # the stopper runs on the instance
+line Tensor·x > UsesDiamond.forward value
+line Tensor·x > UsesDiamond.forward/Diamond.__call__/Stopper.__call__ value                    # *args hands x on, unused
+line UsesDiamond.forward/Diamond.__call__/Stopper.__call__ > UsesDiamond.forward/Diamond.__call__ back
+known #493 line UsesDiamond.forward/Diamond.__call__ > UsesDiamond.forward back
+known #493 extra line UsesDiamond.forward/Diamond.__call__ > Tensor@UsesDiamond.forward/Diamond.__call__ value
+known #493 extra line Tensor@UsesDiamond.forward/Diamond.__call__ > UsesDiamond.forward value
+line UsesDiamond.forward > Tensor@UsesDiamond.forward value
+
+home UsesDiamond UsesDiamond.forward
+home Tensor·x UsesDiamond.forward
+home Tensor@UsesDiamond.forward UsesDiamond.forward
+known #493 extra home Tensor@UsesDiamond.forward/Diamond.__call__ UsesDiamond.forward
+
+side entry left
