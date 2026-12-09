@@ -89,7 +89,7 @@ def cask(dist: Path, version: str, stamp: str | None = None) -> str:
         token, tag, (app, identifier) = "atlas-studio", "v#{version}", APPS["release"]
         desc, livecheck = "Draws what a program is, beneath the language it is written in", LIVECHECK
     else:
-        token, tag, (app, identifier) = "atlas-studio-nightly", 'nightly-#{version.split(".").last}', APPS["nightly"]
+        token, tag, (app, identifier) = "atlas-studio-nightly", 'nightly-#{version.sub(/.*\./, "")}', APPS["nightly"]
         version = f"{version}-nightly.{stamp}"
         desc, livecheck = "Draws what a program is, beneath its language: the nightly build", ""
     return CASK.format(
