@@ -2,6 +2,16 @@
 # a constructor binds to `nn.Sequential(..)` is called as one step, `Sequential · self.block`, and opens into the layers
 # the constructor handed the container, in the order the container runs them, each taking what the one before gave.
 
+# A plain callable class (no module) whose `__call__` a field's call runs, `Callable1` below `Crossed` and alone: the overview
+# draws a line from the class that holds the field to the type when the class is opened that it did not draw closed, and
+# puts the type in that class's block where it stands in the module (#494). Each mark names the type, and the kind of fault
+# by its own words.
+known #494 focus more n:cls:heads.based.UsesCrossed>t:heads.based.Callable1
+known #494 focus more n:cls:heads.based.UsesCallable>t:heads.based.Callable1
+known #494 views more n:cls:heads.based.UsesCrossed>t:heads.based.Callable1
+known #494 views more n:cls:heads.based.UsesCallable>t:heads.based.Callable1
+known #494 views t:heads.based.Callable1 stands in n:fam:~none@heads.based, and its plan puts it in n:cls:heads.based.Uses
+
 # `Stage.forward` calls `self.block`, bound to `Linear`, `GELU` and `LayerNorm`: three steps in a row, the instance
 # handed to the container and to each of its layers through the field, each layer giving the `Tensor` its `forward` is
 # annotated to return.
