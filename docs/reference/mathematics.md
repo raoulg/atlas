@@ -1720,7 +1720,7 @@ which is what the tables speak of. On a value that may be `K` or any class below
 order gives, one alternative per class. A `__call__` it finds is named by the class that defines it, as any method a
 `super()` call runs (`Diamond.__call__` opens into `Stopper.__call__`); the method the receiver's class runs for the name is
 the receiver's, as any method run on a class below the one that defines it (`Layered.__call__` opens into
-`Layered.forward`, where `Layered` inherits the `forward` of `Normed`). It
+`Layered.forward`, where `Layered` inherits the `forward` of `Shallow`). It
 hands on what the call was handed (`*args` and `**kwargs` gather the call's arguments), and where its own signature says
 nothing of what it gives (`-> Any`), it gives what the functions it may run give. The library's method is no step of its
 own: the library says only which name runs. A class is a route by the method its call runs, found the same way: its

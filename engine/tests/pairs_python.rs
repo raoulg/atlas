@@ -4305,15 +4305,11 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     let normed: Vec<&String> = plans[routes[2]].iter().filter(|f| f.starts_with("step ")).collect();
     assert!(normed.iter().any(|f| f.ends_with("/LayerNorm")) && !normed.iter().any(|f| f.ends_with("/GELU")), "{normed:#?}");
     // the method the receiver's class runs for the call is the receiver's (`model::step_label`), as a method run on a
-    // class below the one that defines it is: a class that inherits its `forward` opens as the class that defines it
-    let steps_of = |route: &str, names: &[(&str, &str)]| -> BTreeSet<String> {
-        let rename = |f: &str| names.iter().fold(f.to_string(), |f, (from, to)| f.replace(from, to));
-        plans[route].iter().filter(|f| f.starts_with("step ")).map(|f| rename(f)).collect()
-    };
-    assert_eq!(
-        steps_of(routes[12], &[("UsesLayered", "R"), ("Layered", "L")]),
-        steps_of(routes[2], &[("UsesNormed", "R"), ("Normed", "L")]),
-        "the forward a class inherits is named by the class it runs on"
+    // class below the one that defines it is: a class that inherits its `forward` opens into its own name for it
+    let layered: Vec<&String> = plans[routes[12]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(
+        layered.iter().any(|f| f.ends_with("/Layered.__call__/Layered.forward/Linear")) && !layered.iter().any(|f| f.contains("Shallow")),
+        "the forward a class inherits is named by the class it runs on: {layered:#?}"
     );
 }
 

@@ -269,7 +269,18 @@ class UsesCallable(nn.Module):
         return self.layer(x)
 
 
-class Layered(Normed):
+class Shallow(Base):
+    """A class below the base that no stage holds: one layer."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.first(x)
+
+
+class Layered(Shallow):
     """Below a class below the base, with the `forward` it inherits: its call runs that `forward` on a `Layered`."""
 
 

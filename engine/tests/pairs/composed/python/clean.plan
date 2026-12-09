@@ -8,7 +8,6 @@
 # by its own words.
 known #494 focus more n:cls:heads.based.UsesCrossed>t:heads.based.Callable1
 known #494 focus more n:cls:heads.based.UsesCallable>t:heads.based.Callable1
-known #494 views more n:cls:heads.based.UsesCrossed>t:heads.based.Callable1
 known #494 views more n:cls:heads.based.UsesCallable>t:heads.based.Callable1
 known #494 views t:heads.based.Callable1 stands in n:fam:~none@heads.based, and its plan puts it in n:cls:heads.based.Uses
 
