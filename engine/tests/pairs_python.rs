@@ -4170,3 +4170,96 @@ fn composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call() {
     assert!(built(&composed().clean, "clean").is_empty(), "the clean route builds no layer");
     assert_eq!(built(&composed().shortcut, "shortcut").len(), 3, "the shortcut builds its three layers on every call");
 }
+
+/// The steps and lines of a fine plan inside the frame of the method `stage` runs (`L.forward/..`), the frame `frame`
+/// around it taken away, each name of `names` written as its stand-in, with the lines that hand those steps the value the
+/// route is called with (`Tensor·x`): what the stage opens into, as two routes that differ only in a frame around it and
+/// in the names of their classes draw it.
+fn opened(facts: &BTreeSet<String>, frame: Option<&str>, stage: &str, names: &[(&str, &str)]) -> BTreeSet<String> {
+    let rename = |f: &str| names.iter().fold(f.to_string(), |f, (from, to)| f.replace(from, to));
+    let inside = |p: &str| p.contains(&format!("{stage}/")) || p == "Tensor·x";
+    let mut out = BTreeSet::new();
+    for f in facts
+        .iter()
+        .map(|f| rename(&frame.map_or(f.clone(), |fr| f.replace(&format!("/{}/", rename(fr)), "/").replace(&format!("/{fr}/"), "/"))))
+    {
+        let (kind, rest) = f.split_once(' ').unwrap_or((&f, ""));
+        let ends: Vec<&str> = match kind {
+            "step" => vec![rest],
+            "line" => rest.rsplit_once(' ').map_or(rest, |(p, _)| p).split(" > ").collect(),
+            _ => continue,
+        };
+        if ends.iter().all(|e| inside(e)) && ends.iter().any(|e| *e != "Tensor·x") {
+            out.insert(f.clone());
+        }
+    }
+    out
+}
+
+/// A call of an instance runs what Python runs (mathematics.md, "Method resolution order"; CLAUDE.md, "Isomorphic is the
+/// same"): a class that inherits the module directly and one that reaches it through a base whose `__call__` hands on to
+/// `super().__call__` run the same `forward`, so the stage bound to either opens into the same layers, the base's
+/// `__call__` a frame around them. Twice: the base in the program (`heads.based`), and in a library read as code, behind a
+/// class of the library that is not read (`blocks.layers.Dense` below `blocks.contracts.Shaped` below
+/// `blocks.base.Component`, `heads.library`). The `super()` call runs the `forward` of the receiver's own class:
+/// `UsesNormed` opens into `Normed`'s layers and no other's.
+#[test]
+fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
+    let g = &composed().clean;
+    let routes = [
+        "heads.based.UsesDirect.forward",
+        "heads.based.UsesBased.forward",
+        "heads.based.UsesNormed.forward",
+        "heads.library.UsesOwn.forward",
+        "heads.library.UsesDense.forward",
+    ];
+    let plans = common::planned_routes(g, "composed-based", None, &routes);
+    let direct = opened(&plans[routes[0]], None, "L.forward", &[("UsesDirect", "R"), ("Direct", "L")]);
+    let based = opened(&plans[routes[1]], Some("Based.__call__"), "L.forward", &[("UsesBased", "R"), ("Based", "L")]);
+    assert!(direct.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{direct:#?}");
+    assert_eq!(based, direct, "through the base in the program");
+    let mine = opened(&plans[routes[3]], None, "L.forward", &[("UsesOwn", "R"), ("OwnDense", "L")]);
+    let dense = opened(&plans[routes[4]], Some("Dense.__call__"), "L.forward", &[("UsesDense", "R"), ("Dense", "L")]);
+    assert!(mine.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{mine:#?}");
+    assert_eq!(dense, mine, "through the base in a library, behind a class not read");
+    let normed: Vec<&String> = plans[routes[2]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(normed.iter().any(|f| f.ends_with("/LayerNorm")) && !normed.iter().any(|f| f.ends_with("/GELU")), "{normed:#?}");
+}
+
+/// What a call through a base hands on reaches the `forward` of each class below the base, and the library's code it runs
+/// is kept: the rule that says which `forward` a `super().__call__` runs (`flow::Runs`) is the one that settles what a
+/// parameter holds (`builder::settle_parameters`) and the one the library's fiber keeps by (`view::reached`). Each class
+/// below the base, in the program and in the library, keeps the value its `forward` is handed, and the library's class,
+/// its `forward` and the container its constructor binds (`Dense.body`) stand in the graph. The order of bases goes on
+/// through the class the library does not read: `Dense` inherits `Shaped`, which inherits `Component`, as ty reads them.
+#[test]
+fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
+    let g = &composed().clean;
+    let below = |base: &str| -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut todo = vec![base.to_string()];
+        while let Some(c) = todo.pop() {
+            for e in g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && e.dst == c) {
+                if out.insert(e.src.clone()) {
+                    todo.push(e.src.clone());
+                }
+            }
+        }
+        out
+    };
+    let classes =
+        [("heads.based.Base", vec!["heads.based.Based", "heads.based.Normed"]), ("blocks.base.Component", vec!["blocks.layers.Dense"])];
+    for (base, classes) in classes {
+        let found = below(base);
+        for c in classes {
+            assert!(found.contains(c), "{c} is below {base}: {found:?}");
+            let forward = g.node(&format!("{c}.forward")).unwrap_or_else(|| panic!("{c}.forward is kept"));
+            let handed: BTreeSet<&str> = forward.sites.iter().flat_map(|s| &s.hands).map(|h| h.name.as_str()).collect();
+            assert!(handed.contains("x"), "{c}.forward keeps what it is handed: {:?}", forward.sites);
+        }
+    }
+    assert!(g.node("blocks.layers.Dense.body").is_some_and(|n| n.kind == NodeKind::Composition), "the library's container is kept");
+    let shaped = "ext:blocks.contracts.Shaped";
+    assert!(edge(g, "blocks.layers.Dense", shaped, EdgeKind::Inherits), "Dense inherits the class not read");
+    assert!(edge(g, shaped, "blocks.base.Component", EdgeKind::Inherits), "which inherits the base, as ty reads it");
+}

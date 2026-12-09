@@ -118,6 +118,8 @@ struct Library<'g> {
     members: HashMap<&'g str, Vec<&'g Node>>,
     /// What code outside the graph reaches of its libraries.
     outside: Outside,
+    /// What a call may run, as the route runs it (`flow::Runs`).
+    runs: crate::flow::Runs<'g>,
 }
 
 /// What the code of a repository's other parts reaches of the libraries a part reads from the
@@ -138,7 +140,7 @@ struct Reach {
 
 impl Reach {
     /// The classes reached: built, run on, or named.
-    fn classes<'r>(&'r self, lib: &'r Library) -> impl Iterator<Item = &'r String> {
+    fn classes<'r, 'g: 'r>(&'r self, lib: &'r Library<'g>) -> impl Iterator<Item = &'r String> + use<'r, 'g> {
         self.far.keys().chain(&self.named).filter(|id| lib.nodes.get(id.as_str()).map_or(false, |n| n.kind == NodeKind::Class))
     }
 }
@@ -170,7 +172,7 @@ impl<'g> Library<'g> {
                 members.entry(c).or_default().push(n);
             }
         }
-        Library { nodes, library, calls, types, bases, members, outside: outside.clone() }
+        Library { nodes, library, calls, types, bases, members, outside: outside.clone(), runs: crate::flow::Runs::of_graph(g) }
     }
 
     fn ancestors(&self, c: &str) -> Vec<String> {
@@ -223,19 +225,32 @@ impl<'g> Library<'g> {
                     named.extend(n.cls.clone());
                 }
                 todo.extend(n.guards.iter().filter(|c| library.contains(c.as_str())).map(|c| (c.clone(), d + 1)));
+                // a composition is the calls of its members written as data, no call of its own: it stands at the call
+                // of the method that calls it, and its members one call further
+                let composition = |c: &str| nodes.get(c).is_some_and(|n| n.kind == NodeKind::Composition);
                 todo.extend(
                     self.calls
                         .get(id.as_str())
                         .into_iter()
                         .flatten()
                         .filter(|(c, _)| library.contains(*c))
-                        .map(|(c, _)| (c.to_string(), d + 1)),
+                        .map(|(c, _)| (c.to_string(), if composition(c) { d } else { d + 1 })),
                 );
             }
-            // a class reached answers the calls into its bases with its own methods
+            // a class reached answers the calls into its bases with its own methods, and a call a base's method makes on
+            // the receiver by a method's name alone (`Site::runs`) with the method the class runs, as the route runs it:
+            // in the same call of the program as the base's method
             let reach = Reach { far, named };
             for c in reach.classes(self) {
                 for b in self.ancestors(c) {
+                    for m in self.members.get(b.as_str()).into_iter().flatten() {
+                        let Some(&d) = reach.far.get(&m.id) else { continue };
+                        for s in m.sites.iter().filter(|s| !s.runs.is_empty() && s.on_receiver) {
+                            for f in self.runs.on(s, c).into_iter().filter(|f| library.contains(f.as_str()) && !reach.far.contains_key(f)) {
+                                todo.push_back((f, d));
+                            }
+                        }
+                    }
                     for m in self.members.get(b.as_str()).into_iter().flatten() {
                         let at = if library.contains(m.id.as_str()) { reach.far.get(&m.id).copied() } else { Some(1) };
                         let own = format!("{c}.{}", m.name);

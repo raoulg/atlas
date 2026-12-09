@@ -1,0 +1,15 @@
+"""The layers a program builds."""
+
+from blocks.contracts import Shaped
+from torch import Tensor, nn
+
+
+class Dense(Shaped):
+    """A linear layer and an activation, in a container."""
+
+    def __init__(self, width: int, hidden: int) -> None:
+        super().__init__()
+        self.body = nn.Sequential(nn.Linear(width, hidden), nn.GELU())
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.body(x)

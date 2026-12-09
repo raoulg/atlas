@@ -433,6 +433,7 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
             }
         }
     }
+    lineage(modules, store, types, &ids);
     // a method only declared: abstract, or of a protocol, which what has its methods implements
     let protocols: HashSet<String> = knowledge::PYTHON_PROTOCOLS.iter().map(|(p, n)| ext::of(&format!("{p}.{n}"))).collect();
     for id in &ids {
@@ -1172,6 +1173,70 @@ pub(super) fn mark_runs_on_call(store: &mut GraphBuilder) {
     }
     store.runs_on_call.extend(found);
     store.containers.extend(containers);
+}
+
+/// The bases of the classes that lie beyond what was read, as ty knows them, along a chain that leads back to a class that
+/// is read (`docs/reference/mathematics.md`, "Method resolution order"): `Dense(Shaped)`, `Shaped(Component)` with
+/// `Shaped`'s module unread and `Component`'s read gives the outside class `Shaped` its base `Component`, an `Inherits`
+/// edge and the class's entry, so that every walk along the bases (the builder's, the passes', the route's) goes on
+/// through it. A chain that leads to no class read adds nothing: what lies beyond it changes no order Atlas walks.
+fn lineage(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, types: &Types, ids: &[String]) {
+    let here = sites(modules, store);
+    let mut found: Vec<(String, String)> = vec![];
+    for id in ids.iter().filter(|id| store.nodes[*id].kind == NodeKind::Class) {
+        let n = &store.nodes[id];
+        let Some(m) = modules.get(&n.module) else { continue };
+        let Some(at) = def_node(m, n).and_then(|d| d.child_by_field_name("name")).map(|d| d.start_byte()) else { continue };
+        let Some(lines) = types.of(&crate::tree::path_str(&m.path)).map(|f| f.lineage(at)).filter(|l| !l.is_empty()) else { continue };
+        let resolved = store.classes.get(id).map(|c| c.resolved.clone()).unwrap_or_default();
+        // each class of the lineage by its id: a class read by its node, the class's own bases as it resolves them, and
+        // one beyond what was read by its module and name
+        let mut named: Vec<Option<String>> = lines
+            .iter()
+            .map(|l| match &l.class {
+                Target::Here { file, at } => here.get(&(file.clone(), *at)).cloned(),
+                Target::Lib(module) => Some(ext::of(&format!("{module}.{}", l.name))),
+            })
+            .collect();
+        named[0] = Some(id.clone());
+        if lines[0].bases.len() == resolved.len() {
+            for (b, r) in lines[0].bases.iter().zip(&resolved) {
+                if let Some(b) = b.filter(|b| matches!(lines[*b].class, Target::Lib(_))) {
+                    named[b] = Some(r.clone());
+                }
+            }
+        }
+        // the classes beyond what was read that lead back to one read
+        let read = |i: usize| matches!(lines[i].class, Target::Here { .. }) && named[i].is_some();
+        let mut leads: Vec<bool> = (0..lines.len()).map(|i| i > 0 && read(i)).collect();
+        loop {
+            let more: Vec<usize> = (0..lines.len()).filter(|&i| !leads[i] && lines[i].bases.iter().flatten().any(|&b| leads[b])).collect();
+            if more.is_empty() {
+                break;
+            }
+            for i in more {
+                leads[i] = true;
+            }
+        }
+        for (i, l) in lines.iter().enumerate().skip(1).filter(|(i, l)| matches!(l.class, Target::Lib(_)) && leads[*i]) {
+            let Some(from) = &named[i] else { continue };
+            for b in l.bases.iter().flatten().filter(|&&b| leads[b] || read(b)) {
+                if let Some(to) = &named[*b] {
+                    found.push((from.clone(), to.clone()));
+                }
+            }
+        }
+    }
+    for (from, to) in found {
+        if store.classes.get(&from).is_some_and(|c| c.resolved.contains(&to)) {
+            continue;
+        }
+        for c in [&from, &to].into_iter().filter(|c| ext::is(c)) {
+            store.ext_node(c);
+        }
+        store.add_edge(&from, &to, EdgeKind::Inherits, None);
+        store.classes.entry(from).or_default().resolved.push(to);
+    }
 }
 
 /// A module-level type alias: `Result = Union[FitResult, FailedFit]`, `Id = int | str`,

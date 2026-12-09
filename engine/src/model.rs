@@ -1015,6 +1015,13 @@ pub struct Site {
     /// order finds, and no override of it, whatever the class of the value it runs on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named: bool,
+    /// The method the call runs on the body's own receiver by its name, where the next method along the bases is a
+    /// library's that says which method its call runs (`knowledge::PYTHON_CALL_RUNS`): `super().__call__(x)` in a class
+    /// below torch's `Module` runs `forward`, of the receiver's class, as `self.forward(x)` does. `to` is then empty: which
+    /// function runs is the receiver's class's to say, and for a class that runs none of its own, each class's below it
+    /// (`flow::Runs`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runs: String,
     /// The class a `super()` call is written in (`super().read()` in `Buffered`): the call runs
     /// the next method after it along the order of the value's class.
     #[serde(default, skip_serializing_if = "String::is_empty")]

@@ -1131,6 +1131,14 @@ impl<'g> Ix<'g> {
         if self.nodes.get(s.to.as_str()).is_some_and(|c| c.kind == NodeKind::Class) {
             return self.runs(&s.to).map(|i| vec![(i, s.to.clone())]).unwrap_or_default();
         }
+        if !s.runs.is_empty() {
+            let step = self.step_by_name(s, on);
+            let instead = step.instead.iter().map(|k| {
+                let (f, c) = split(k);
+                (f.to_string(), c.to_string())
+            });
+            return std::iter::once((step.to.clone(), step.on.clone())).chain(instead).filter(|(f, _)| !f.is_empty()).collect();
+        }
         let Some(m) = self.nodes.get(s.to.as_str()).filter(|m| m.cls.is_some()) else { return vec![(s.to.clone(), String::new())] };
         let step = self.step_of(s, m, on);
         let instead = if step.named || !step.on.is_empty() { step.instead.clone() } else { self.overrides(m) };
@@ -1209,6 +1217,58 @@ impl<'g> Ix<'g> {
         Step { to, on: runs_on.to_string(), site: None, named, instead }
     }
 
+    /// What a call that names its method alone runs on the body's receiver (`Site::runs`), in a body run on class `on`:
+    /// on a known class the method that class runs; on a class or any below it, the method that class runs and in its
+    /// place each one a class below runs, and where the class runs none of its own, each class's below it that runs
+    /// one (`each_below`); nothing where the class is not known.
+    fn step_by_name(&self, s: &Site, on: &str) -> Step {
+        let value = Self::value_of(s, on);
+        let mut step = Step::default();
+        match value {
+            Value::Is(c) => {
+                step.to = self.method_on(c, &s.runs).unwrap_or_default();
+                step.on = c.to_string();
+            }
+            Value::Below(k) => {
+                let runs = match self.method_on(k, &s.runs) {
+                    Some(_) => self.runs_below(k, &s.runs),
+                    None => self.each_below(k, &s.runs),
+                };
+                let mut runs = runs.into_iter();
+                if let Some((f, c)) = runs.next() {
+                    step.to = f;
+                    step.on = if c.is_empty() { k.to_string() } else { c };
+                }
+                for (f, c) in runs {
+                    let k = key(&f, &c);
+                    if !step.instead.contains(&k) {
+                        step.instead.push(k);
+                    }
+                }
+            }
+            Value::Unknown => {}
+        }
+        step.named = !step.instead.is_empty();
+        step
+    }
+
+    /// What a call by name for `name` runs on a value of a class below `k`, where `k` runs none of its own: for each class
+    /// below, the method it runs, on any value of its class where the method is that class's own or one below `k`, else
+    /// on the class that runs it.
+    fn each_below(&self, k: &str, name: &str) -> Vec<(String, String)> {
+        let below = self.below(k);
+        let mut out: Vec<(String, String)> = vec![];
+        for c in &below {
+            let Some(m) = self.method_on(c, name) else { continue };
+            let of = self.nodes.get(m.as_str()).and_then(|m| m.cls.as_deref()).unwrap_or_default();
+            let at = if below.iter().any(|b| b == of) { String::new() } else { c.clone() };
+            if !out.iter().any(|(f, a)| *f == m && *a == at) {
+                out.push((m, at));
+            }
+        }
+        out
+    }
+
     /// What a call by name for `name` runs on a value of class `k` or of a class below it, one of them, each with the
     /// class it runs on where that is known: the method `k` runs, on `k`, then for each class below that runs another,
     /// that one, on any value of its class where its class is `k` or below it, else on the class that runs it. A class
@@ -1253,7 +1313,20 @@ fn arrow_of(ix: &Ix, n: &Node, contexts: &FxHashMap<(u32, u32), Vec<(&Key, &Done
         return Arrow { reads_back: at.reads_back, own_reads_back: own.reads_back, updates: at.updates, ..Default::default() };
     }
     let ctor = n.ctor;
-    let gives = ix.targets(&n.id, EdgeKind::Returns);
+    let mut gives = ix.targets(&n.id, EdgeKind::Returns);
+    // a signature that says nothing of what it gives back, around a call by a method's name alone it returns as it is
+    // (`return super().__call__(x)`, `Site::runs`): it gives what each function that call may run gives
+    if gives.is_empty() && ix.unsaid(n) {
+        for s in n.sites.iter().filter(|s| s.returned && !s.runs.is_empty()) {
+            for (f, _) in ix.may_run(s, "") {
+                for t in ix.targets(&f, EdgeKind::Returns) {
+                    if !gives.contains(&t) {
+                        gives.push(t);
+                    }
+                }
+            }
+        }
+    }
     let (at, own) = (in_every_context(ix, &n.id, "", contexts, false), in_every_context(ix, &n.id, "", contexts, true));
     // a function with no body has no arrow of its own: it takes, gives and changes nothing, its signature being its
     // family's type. What a call of it does at places is what its members do, the coproduct of theirs
@@ -1638,6 +1711,22 @@ impl<'g> Runs<'g> {
     }
 
     /// The functions call `s` may run, each once: one of them runs.
+    /// The functions of a graph read whole: what a pass over a finished graph asks (`view::reached`).
+    pub fn of_graph(g: &'g Graph) -> Self {
+        Runs(Ix::new(g))
+    }
+
+    /// The functions call `s` may run in a body run on class `on`, each once: one of them runs.
+    pub fn on(&self, s: &Site, on: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for (f, _) in self.0.may_run(s, on) {
+            if self.0.nodes.contains_key(f.as_str()) && !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        out
+    }
+
     pub fn of(&self, s: &Site) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for (f, _) in self.0.may_run(s, "") {
@@ -1773,7 +1862,7 @@ impl<'g> Ix<'g> {
             .sites
             .iter()
             .enumerate()
-            .filter(|(_, s)| !s.to.is_empty())
+            .filter(|(_, s)| !s.to.is_empty() || !s.runs.is_empty())
             .map(|(site, s)| Call { site, line: s.line, runs: self.may_run(s, on), arms: s.arms.clone() })
             .collect();
         self.calls.borrow_mut().insert(body, calls.clone());
@@ -2181,6 +2270,14 @@ fn body_of(ix: &Ix, n: &Node, on: &str) -> Body {
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
+                if !s.runs.is_empty() {
+                    let step = ix.step_by_name(s, on);
+                    let step = match step.to.is_empty() {
+                        true => Step { to: format!("op:{}", s.runs), on: String::new(), instead: vec![], ..step },
+                        false => step,
+                    };
+                    return Some((Step { site: Some(i), ..step }, s.arms.clone()));
+                }
                 let to = match ix.nodes.get(s.to.as_str()) {
                     _ if s.to.is_empty() => format!("op:{}", s.op),
                     Some(_) => s.to.clone(),

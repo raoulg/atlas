@@ -2,8 +2,8 @@
 name = "heads"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["torch"]
+dependencies = ["torch", "blocks"]
 
-# The libraries the program imports, as their stubs: in place of an installed environment.
+# The libraries the program imports: torch as its stubs, in place of an installed environment, and `blocks` as code.
 [tool.ty.environment]
-extra-paths = ["../typings"]
+extra-paths = ["../typings", "../library"]

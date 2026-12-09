@@ -448,16 +448,43 @@ impl GraphBuilder {
         self.order(cls).into_iter().map(|c| format!("{c}.{name}")).find(|m| self.nodes.contains_key(m))
     }
 
+    /// The method a `super().<name>(..)` call written in class `cls` runs on the receiver by its name: where the next class
+    /// along `cls`'s bases that defines `name` or says what its call runs is a library's class that says so
+    /// (`knowledge::PYTHON_CALL_RUNS`: torch's `Module` runs `forward` when called) and `name` is `__call__`.
+    pub fn runs_after(&self, cls: &str, name: &str) -> Option<&'static str> {
+        let order = self.order_with_outside(cls);
+        for c in order.iter().skip(1) {
+            if self.nodes.contains_key(&format!("{c}.{name}")) {
+                return None;
+            }
+            let path = ext::path(c).unwrap_or(c);
+            let runs = path.rsplit_once('.').and_then(|(module, class)| crate::knowledge::python_call_runs(module, class));
+            if let Some(r) = runs {
+                return (name == "__call__").then_some(r);
+            }
+        }
+        None
+    }
+
     /// The initializer building a value of class `cls` runs (`model::initializer_along`): what a
     /// call of the class hands its arguments to.
     pub fn initializer_of(&self, cls: &str) -> Option<String> {
         crate::model::initializer_along(&self.order(cls), |id| self.nodes.get(id))
     }
 
-    /// The method resolution order of `cls` along the program's own classes.
+    /// The method resolution order of `cls` with the classes beyond what was read standing in it as the bases name them.
+    fn order_with_outside<'a>(&'a self, cls: &'a str) -> Vec<&'a str> {
+        let bases =
+            |c: &'a str| -> Vec<&'a str> { self.classes.get(c).into_iter().flat_map(|i| &i.resolved).map(String::as_str).collect() };
+        crate::model::linearization(cls, &bases, &mut HashMap::new())
+    }
+
+    /// The method resolution order of `cls` along the classes the graph knows the bases of: the code's own, and a class
+    /// beyond what was read whose bases lead back to one read (`python::passes::lineage`).
     fn order<'a>(&'a self, cls: &'a str) -> Vec<&'a str> {
         let bases = |c: &'a str| -> Vec<&'a str> {
-            self.classes.get(c).into_iter().flat_map(|i| &i.resolved).map(String::as_str).filter(|b| !ext::is(b)).collect()
+            let known = |b: &&str| !ext::is(b) || self.classes.contains_key(*b);
+            self.classes.get(c).into_iter().flat_map(|i| &i.resolved).map(String::as_str).filter(known).collect()
         };
         crate::model::linearization(cls, &bases, &mut HashMap::new())
     }
