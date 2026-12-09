@@ -4222,6 +4222,7 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
         "heads.based.UsesCrossed.forward",
         "heads.library.UsesLibMixed.forward",
         "heads.based.UsesCallable.forward",
+        "heads.library.UsesLibStop.forward",
     ];
     let plans = common::planned_routes(g, "composed-based", None, &routes);
     // the steps inside the frame `frame` of a route that are not the layer's `forward` or inside it
@@ -4259,11 +4260,24 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     assert!(mine.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{mine:#?}");
     assert_eq!(dense, mine, "through the base in a library, behind a class not read");
     assert!(besides(routes[4], "Dense.__call__", "Dense.forward").is_empty(), "the library base's frame holds the forward alone");
-    // a mixin before the library's class not read: its call runs the library base's, which runs the layer's forward
+    // a mixin before the library's class not read: its call runs the library base's, which runs the layer's forward, two
+    // frames where Python runs two calls
     let lib_mixed: Vec<&String> = plans[routes[8]].iter().filter(|f| f.starts_with("step ")).collect();
     assert!(
-        lib_mixed.iter().any(|f| f.contains("/LibMixed.forward/") && f.ends_with("/Linear")),
-        "the mixin's call reaches the library's base and the layer's forward: {lib_mixed:#?}"
+        lib_mixed.iter().any(|f| f.contains("/LibMixed.__call__/Hooked.__call__/LibMixed.forward/") && f.ends_with("/Linear")),
+        "the mixin's call runs the library base's, and that one the layer's forward: {lib_mixed:#?}"
+    );
+    // and where the library base's call hands nothing on, the route stops at it, as it stops at the program's stopper
+    let steps = |route: &str, names: &[(&str, &str)]| -> BTreeSet<String> {
+        let rename = |f: &str| names.iter().fold(f.to_string(), |f, (from, to)| f.replace(from, to));
+        plans[route].iter().filter(|f| f.starts_with("step ")).map(|f| rename(f)).collect()
+    };
+    let stopped = steps(routes[10], &[("UsesLibStop", "R"), ("LibStop", "X"), ("Gate", "S")]);
+    assert!(!stopped.is_empty(), "the stage bound to the class the gate ends is drawn");
+    assert_eq!(
+        stopped,
+        steps(routes[6], &[("UsesDiamond", "R"), ("Diamond", "X"), ("Stopper", "S")]),
+        "a call the library's gate ends runs no forward, as one the program's stopper ends"
     );
     // and the route gives back, in both forms, what the stage's call gives
     let given = |route: &str, label: &str| -> BTreeSet<String> {
@@ -4355,4 +4369,55 @@ fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
     for c in ["Plain", "Diamond"] {
         assert!(!entry(c), "{c}'s call runs no forward, so it is no route by it");
     }
+    assert!(
+        !g.node("heads.library.LibStop.forward").is_some_and(|n| n.entry.is_some()),
+        "nor is the class whose call the library's gate ends, as Diamond is not"
+    );
+}
+
+/// What a call by name runs (`Site::runs`) is asked of the graph as read, and the graph the library's fiber keeps gives the
+/// same answer (#492, mathematics.md, "Method resolution order"): that a method is absent from the graph as drawn is no
+/// fact about its class, so for every call by name in a body that is drawn, of the program and of the library, and for
+/// every class its receiver may be, `flow::Runs` names the same functions on the graph as drawn as on the graph as read.
+/// `LibStop`'s mixin hands its call on along `LibStop`'s order to `Gate`'s, which the program reaches only through that
+/// call: the fiber keeps it, and the walk stops at it, as it does on the graph as read.
+#[test]
+fn composed_a_call_by_name_runs_on_the_graph_as_drawn_what_it_runs_on_the_graph_as_read() {
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/composed/python/clean");
+    let opts = Options::default();
+    let repo = atlas_engine::language::read(&at, &opts).expect("reads the pair");
+    let read = atlas_engine::parts::graph_as_read(&repo, &opts).expect("reads the pair whole");
+    let drawn = &composed().clean;
+    let (whole, cut) = (flow::Runs::of_graph(&read), flow::Runs::of_graph(drawn));
+    let mut bases: std::collections::HashMap<&str, Vec<&str>> = Default::default();
+    for e in read.edges.iter().filter(|e| e.kind == EdgeKind::Inherits) {
+        bases.entry(e.src.as_str()).or_default().push(e.dst.as_str());
+    }
+    let above = |c: &str| {
+        let (mut out, mut todo) = (BTreeSet::from([c.to_string()]), vec![c.to_string()]);
+        while let Some(x) = todo.pop() {
+            for b in bases.get(x.as_str()).into_iter().flatten() {
+                if out.insert(b.to_string()) {
+                    todo.push(b.to_string());
+                }
+            }
+        }
+        out
+    };
+    let classes: Vec<&str> = read.nodes.iter().filter(|n| n.kind == NodeKind::Class).map(|n| n.id.as_str()).collect();
+    let (mut asked, mut differ) = (BTreeSet::new(), vec![]);
+    for n in &drawn.nodes {
+        let Some(cls) = n.cls.as_deref() else { continue };
+        for s in n.sites.iter().filter(|s| !s.runs.is_empty() && s.on_receiver) {
+            for &c in classes.iter().filter(|c| above(c).contains(cls)) {
+                let (a, b) = (whole.on(s, c), cut.on(s, c));
+                asked.insert(format!("{} on {c}", n.id));
+                if a != b {
+                    differ.push(format!("{} on {c}: read {a:?}, drawn {b:?}", n.id));
+                }
+            }
+        }
+    }
+    assert!(asked.contains("heads.library.Mixin.__call__ on heads.library.LibStop"), "the mixin's call is asked on LibStop: {asked:?}");
+    assert!(differ.is_empty(), "a call by name runs on the graph as drawn what it runs on the graph as read:\n{}", differ.join("\n"));
 }

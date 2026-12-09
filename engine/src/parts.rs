@@ -51,15 +51,20 @@ pub fn roots(repo: &Repo, opts: &Options) -> Vec<(PathBuf, Lang)> {
 /// and its parts, kept to what the program reaches: its own code's reach, with what the
 /// repository's other parts reach of a library it reads from the same directory (`opts.reach`).
 pub fn graph_of(repo: &Repo, opts: &Options) -> Result<Graph> {
-    let lang = crate::language::of(repo, opts)?;
-    let mut g = lang.parse(repo, opts)?;
-    let finish = crate::clock::stage("finish");
-    crate::entries::read_makefile(repo, &mut g);
-    assign(&mut g, repo, lang.as_ref());
-    drop(finish);
+    let g = graph_as_read(repo, opts)?;
     let _fiber = crate::clock::stage("fiber");
     let outside = outside(&g, &opts.reach);
     Ok(crate::view::View::apply(&crate::view::reached_with(&g, opts.libraries, &outside), &g))
+}
+
+/// The graph of a repository as read, with the library code it read whole: what `graph_of` keeps to the program's reach.
+pub fn graph_as_read(repo: &Repo, opts: &Options) -> Result<Graph> {
+    let lang = crate::language::of(repo, opts)?;
+    let mut g = lang.parse(repo, opts)?;
+    let _finish = crate::clock::stage("finish");
+    crate::entries::read_makefile(repo, &mut g);
+    assign(&mut g, repo, lang.as_ref());
+    Ok(g)
 }
 
 /// What `reach` names of the libraries `g` reads, by the ids `g` holds them under.

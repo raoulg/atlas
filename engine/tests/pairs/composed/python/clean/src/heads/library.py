@@ -3,6 +3,7 @@ read, against the same layer written in the program."""
 
 from typing import Any
 
+from blocks.gated import Gated
 from blocks.marks import Marked
 from blocks.layers import Dense, Loose
 from torch import Tensor, nn
@@ -99,6 +100,29 @@ class UsesLibMixed(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         self.layer = LibMixed(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class LibStop(Mixin, Gated):
+    """The mixin before a library class not read, whose base's call hands nothing on: along its order, the mixin's call
+    runs `Gate`'s, which returns nothing, so its `forward` never runs, as `Diamond`'s does not."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.first(x)
+
+
+class UsesLibStop(nn.Module):
+    """A stage bound to the class whose call the library's gate ends."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = LibStop()
 
     def forward(self, x: Tensor) -> Tensor:
         return self.layer(x)
