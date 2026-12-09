@@ -1093,6 +1093,9 @@ pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
         knowledge::python_call_runs(module, class)
     };
     let defines = |c: &str, m: &str| store.nodes.get(&format!("{c}.{m}")).is_some_and(|n| n.kind == NodeKind::Method);
+    // a call of its own that runs a method of the receiver by its name alone (`super().__call__(..)`, `Site::runs`) hands
+    // on, and the class's call goes on to what the classes after it run
+    let hands_on = |c: &str| store.nodes.get(&format!("{c}.__call__")).is_some_and(|n| n.sites.iter().any(|s| !s.runs.is_empty()));
     // each class that is such a route, by the method that runs, with its name and its module
     let mut found: Vec<(String, &str, &str)> = vec![];
     for (id, name, module) in &classes {
@@ -1101,7 +1104,7 @@ pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
         let Some(method) = order.iter().find_map(|c| runs(c)) else { continue };
         let mut runner = None;
         for c in &order {
-            if runs(c).is_some() || defines(c, "__call__") {
+            if runs(c).is_some() || defines(c, "__call__") && !hands_on(c) {
                 break;
             }
             if defines(c, method) {

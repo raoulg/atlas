@@ -80,3 +80,73 @@ home Tensor@Head.forward/Head.hidden/Sequential · self.block/Linear Head.forwar
 home Tensor@Head.forward/Head.hidden/Sequential · self.block/?1 Head.forward/Head.hidden/Sequential · self.block
 
 side entry left
+
+# A module's call runs the instance's `forward` (mathematics.md, "A call by a method's name runs on the receiver").
+# `UsesBased.forward` calls `self.layer`, bound to `Based`, whose call is the base's: `Base.__call__` hands on to the
+# module's call with `super().__call__(*args, **kwargs)`, which runs `forward` of the receiver's class. The step is named
+# by the class it runs on, `Based.__call__`, and opens into `Based.forward`, which runs the two layers as the direct form
+# does: `x` crosses both frames to the first layer, the instance is handed to each layer through `layer`, and each frame
+# gives back what the step inside it gave.
+route heads.based.UsesBased.forward
+step UsesBased.forward/Based.__call__
+step UsesBased.forward/Based.__call__/Based.forward
+step UsesBased.forward/Based.__call__/Based.forward/Linear
+step UsesBased.forward/Based.__call__/Based.forward/GELU
+
+line entry > UsesBased.forward call
+line UsesBased > UsesBased.forward value
+line UsesBased > UsesBased.forward/Based.__call__/Based.forward/Linear value                 # self.first, through layer
+line UsesBased > UsesBased.forward/Based.__call__/Based.forward/GELU value                   # self.activation, through layer
+line Tensor·x > UsesBased.forward value
+line Tensor·x > UsesBased.forward/Based.__call__/Based.forward/Linear value                  # *args hands x on to forward
+line UsesBased.forward/Based.__call__/Based.forward/Linear > Tensor@UsesBased.forward/Based.__call__/Based.forward/Linear value
+line Tensor@UsesBased.forward/Based.__call__/Based.forward/Linear > UsesBased.forward/Based.__call__/Based.forward/GELU value
+line UsesBased.forward/Based.__call__/Based.forward > Tensor@UsesBased.forward/Based.__call__/Based.forward value
+line Tensor@UsesBased.forward/Based.__call__/Based.forward > UsesBased.forward/Based.__call__ value     # return super().__call__(..)
+line UsesBased.forward/Based.__call__ > Tensor@UsesBased.forward/Based.__call__ value
+line Tensor@UsesBased.forward/Based.__call__ > UsesBased.forward value                       # return self.layer(x)
+line UsesBased.forward > Tensor@UsesBased.forward value
+
+home UsesBased UsesBased.forward
+home Tensor·x UsesBased.forward
+home Tensor@UsesBased.forward UsesBased.forward
+home Tensor@UsesBased.forward/Based.__call__ UsesBased.forward
+home Tensor@UsesBased.forward/Based.__call__/Based.forward UsesBased.forward/Based.__call__
+home Tensor@UsesBased.forward/Based.__call__/Based.forward/Linear UsesBased.forward/Based.__call__/Based.forward
+
+side entry left
+
+# The same through a library read as code: `Dense` inherits `Shaped`, a class of the library its reading does not reach,
+# which inherits `Component`, whose call hands on to the module's call. The order of bases goes on through `Shaped` as ty
+# reads it, so `self.layer(x)` runs `Component.__call__` on `Dense`, which runs `Dense.forward`, which calls the container
+# its constructor binds to `body`, opening into its two layers.
+route heads.library.UsesDense.forward
+step UsesDense.forward/Dense.__call__
+step UsesDense.forward/Dense.__call__/Dense.forward
+step UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body
+step UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear
+step UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/GELU
+
+line entry > UsesDense.forward call
+line UsesDense > UsesDense.forward value
+line UsesDense > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear value
+line UsesDense > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/GELU value
+line Tensor·x > UsesDense.forward value
+line Tensor·x > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear value
+line UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear > Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear value
+line Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/GELU value
+line UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body > UsesDense.forward/Dense.__call__/Dense.forward back   # the container hands back what its last layer gave
+line UsesDense.forward/Dense.__call__/Dense.forward > Tensor@UsesDense.forward/Dense.__call__/Dense.forward value
+line Tensor@UsesDense.forward/Dense.__call__/Dense.forward > UsesDense.forward/Dense.__call__ value
+line UsesDense.forward/Dense.__call__ > Tensor@UsesDense.forward/Dense.__call__ value
+line Tensor@UsesDense.forward/Dense.__call__ > UsesDense.forward value
+line UsesDense.forward > Tensor@UsesDense.forward value
+
+home UsesDense UsesDense.forward
+home Tensor·x UsesDense.forward
+home Tensor@UsesDense.forward UsesDense.forward
+home Tensor@UsesDense.forward/Dense.__call__ UsesDense.forward
+home Tensor@UsesDense.forward/Dense.__call__/Dense.forward UsesDense.forward/Dense.__call__
+home Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body
+
+side entry left

@@ -1101,6 +1101,24 @@ fn in_every_context(ix: &Ix, id: &str, on: &str, contexts: &FxHashMap<(u32, u32)
 }
 
 impl<'g> Ix<'g> {
+    /// The types a call of `id` gives: those its signature returns, and where the signature says nothing of what it gives
+    /// back, around a call by a method's name alone it returns as it is (`return super().__call__(x)`, `Site::runs`), what
+    /// each function that call may run gives.
+    fn gives(&self, id: &str) -> Vec<String> {
+        let mut gives = self.targets(id, EdgeKind::Returns);
+        let Some(n) = self.nodes.get(id).filter(|n| gives.is_empty() && self.unsaid(n)) else { return gives };
+        for s in n.sites.iter().filter(|s| s.returned && !s.runs.is_empty()) {
+            for (f, _) in self.may_run(s, "") {
+                for t in self.targets(&f, EdgeKind::Returns) {
+                    if !gives.contains(&t) {
+                        gives.push(t);
+                    }
+                }
+            }
+        }
+        gives
+    }
+
     fn targets(&self, id: &str, kind: EdgeKind) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for e in self.out(id, kind) {
@@ -1313,20 +1331,7 @@ fn arrow_of(ix: &Ix, n: &Node, contexts: &FxHashMap<(u32, u32), Vec<(&Key, &Done
         return Arrow { reads_back: at.reads_back, own_reads_back: own.reads_back, updates: at.updates, ..Default::default() };
     }
     let ctor = n.ctor;
-    let mut gives = ix.targets(&n.id, EdgeKind::Returns);
-    // a signature that says nothing of what it gives back, around a call by a method's name alone it returns as it is
-    // (`return super().__call__(x)`, `Site::runs`): it gives what each function that call may run gives
-    if gives.is_empty() && ix.unsaid(n) {
-        for s in n.sites.iter().filter(|s| s.returned && !s.runs.is_empty()) {
-            for (f, _) in ix.may_run(s, "") {
-                for t in ix.targets(&f, EdgeKind::Returns) {
-                    if !gives.contains(&t) {
-                        gives.push(t);
-                    }
-                }
-            }
-        }
-    }
+    let gives = ix.gives(&n.id);
     let (at, own) = (in_every_context(ix, &n.id, "", contexts, false), in_every_context(ix, &n.id, "", contexts, true));
     // a function with no body has no arrow of its own: it takes, gives and changes nothing, its signature being its
     // family's type. What a call of it does at places is what its members do, the coproduct of theirs
@@ -1512,7 +1517,7 @@ pub fn initializers(g: &Graph) -> HashMap<String, String> {
 /// signature that says nothing of what it gives back, whose callers use what it gives (`Arrow::returns_value`), rules out
 /// no type.
 fn made_from(ix: &Ix, n: &Node, body: &Body) -> Vec<String> {
-    let mut gives = ix.targets(&n.id, EdgeKind::Returns);
+    let mut gives = ix.gives(&n.id);
     for s in &n.sites {
         let errors = s.gives.iter().filter(|_| s.raises).map(|g| g.ty.clone()).chain(s.fails.clone());
         for e in errors.filter(|e| !e.is_empty()) {
@@ -1546,7 +1551,7 @@ fn made_from(ix: &Ix, n: &Node, body: &Body) -> Vec<String> {
     }
     let mut out = vec![];
     for c in callees {
-        let made = if ix.nodes[c].kind == NodeKind::Class { vec![c.to_string()] } else { ix.targets(c, EdgeKind::Returns) };
+        let made = if ix.nodes[c].kind == NodeKind::Class { vec![c.to_string()] } else { ix.gives(c) };
         out.extend(made.into_iter().filter(|t| of(t) || returned.contains(c) && same_array(t)));
     }
     out

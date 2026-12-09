@@ -25,6 +25,21 @@ class Direct(nn.Module):
         return self.activation(self.first(x))
 
 
+class Whole(nn.Module):
+    """The base and the layer in one class: a call of its own that hands on to the module's call, and the forward."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+        self.activation = nn.GELU()
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return super().__call__(*args, **kwargs)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.activation(self.first(x))
+
+
 class Based(Base):
     """The same two layers, the module inherited through the base."""
 

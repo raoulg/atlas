@@ -4222,6 +4222,19 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     let dense = opened(&plans[routes[4]], Some("Dense.__call__"), "L.forward", &[("UsesDense", "R"), ("Dense", "L")]);
     assert!(mine.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{mine:#?}");
     assert_eq!(dense, mine, "through the base in a library, behind a class not read");
+    // and the route gives back, in both forms, what the stage's call gives
+    let given = |route: &str, label: &str| -> BTreeSet<String> {
+        let to = format!(" > {label} value");
+        plans[route]
+            .iter()
+            .filter_map(|f| f.strip_prefix("line ")?.strip_suffix(&to)?.split_once(&format!("@{label}/")))
+            .filter(|(_, step)| !step.contains('/'))
+            .map(|(ty, _)| ty.to_string())
+            .collect()
+    };
+    assert!(!given(routes[0], "UsesDirect.forward").is_empty(), "the direct form gives back what the stage gives");
+    assert_eq!(given(routes[1], "UsesBased.forward"), given(routes[0], "UsesDirect.forward"), "and so does the form through the base");
+    assert_eq!(given(routes[4], "UsesDense.forward"), given(routes[3], "UsesOwn.forward"), "and the form through the library's base");
     let normed: Vec<&String> = plans[routes[2]].iter().filter(|f| f.starts_with("step ")).collect();
     assert!(normed.iter().any(|f| f.ends_with("/LayerNorm")) && !normed.iter().any(|f| f.ends_with("/GELU")), "{normed:#?}");
 }
@@ -4262,4 +4275,17 @@ fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
     let shaped = "ext:blocks.contracts.Shaped";
     assert!(edge(g, "blocks.layers.Dense", shaped, EdgeKind::Inherits), "Dense inherits the class not read");
     assert!(edge(g, shaped, "blocks.base.Component", EdgeKind::Inherits), "which inherits the base, as ty reads it");
+}
+
+/// A module's call runs the instance's `forward` (`knowledge::PYTHON_CALL_RUNS`), so a class whose call reaches the module's
+/// is a route by its `forward`: one that inherits the module directly, one that inherits it through a base whose call hands
+/// on to the module's, and one whose own call hands on, alike (#492).
+#[test]
+fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
+    let g = &composed().clean;
+    let entry = |c: &str| g.node(&format!("heads.based.{c}.forward")).is_some_and(|n| n.entry.is_some());
+    assert!(entry("Direct"), "the direct form is a route");
+    for c in ["Based", "Normed", "Whole"] {
+        assert_eq!(entry(c), entry("Direct"), "{c} is a route as the direct form is");
+    }
 }
