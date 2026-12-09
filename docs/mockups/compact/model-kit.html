@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Mockup · the model view in the parts of the diagram kit</title>
+<style>
+body{margin:0;background:#f3f0eb;color:#111;font-family:Outfit, Arial, sans-serif;font-size:15px;line-height:1.45}
+main{max-width:1560px;margin:0 auto;padding:28px 24px 48px}
+.kick{font-family:'JetBrains Mono', ui-monospace, monospace;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;color:#5a544d;margin:0 0 6px}
+h1{font-size:24px;font-weight:500;margin:0 0 6px} h2{font-size:17px;font-weight:500;margin:0 0 6px}
+p{margin:0 0 10px;max-width:92ch} code{font-family:'JetBrains Mono', ui-monospace, monospace;font-size:.88em}
+.cols{display:grid;grid-template-columns:1090px 1fr;gap:28px;align-items:start;margin-top:18px}
+.pic{background:#efeae3;border:1px solid #b9b1a6}
+.kinds{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:13px;color:#5a544d;margin:0 0 4px}
+.kinds i{display:inline-block;width:13px;height:13px;margin-right:6px;vertical-align:-2px;border:1.5px solid;border-radius:3px}
+table{border-collapse:collapse;font-size:13.5px} td,th{text-align:left;vertical-align:top;padding:5px 12px 5px 0;border-top:1px solid #cfc8bd}
+th{font-weight:500} .q{color:#c43a14;font-family:'JetBrains Mono', ui-monospace, monospace;font-size:.9em}
+</style></head><body><main>
+<p class="kick">Mockup · not built · #490</p>
+<h1>The model view, drawn in the parts of the course's diagram kit</h1>
+<p>The subject is <code>Beats.forward</code> of lesson 2. A student draws their model by hand with the kit; Atlas draws the same parts from the code, top to bottom as the compact view runs. A part Atlas cannot read is drawn as the kit draws a part the student left out.</p>
+<p class="kinds"><span><i style="background:#dbe9f4;border-color:#0072B2"></i>blue: mixes with learned weights</span><span><i style="background:#d7efe6;border-color:#009E73"></i>green: carries a state over positions</span><span><i style="background:#e8e4dc;border-color:#8a857c"></i>grey: no weights</span><span><i style="background:#fbe6c8;border-color:#E69F00"></i>amber: joins two tensors</span></p>
+<div class="cols">
+<div class="pic"><svg viewBox="0 0 1090 1232" width="1090" height="1232" xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#111"/></marker>
+<marker id="j" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#E69F00"/></marker></defs>
+<text x="560" y="40" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="13" font-weight="400" fill="#111" text-anchor="middle">beat</text>
+<path d="M560,48 L560,78" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="68.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × steps × 1</text>
+<rect x="499.5925" y="80" width="120.815" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="560" y="92" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">GaussianNoise σ</text>
+<path d="M178,80 h-6 v16 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="92.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">perturb</text>
+<path d="M830,88 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="79" width="43.605000000000004" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="896" y="92" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">sigma</text>
+<path d="M560,96 L560,124" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="115.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × steps × 1</text>
+<rect x="507.9135" y="126" width="104.173" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="560" y="142" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Conv1D</text>
+<text x="560" y="155" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">1 → width · k</text>
+<path d="M178,126 h-6 v36 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="148.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">kernel</text>
+<path d="M830,144 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="135" width="81.53099999999999" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="896" y="148" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">kernel_size</text>
+<rect x="977.531" y="135" width="43.605000000000004" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="983.531" y="148" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">width</text>
+<path d="M560,162 L560,230" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="201.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × steps × width</text>
+<rect x="255.16" y="228" width="167.38299999999998" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="338.8515" y="244" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Conv1D</text>
+<text x="338.8515" y="257" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">1 → width · wide_kernel</text>
+<path d="M422.543,246 L544,246" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="484.2715" y="240" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">B × steps × width</text>
+<path d="M560,108 L194,108 L194,246 L253.16000000000003,246" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<circle cx="560" cy="246" r="14" fill="#fbe6c8" stroke="#E69F00" stroke-width="1.5"/>
+<text x="560" y="251.5" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15" font-weight="400" fill="#111" text-anchor="middle">‖</text>
+<path d="M560,260 L560,288" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="279.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × steps × 2·width</text>
+<rect x="488.95050000000003" y="290" width="142.099" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="560" y="306" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Conv1D</text>
+<text x="560" y="319" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">2·width → width · 1</text>
+<rect x="208" y="208" width="612" height="130" rx="8" fill="none" stroke="#5a544d" stroke-width="1.5" stroke-dasharray="5 4"/>
+<path d="M208,216 a8,8 0 0 1 8,-8 h115.457 v10 a7,7 0 0 1 -7,7 h-116.457 z" fill="#111"/>
+<text x="216" y="220" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#f3f0eb" text-anchor="start">option · parallel</text>
+<path d="M178,212 h-6 v122 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="277.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">parallel</text>
+<path d="M830,248 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="239" width="62.568" height="18" fill="#fff" stroke="#0072B2" stroke-width="1.5"/>
+<text x="896" y="252" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">parallel</text>
+<rect x="958.568" y="239" width="81.53099999999999" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="964.568" y="252" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">wide_kernel</text>
+<path d="M560,338 L560,406" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="377.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × steps × width</text>
+<rect x="212.71900000000005" y="404" width="209.82399999999998" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="317.63100000000003" y="420" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">reshape → Conv2D → flatten</text>
+<text x="317.63100000000003" y="433" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">11 × 17 · 1 → width · 3</text>
+<path d="M422.543,422 L544,422" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="484.2715" y="416" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">B × steps × width</text>
+<path d="M194,108 L194,422 L210.71900000000002,422" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<circle cx="560" cy="422" r="14" fill="#fbe6c8" stroke="#E69F00" stroke-width="1.5"/>
+<text x="560" y="427.5" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15" font-weight="400" fill="#111" text-anchor="middle">+</text>
+<rect x="208" y="384" width="612" height="64" rx="8" fill="none" stroke="#5a544d" stroke-width="1.5" stroke-dasharray="5 4"/>
+<path d="M208,392 a8,8 0 0 1 8,-8 h90.173 v10 a7,7 0 0 1 -7,7 h-91.173 z" fill="#111"/>
+<text x="216" y="396" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#f3f0eb" text-anchor="start">option · fold</text>
+<path d="M178,388 h-6 v56 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="420.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">fold</text>
+<path d="M830,412 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="403" width="37.284" height="18" fill="#fff" stroke="#0072B2" stroke-width="1.5"/>
+<text x="896" y="416" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">fold</text>
+<path d="M560,448 L560,490" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="474.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × steps × width</text>
+<rect x="495.2715" y="506" width="129.457" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="560" y="522" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Conv1D</text>
+<text x="560" y="535" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">width → width · k</text>
+<path d="M560,542 L560,556" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="534.358" y="558" width="51.284" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="560" y="570" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">Norm</text>
+<path d="M830,566 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="557" width="37.284" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="896" y="570" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">norm</text>
+<path d="M560,574 L560,586" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="534.358" y="588" width="51.284" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="560" y="600" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">GELU</text>
+<path d="M178,506 h-6 v98 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="559.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">block</text>
+<path d="M560,604 L560,632" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="623.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × L × width</text>
+<path d="M560,496 H710 a10,10 0 0 1 10,10 V638 a10,10 0 0 1 -10,10 H576" fill="none" stroke="#E69F00" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#j)"/>
+<circle cx="560" cy="648" r="14" fill="#fbe6c8" stroke="#E69F00" stroke-width="1.5"/>
+<text x="560" y="653.5" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15" font-weight="400" fill="#111" text-anchor="middle">+</text>
+<text x="538" y="653" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="end">option · skip</text>
+<path d="M178,634 h-6 v28 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="652.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">skip</text>
+<path d="M830,648 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="639" width="37.284" height="18" fill="#fff" stroke="#0072B2" stroke-width="1.5"/>
+<text x="896" y="652" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">skip</text>
+<path d="M560,662 L560,694" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="683.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × L × width</text>
+<rect x="303.019" y="692" width="144.808" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="375.423" y="708" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">mean → linear → σ</text>
+<text x="375.423" y="721" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">over the positions</text>
+<path d="M447.827,710 L544,710" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="496.9135" y="704" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">B × 1 × width</text>
+<circle cx="560" cy="710" r="14" fill="#fbe6c8" stroke="#E69F00" stroke-width="1.5"/>
+<text x="560" y="715.5" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15" font-weight="400" fill="#111" text-anchor="middle">×</text>
+<text x="582" y="714" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">option · excite</text>
+<path d="M178,692 h-6 v36 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="714.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">excite</text>
+<path d="M830,710 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="701" width="49.926" height="18" fill="#fff" stroke="#0072B2" stroke-width="1.5"/>
+<text x="896" y="714" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">excite</text>
+<path d="M560,724 L560,756" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="745.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × L × width</text>
+<rect x="410" y="758" width="300" height="62" rx="8" fill="none" stroke="#5a544d" stroke-width="1.5" stroke-dasharray="5 4"/>
+<text x="418" y="772" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">one of · config.downsample</text>
+<rect x="450.104" y="782" width="79.792" height="26" rx="6" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="490" y="799" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Pool1D 2</text>
+<rect x="554.8199999999999" y="782" width="130.36" height="26" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="620" y="799" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Conv1D stride 2</text>
+<path d="M178,758 h-6 v62 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="793.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">downsample</text>
+<path d="M830,788 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="779" width="75.21000000000001" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="896" y="792" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">downsample</text>
+<rect x="208" y="478" width="612" height="356" rx="8" fill="none" stroke="#5a544d" stroke-width="1.5"/>
+<path d="M208,486 a8,8 0 0 1 8,-8 h153.38299999999998 v10 a7,7 0 0 1 -7,7 h-154.38299999999998 z" fill="#111"/>
+<text x="216" y="490" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#f3f0eb" text-anchor="start">loop × depth · L halves</text>
+<path d="M830,486 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="477" width="43.605000000000004" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="896" y="490" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">depth</text>
+<path d="M560,834 L560,876" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="860.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × short × width</text>
+<rect x="492.111" y="890" width="135.778" height="36" rx="6" fill="#d7efe6" stroke="#009E73" stroke-width="1.5"/>
+<text x="560" y="906" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">GRU</text>
+<text x="560" y="919" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">over the positions</text>
+<rect x="450" y="864" width="220" height="72" rx="8" fill="none" stroke="#5a544d" stroke-width="1.5" stroke-dasharray="5 4"/>
+<path d="M450,872 a8,8 0 0 1 8,-8 h96.494 v10 a7,7 0 0 1 -7,7 h-97.494 z" fill="#111"/>
+<text x="458" y="876" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#f3f0eb" text-anchor="start">option · state</text>
+<path d="M178,868 h-6 v64 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="904.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">state</text>
+<path d="M830,894 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="885" width="43.605000000000004" height="18" fill="#fff" stroke="#0072B2" stroke-width="1.5"/>
+<text x="896" y="898" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">state</text>
+<path d="M560,936 L560,974" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="960.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × short × width</text>
+<rect x="328.303" y="972" width="94.24" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="375.423" y="988" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">linear → σ</text>
+<text x="375.423" y="1001" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">the gate</text>
+<path d="M422.543,990 L544,990" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="484.2715" y="984" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">B × short × width</text>
+<circle cx="560" cy="990" r="14" fill="#fbe6c8" stroke="#E69F00" stroke-width="1.5"/>
+<text x="560" y="995.5" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15" font-weight="400" fill="#111" text-anchor="middle">×</text>
+<text x="582" y="994" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">option · gate</text>
+<path d="M178,972 h-6 v36 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="994.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">gate</text>
+<path d="M830,990 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="981" width="37.284" height="18" fill="#fff" stroke="#0072B2" stroke-width="1.5"/>
+<text x="896" y="994" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">gate</text>
+<path d="M560,1004 L560,1036" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="1025.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × short × width</text>
+<rect x="523.716" y="1038" width="72.568" height="26" rx="6" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="560" y="1055" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">flatten</text>
+<path d="M560,1064 L560,1092" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="1083.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × short·width</text>
+<rect x="524.8765" y="1094" width="70.247" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="560" y="1106" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">Dropout</text>
+<path d="M830,1102 H884" fill="none" stroke="#5a544d" stroke-width="1" stroke-dasharray="1 4"/>
+<rect x="890" y="1093" width="56.247" height="18" fill="#fff" stroke="#5a544d" stroke-width="1"/>
+<text x="896" y="1106" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="start">dropout</text>
+<path d="M560,1110 L560,1124" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="476.3085" y="1126" width="167.38299999999998" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="560" y="1142" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Linear</text>
+<text x="560" y="1155" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">short·width → n_classes</text>
+<path d="M178,1038 h-6 v124 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="1104.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">classify</text>
+<path d="M560,1162 L560,1196" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="569" y="1184.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × n_classes</text>
+<text x="560" y="1214" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="13" font-weight="400" fill="#111" text-anchor="middle">logits</text>
+</svg></div>
+<div>
+<h2>Where each part comes from</h2>
+<table>
+<tr><th>Kit</th><th>In Atlas</th><th>Read from</th></tr>
+<tr><td>arrow with its shape</td><td>a value on its line (compact), the shapes fold open</td><td>the annotation; none: <span class="q">shape?</span></td></tr>
+<tr><td>block: mix, state, plain</td><td>a member of a stage (#479), coloured by its kind</td><td>a table per library class; none: <span class="q">kind?</span></td></tr>
+<tr><td>bar</td><td>a member that gives the shape it takes</td><td>the same table</td></tr>
+<tr><td>join <code>+ × ‖</code></td><td>an operator that makes one value of two (#483)</td><td>the operator, or a table (<code>torch.cat</code>)</td></tr>
+<tr><td>side stream</td><td>the second route into a join</td><td>the calls</td></tr>
+<tr><td>skip</td><td>a line round a block into a <code>+</code></td><td>written by hand or a library's <code>Skip</code>: one picture</td></tr>
+<tr><td>opt frame</td><td>a choice with one arm, named by its option</td><td>the condition on the config</td></tr>
+<tr><td>loop frame</td><td>a loop's frame (#485), with how often</td><td><code>range(config.depth)</code></td></tr>
+<tr><td>gained badge</td><td>not drawn</td><td>a measurement is no fact of the code</td></tr>
+</table>
+<h2 style="margin-top:22px">What Atlas adds to the kit</h2>
+<table>
+<tr><td>the author's names</td><td>each stage of <code>forward</code> in the gutter, a bracket over the parts it runs; a click closes it to one box</td></tr>
+<tr><td>the config</td><td>the values a stage reads beside it; boxed blue: one that decides an option</td></tr>
+<tr><td>one of</td><td>a choice between two members (<code>Pool1D</code> or <code>Conv1D</code>), which the kit has no part for</td></tr>
+</table>
+<h2 style="margin-top:22px">What differs from the kit</h2>
+<table>
+<tr><td>direction</td><td>top to bottom, as chosen for compact (#489); a bar lies across the line</td></tr>
+<tr><td>labels</td><td>the class the code names (<code>Conv1D</code>), where a student writes <code>kernel 9</code></td></tr>
+<tr><td>colour</td><td>in this view colour is the kind of operation; the arms of a choice are told apart by their frame, never by colour</td></tr>
+</table>
+</div></div>
+</main></body></html>
