@@ -4225,6 +4225,8 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
         "heads.library.UsesLibStop.forward",
         "heads.library.UsesVeiled.forward",
         "heads.based.UsesLayered.forward",
+        "heads.library.UsesMid.forward",
+        "heads.library.UsesBound.forward",
     ];
     let plans = common::planned_routes(g, "composed-based", None, &routes);
     // the steps inside the frame `frame` of a route that are not the layer's `forward` or inside it
@@ -4288,6 +4290,18 @@ fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
     assert!(
         !veiled.iter().any(|f| f.contains("/Veiled.forward") || f.ends_with("/Linear")),
         "past a class not read, the mixin's call runs nothing Atlas can name: {veiled:#?}"
+    );
+    // a class of a module read that the order passes, nothing of its own run, stands in the order as read: the base's call
+    // runs the layer's forward
+    let mid: Vec<&String> = plans[routes[13]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(mid.iter().any(|f| f.ends_with("/Mid.__call__/Mid.forward/Linear")), "past the class read, the layer's forward runs: {mid:#?}");
+    // a class whose body binds the call to a function the graph does not hold as its method runs that function: the mixin's
+    // call stays as written, and no forward is drawn
+    let bound: Vec<&String> = plans[routes[14]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(bound.iter().any(|f| f.ends_with("/Bound.__call__")), "the stage's call is drawn: {bound:#?}");
+    assert!(
+        !bound.iter().any(|f| f.contains("/Bound.forward") || f.ends_with("/Linear")),
+        "a call the class binds to a function runs no forward: {bound:#?}"
     );
     // and the route gives back, in both forms, what the stage's call gives
     let given = |route: &str, label: &str| -> BTreeSet<String> {
@@ -4394,6 +4408,10 @@ fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
     assert!(
         !g.node("heads.library.Veiled.forward").is_some_and(|n| n.entry.is_some()),
         "nor one whose call passes a class nothing read says the members of"
+    );
+    assert!(
+        !g.node("heads.library.Bound.forward").is_some_and(|n| n.entry.is_some()),
+        "nor one whose call is a function its base binds to the name"
     );
 }
 

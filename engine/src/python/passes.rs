@@ -434,6 +434,7 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
         }
     }
     lineage(modules, store, types, &ids);
+    defines(modules, store, &ids);
     // a method only declared: abstract, or of a protocol, which what has its methods implements
     let protocols: HashSet<String> = knowledge::PYTHON_PROTOCOLS.iter().map(|(p, n)| ext::of(&format!("{p}.{n}"))).collect();
     for id in &ids {
@@ -1273,6 +1274,45 @@ fn lineage(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, types: 
     for (c, calls) in defines {
         if let Some(n) = store.nodes.get_mut(&c).filter(|n| n.kind == NodeKind::External) {
             n.defines = Some(if calls { vec!["__call__".to_string()] } else { vec![] });
+        }
+    }
+}
+
+/// What each class read defines of the names a call by name looks up (`Node::defines`), as its own body writes them: a
+/// method by that name, or a name the body binds another way (`__call__ = other`), which the graph holds as no method of
+/// the class. The same fact ty gives of a class beyond what was read (`Facts::lineage`).
+fn defines(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, ids: &[String]) {
+    const LOOKED_UP: [&str; 1] = ["__call__"];
+    let mut found: Vec<(String, Vec<String>)> = vec![];
+    for id in ids.iter().filter(|id| store.nodes[*id].kind == NodeKind::Class) {
+        let n = &store.nodes[id];
+        let Some(m) = modules.get(&n.module) else { continue };
+        let Some(body) = def_node(m, n).and_then(|d| d.child_by_field_name("body")) else { continue };
+        let names: Vec<String> = named_children(body)
+            .into_iter()
+            .flat_map(|s| {
+                let s = if s.kind() == "decorated_definition" { s.child_by_field_name("definition").unwrap_or(s) } else { s };
+                let bound: Vec<TsNode> = match s.kind() {
+                    "function_definition" => s.child_by_field_name("name").into_iter().collect(),
+                    "expression_statement" => named_children(s)
+                        .into_iter()
+                        .filter(|a| a.kind() == "assignment")
+                        .filter_map(|a| a.child_by_field_name("left"))
+                        .filter(|l| l.kind() == "identifier")
+                        .collect(),
+                    _ => vec![],
+                };
+                bound.into_iter().map(|b| text(b, &m.src).to_string()).collect::<Vec<_>>()
+            })
+            .filter(|b| LOOKED_UP.contains(&b.as_str()))
+            .collect();
+        if !names.is_empty() {
+            found.push((id.clone(), names));
+        }
+    }
+    for (id, names) in found {
+        if let Some(n) = store.nodes.get_mut(&id) {
+            n.defines = Some(names);
         }
     }
 }

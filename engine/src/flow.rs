@@ -1240,13 +1240,8 @@ impl<'g> Ix<'g> {
     /// declared of and each class below), what `by_name_after` finds along that class's order, the first on that class and
     /// each other one in its place, named by the class it runs on; nothing where no class finds one.
     fn step_by_name(&self, s: &Site, on: &str) -> Step {
-        let (top, below) = match Self::value_of(s, on) {
-            Value::Is(c) => (c, vec![]),
-            Value::Below(k) => (k, self.below(k)),
-            Value::Unknown => (s.after.as_str(), self.below(&s.after)),
-        };
         let mut step = Step::default();
-        for c in std::iter::once(top.to_string()).chain(below) {
+        for c in self.receivers_by_name(s, on) {
             let Some(f) = self.by_name_after(&c, &s.after, &s.runs) else { continue };
             if step.to.is_empty() {
                 (step.to, step.on) = (f, c);
@@ -1270,21 +1265,60 @@ impl<'g> Ix<'g> {
     /// passes a class beyond what was read before one says: that the graph holds no method of such a class is no fact about
     /// the class, unless what its body defines is known (`Node::defines`).
     fn by_name_after(&self, c: &str, after: &str, name: &str) -> Option<String> {
-        for k in self.mro(c).into_iter().skip_while(|k| *k != after).skip(1) {
+        self.by_name_walk(c, after, name).0
+    }
+
+    /// The classes a call by name (`Site::runs`) may run on in a body run on class `on`: the receiver's class where it is
+    /// known, else the class the call is written in or the one it is declared of, and each class below.
+    fn receivers_by_name(&self, s: &Site, on: &str) -> Vec<String> {
+        let (top, below) = match Self::value_of(s, on) {
+            Value::Is(c) => (c, vec![]),
+            Value::Below(k) => (k, self.below(k)),
+            Value::Unknown => (s.after.as_str(), self.below(&s.after)),
+        };
+        std::iter::once(top.to_string()).chain(below).collect()
+    }
+
+    /// What `by_name_after` finds, with the classes along `c`'s order it reads to find it: the order from `c` to the class
+    /// where the walk stops, that one included. A class whose own body binds the name to no function the graph holds
+    /// (`__call__ = other`, `Node::defines`) stops the walk with nothing found, as a class beyond what was read whose
+    /// members are not known does.
+    fn by_name_walk(&self, c: &str, after: &str, name: &str) -> (Option<String>, Vec<&'g str>) {
+        let order = self.mro(c);
+        let Some(start) = order.iter().position(|k| *k == after) else { return (None, vec![]) };
+        for (i, &k) in order.iter().enumerate().skip(start + 1) {
+            let read = || order[..=i].to_vec();
             let m = format!("{k}.{name}");
             if self.nodes.contains_key(m.as_str()) {
-                return Some(m);
+                return (Some(m), read());
             }
-            if let Some((_, r)) = self.nodes.get(k).and_then(|n| n.runs_by_name.iter().find(|(n, _)| n == name)) {
-                return self.method_on(c, r);
+            let node = self.nodes.get(k);
+            if node.is_some_and(|n| n.defines.as_ref().is_some_and(|d| d.iter().any(|d| d == name))) {
+                return (None, read());
             }
-            // a class beyond what was read is passed only where what its body defines is known and holds no `name`
-            if self.nodes.get(k).is_none_or(|n| n.kind != NodeKind::Class && n.defines.as_ref().is_none_or(|d| d.iter().any(|d| d == name)))
-            {
-                return None;
+            if let Some((_, r)) = node.and_then(|n| n.runs_by_name.iter().find(|(n, _)| n == name)) {
+                return (self.method_on(c, r), read());
+            }
+            // a class beyond what was read is passed only where what its body defines is known
+            if node.is_none_or(|n| n.kind != NodeKind::Class && n.defines.is_none()) {
+                return (None, read());
             }
         }
-        None
+        (None, order)
+    }
+
+    /// The classes along each receiver's order that what call `s` runs by name is read from, in a body run on class `on`
+    /// (`by_name_walk`).
+    fn read_by_name(&self, s: &Site, on: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for c in self.receivers_by_name(s, on) {
+            for k in self.by_name_walk(&c, &s.after, &s.runs).1 {
+                if !out.iter().any(|o| o == k) {
+                    out.push(k.to_string());
+                }
+            }
+        }
+        out
     }
 
     /// What a call by name for `name` runs on a value of class `k` or of a class below it, one of them, each with the
@@ -1729,6 +1763,16 @@ impl<'g> Runs<'g> {
             }
         }
         out
+    }
+
+    /// The classes what a call by name (`Site::runs`) runs is read from in a body run on class `on`: each receiver's order
+    /// up to the class where the walk stops. Empty for any other call.
+    pub fn read_on(&self, s: &Site, on: &str) -> Vec<String> {
+        if s.runs.is_empty() {
+            vec![]
+        } else {
+            self.0.read_by_name(s, on)
+        }
     }
 
     /// The functions call `s` may run, each once: one of them runs.

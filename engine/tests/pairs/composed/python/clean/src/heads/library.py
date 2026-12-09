@@ -5,7 +5,8 @@ from typing import Any
 
 from blocks.gated import Gated
 from blocks.marks import Marked
-from blocks.layers import Dense, Loose
+from blocks.layers import Dense, Loose, Mid
+from blocks.ranks import Assigned
 from torch import Tensor, nn
 from veiled import Unseen
 
@@ -147,6 +148,41 @@ class UsesVeiled(nn.Module):
     def __init__(self) -> None:
         super().__init__()
         self.layer = Veiled()
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class UsesMid(nn.Module):
+    """A stage bound to the library's layer below a class of a module read, of which nothing of its own runs: along the
+    layer's order the base's call runs, and that one the layer's `forward`."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Mid(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.layer(x)
+
+
+class Bound(Mixin, Assigned):
+    """The mixin before a library class whose call is a function its body binds to the name: along its order, the mixin's
+    call runs that function, which returns nothing, so its `forward` never runs."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.first = nn.Linear(4, 8)
+
+    def forward(self, x: Tensor) -> Tensor:
+        return self.first(x)
+
+
+class UsesBound(nn.Module):
+    """A stage bound to the class whose call is the bound function."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.layer = Bound()
 
     def forward(self, x: Tensor) -> Tensor:
         return self.layer(x)

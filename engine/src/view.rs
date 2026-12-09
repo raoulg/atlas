@@ -139,6 +139,9 @@ pub struct Outside {
 struct Reach {
     far: HashMap<String, usize>,
     named: HashSet<String>,
+    /// The classes a call by name is read from along its receivers' orders (`flow::Runs::read_on`), kept with their bases
+    /// so that the order stands as it was read.
+    read: HashSet<String>,
 }
 
 impl Reach {
@@ -204,6 +207,7 @@ impl<'g> Library<'g> {
         let (nodes, library) = (&self.nodes, &self.library);
         let mut far: HashMap<String, usize> = HashMap::new();
         let mut named: HashSet<String> = HashSet::new();
+        let mut read: HashSet<String> = HashSet::new();
         let mut todo: VecDeque<(String, usize)> = VecDeque::new();
         for n in nodes.values().filter(|n| !library.contains(n.id.as_str())) {
             todo.extend(
@@ -246,11 +250,12 @@ impl<'g> Library<'g> {
                         .map(|(c, _)| (c.to_string(), if composition(c) { d } else { d + 1 })),
                 );
             }
-            let reach = Reach { far, named };
+            let reach = Reach { far, named, read: HashSet::new() };
             // a call by a method's name alone on the receiver (`Site::runs`), in the program's code or in the library's
             // that is reached, runs what the graph as read says it runs for each class the receiver may be: one of the
             // program's or one reached. What it runs is kept, a library's call the walk stops at or passes through
-            // included, in the same call of the program as the body it is written in.
+            // included, in the same call of the program as the body it is written in, and so is every class the walk
+            // reads along the receiver's order to find it.
             let receivers: Vec<(&str, Vec<String>)> = nodes
                 .values()
                 .filter(|n| n.kind == NodeKind::Class && !library.contains(n.id.as_str()))
@@ -269,6 +274,7 @@ impl<'g> Library<'g> {
                     for f in self.runs.on(s, c).into_iter().filter(|f| library.contains(f.as_str()) && !reach.far.contains_key(f)) {
                         todo.push_back((f, d));
                     }
+                    read.extend(self.runs.read_on(s, c));
                 }
             }
             // a class reached answers the calls into its bases with its own methods
@@ -288,7 +294,7 @@ impl<'g> Library<'g> {
                 break;
             }
         }
-        Reach { far, named }
+        Reach { far, named, read }
     }
 
     /// For each method of a library's class, the methods that answer a call to it in the classes
@@ -336,14 +342,14 @@ pub fn reached(g: &Graph, rounds: usize) -> impl View {
 pub fn reached_with(g: &Graph, rounds: usize, outside: &Outside) -> impl View {
     let lib = Library::of(g, outside);
     let reach = lib.reach(rounds);
-    let mut kept: HashSet<String> = reach.far.keys().cloned().chain(reach.named.iter().cloned()).collect();
+    let mut kept: HashSet<String> = reach.far.keys().chain(&reach.named).chain(&reach.read).cloned().collect();
     let holders: Vec<String> =
         kept.iter().filter_map(|id| lib.nodes.get(id.as_str())).flat_map(|n| [n.cls.clone(), Some(n.module.clone())]).flatten().collect();
     kept.extend(holders);
     // a name outside the code that only the rest of a library names is none the program reaches
     let mut outside: HashMap<&str, bool> = HashMap::new();
     for e in g.edges.iter().filter(|e| lib.nodes.get(e.dst.as_str()).map_or(false, |n| n.kind == NodeKind::External)) {
-        let by_program = !lib.library.contains(e.src.as_str()) || reach.far.contains_key(&e.src);
+        let by_program = !lib.library.contains(e.src.as_str()) || reach.far.contains_key(&e.src) || reach.read.contains(e.dst.as_str());
         *outside.entry(e.dst.as_str()).or_insert(false) |= by_program;
     }
     let mut dropped: HashSet<String> = outside.into_iter().filter(|(_, by_program)| !by_program).map(|(id, _)| id.to_string()).collect();
