@@ -230,9 +230,57 @@ def draw() -> int:
     return y + 70
 
 
+def lanes(y, xs, count):
+    """Experts side by side between two rails: the input reaches each lane, a Σ sums what they give."""
+    top, bottom = y, y + 118
+    arrow([(xs[0], top), (xs[-1], top)], head=False)
+    arrow([(xs[0], bottom), (xs[-1], bottom)], head=False)
+    for i, x in enumerate(xs):
+        if i == len(xs) - 2:
+            text(x, top + 58, "⋯", 18, MUTED, "middle")
+            text(x, top + 76, f"{count} ×", 10.5, INK, "middle")
+            continue
+        nr = str(i + 1) if i < len(xs) - 2 else count
+        text(x + 7, top + 13, nr, 9.5, MUTED)
+        arrow([(x, top), (x, top + 22)])
+        e, _ = block(top + 24, "mix", "Linear", x=x)
+        arrow([(x, e), (x, e + 14)])
+        e = bar(e + 16, "GELU", x=x)
+        arrow([(x, e), (x, bottom)], head=False)
+    return bottom
+
+
+def draw_experts() -> int:
+    """A mixture of experts in the model view: `experts = ModuleList(Expert() for _ in range(config.experts))`."""
+    global CX
+    keep, CX = CX, 430
+    y = 30
+    text(CX, y, "features", 13, anchor="middle")
+    tensor(y + 8, y + 46, "B × width", x=CX)
+    y += 46
+    b = lanes(y, [250, 370, 490, 610], "experts")
+    stage(y, b, "experts")
+    tensor(b, b + 40, "B × width", x=CX)
+    y = b + 40
+    arrow([(205, 62), (205, y + 14), (222, y + 14)])
+    out.append(f'<path d="M{CX},62 H205" fill="none" stroke="{INK}" stroke-width="1.6"/>')
+    block(y - 4, "mix", "Linear → softmax", "the router", x=290)
+    arrow([(358, y + 14), (CX - 16, y + 14)])
+    text(386, y + 8, "B × n", 10.5, MUTED, "middle")
+    y = join(y, "Σ", "top k of experts", x=CX)
+    stage(y - 32, y + 4, "route")
+    tensor(y, y + 36, "B × width", x=CX)
+    text(CX, y + 52, "mixed", 13, anchor="middle")
+    CX = keep
+    return y + 66
+
+
 def main():
     h = draw()
     body = "\n".join(out)
+    out.clear()
+    eh = draw_experts()
+    experts = "\n".join(out)
     legend = "".join(
         f'<span><i style="background:{KIND[k][1]};border-color:{KIND[k][0]}"></i>{says}</span>'
         for k, says in [("mix", "blue: mixes with learned weights"), ("state", "green: carries a state over positions"), ("plain", "grey: no weights"), ("join", "amber: joins two tensors")]
@@ -273,6 +321,7 @@ th{{font-weight:500}} .q{{color:{ORANGE};font-family:{MONO};font-size:.9em}}
 <tr><td>side stream</td><td>the second route into a join</td><td>the calls</td></tr>
 <tr><td>skip</td><td>a line round a block into a <code>+</code></td><td>written by hand or a library's <code>Skip</code>: one picture</td></tr>
 <tr><td>opt frame</td><td>a choice with one arm, named by its option</td><td>the condition on the config</td></tr>
+<tr><td>experts</td><td>members that each take the same value, side by side, into a <code>Σ</code></td><td>who takes what; a library's parallel component from a table</td></tr>
 <tr><td>loop frame</td><td>a loop's frame (#485), with how often</td><td><code>range(config.depth)</code></td></tr>
 <tr><td>gained badge</td><td>not drawn</td><td>a measurement is no fact of the code</td></tr>
 </table>
@@ -282,6 +331,9 @@ th{{font-weight:500}} .q{{color:{ORANGE};font-family:{MONO};font-size:.9em}}
 <tr><td>the config</td><td>the values a stage reads beside it; boxed blue: one that decides an option</td></tr>
 <tr><td>one of</td><td>a choice between two members (<code>Pool1D</code> or <code>Conv1D</code>), which the kit has no part for</td></tr>
 </table>
+<h2 style="margin-top:22px">A mixture of experts is lanes, never a loop</h2>
+<p>A loop composes: each round takes what the round before gave. Experts are a product: each takes the same input, and a Σ sums what they give with the router's weights. So each expert stands on its own lane. Up to eight are all drawn; with more, or where the number is a config value, the first two and the last stand for the rest, with ⋯ and the number.</p>
+<div class="pic"><svg viewBox="80 0 600 {eh}" style="width:100%;height:auto;display:block" xmlns="http://www.w3.org/2000/svg">{experts}</svg></div>
 <h2 style="margin-top:22px">What differs from the kit</h2>
 <table>
 <tr><td>direction</td><td>top to bottom, as chosen for compact (#489); a bar lies across the line</td></tr>

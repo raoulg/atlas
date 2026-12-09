@@ -207,6 +207,7 @@ th{font-weight:500} .q{color:#c43a14;font-family:'JetBrains Mono', ui-monospace,
 <tr><td>side stream</td><td>the second route into a join</td><td>the calls</td></tr>
 <tr><td>skip</td><td>a line round a block into a <code>+</code></td><td>written by hand or a library's <code>Skip</code>: one picture</td></tr>
 <tr><td>opt frame</td><td>a choice with one arm, named by its option</td><td>the condition on the config</td></tr>
+<tr><td>experts</td><td>members that each take the same value, side by side, into a <code>Σ</code></td><td>who takes what; a library's parallel component from a table</td></tr>
 <tr><td>loop frame</td><td>a loop's frame (#485), with how often</td><td><code>range(config.depth)</code></td></tr>
 <tr><td>gained badge</td><td>not drawn</td><td>a measurement is no fact of the code</td></tr>
 </table>
@@ -216,6 +217,58 @@ th{font-weight:500} .q{color:#c43a14;font-family:'JetBrains Mono', ui-monospace,
 <tr><td>the config</td><td>the values a stage reads beside it; boxed blue: one that decides an option</td></tr>
 <tr><td>one of</td><td>a choice between two members (<code>Pool1D</code> or <code>Conv1D</code>), which the kit has no part for</td></tr>
 </table>
+<h2 style="margin-top:22px">A mixture of experts is lanes, never a loop</h2>
+<p>A loop composes: each round takes what the round before gave. Experts are a product: each takes the same input, and a Σ sums what they give with the router's weights. So each expert stands on its own lane. Up to eight are all drawn; with more, or where the number is a config value, the first two and the last stand for the rest, with ⋯ and the number.</p>
+<div class="pic"><svg viewBox="80 0 600 328" style="width:100%;height:auto;display:block" xmlns="http://www.w3.org/2000/svg"><text x="430" y="30" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="13" font-weight="400" fill="#111" text-anchor="middle">features</text>
+<path d="M430,38 L430,74" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="439" y="61.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × width</text>
+<path d="M250,76 L610,76" fill="none" stroke="#111" stroke-width="1.6"/>
+<path d="M250,194 L610,194" fill="none" stroke="#111" stroke-width="1.6"/>
+<text x="257" y="89" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" font-weight="400" fill="#5a544d" text-anchor="start">1</text>
+<path d="M250,76 L250,98" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="217.328" y="100" width="65.344" height="26" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="250" y="117" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Linear</text>
+<path d="M250,126 L250,140" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="224.358" y="142" width="51.284" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="250" y="154" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">GELU</text>
+<path d="M250,158 L250,194" fill="none" stroke="#111" stroke-width="1.6"/>
+<text x="377" y="89" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" font-weight="400" fill="#5a544d" text-anchor="start">2</text>
+<path d="M370,76 L370,98" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="337.328" y="100" width="65.344" height="26" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="370" y="117" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Linear</text>
+<path d="M370,126 L370,140" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="344.358" y="142" width="51.284" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="370" y="154" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">GELU</text>
+<path d="M370,158 L370,194" fill="none" stroke="#111" stroke-width="1.6"/>
+<text x="490" y="134" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="18" font-weight="400" fill="#5a544d" text-anchor="middle">⋯</text>
+<text x="490" y="152" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">experts ×</text>
+<text x="617" y="89" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="9.5" font-weight="400" fill="#5a544d" text-anchor="start">experts</text>
+<path d="M610,76 L610,98" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="577.328" y="100" width="65.344" height="26" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="610" y="117" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Linear</text>
+<path d="M610,126 L610,140" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="584.358" y="142" width="51.284" height="16" rx="4" fill="#e8e4dc" stroke="#8a857c" stroke-width="1.5"/>
+<text x="610" y="154" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#111" text-anchor="middle">GELU</text>
+<path d="M610,158 L610,194" fill="none" stroke="#111" stroke-width="1.6"/>
+<path d="M178,76 h-6 v118 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="139.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">experts</text>
+<path d="M430,194 L430,232" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="439" y="218.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × width</text>
+<path d="M205,62 L205,248 L222,248" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M430,62 H205" fill="none" stroke="#111" stroke-width="1.6"/>
+<rect x="221.208" y="230" width="137.584" height="36" rx="6" fill="#dbe9f4" stroke="#0072B2" stroke-width="1.5"/>
+<text x="290" y="246" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12" font-weight="400" fill="#111" text-anchor="middle">Linear → softmax</text>
+<text x="290" y="259" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">the router</text>
+<path d="M358,248 L414,248" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="386" y="242" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="middle">B × n</text>
+<circle cx="430" cy="248" r="14" fill="#fbe6c8" stroke="#E69F00" stroke-width="1.5"/>
+<text x="430" y="253.5" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="15" font-weight="400" fill="#111" text-anchor="middle">Σ</text>
+<text x="452" y="252" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">top k of experts</text>
+<path d="M178,230 h-6 v36 h6" fill="none" stroke="#5a544d" stroke-width="1"/>
+<text x="164" y="252.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11.5" font-weight="400" fill="#111" text-anchor="end">route</text>
+<path d="M430,262 L430,296" fill="none" stroke="#111" stroke-width="1.6" marker-end="url(#a)"/>
+<text x="439" y="284.0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="10.5" font-weight="400" fill="#5a544d" text-anchor="start">B × width</text>
+<text x="430" y="314" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="13" font-weight="400" fill="#111" text-anchor="middle">mixed</text></svg></div>
 <h2 style="margin-top:22px">What differs from the kit</h2>
 <table>
 <tr><td>direction</td><td>top to bottom, as chosen for compact (#489); a bar lies across the line</td></tr>
