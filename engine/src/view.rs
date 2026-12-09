@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use indexmap::IndexMap;
 
-use crate::model::{Atom, Both, Edge, EdgeKind, Graph, Node, NodeKind, Touch};
+use crate::model::{Atom, Both, Edge, EdgeKind, Graph, Node, NodeKind, Site, Touch};
 
 pub trait View {
     fn apply(&self, g: &Graph) -> Graph;
@@ -118,6 +118,11 @@ struct Library<'g> {
     members: HashMap<&'g str, Vec<&'g Node>>,
     /// What code outside the graph reaches of its libraries.
     outside: Outside,
+    /// What a call may run, as the route runs it (`flow::Runs`), asked of the graph as read.
+    runs: crate::flow::Runs<'g>,
+    /// Every call by a method's name alone on the receiver (`Site::runs`), of the program and of the library, with the
+    /// body it is written in.
+    by_name: Vec<(&'g Node, &'g Site)>,
 }
 
 /// What the code of a repository's other parts reaches of the libraries a part reads from the
@@ -134,11 +139,14 @@ pub struct Outside {
 struct Reach {
     far: HashMap<String, usize>,
     named: HashSet<String>,
+    /// The classes a call by name is read from along its receivers' orders (`flow::Runs::read_on`), kept with their bases
+    /// so that the order stands as it was read.
+    read: HashSet<String>,
 }
 
 impl Reach {
     /// The classes reached: built, run on, or named.
-    fn classes<'r>(&'r self, lib: &'r Library) -> impl Iterator<Item = &'r String> {
+    fn classes<'r, 'g: 'r>(&'r self, lib: &'r Library<'g>) -> impl Iterator<Item = &'r String> + use<'r, 'g> {
         self.far.keys().chain(&self.named).filter(|id| lib.nodes.get(id.as_str()).map_or(false, |n| n.kind == NodeKind::Class))
     }
 }
@@ -170,7 +178,13 @@ impl<'g> Library<'g> {
                 members.entry(c).or_default().push(n);
             }
         }
-        Library { nodes, library, calls, types, bases, members, outside: outside.clone() }
+        let by_name = g
+            .nodes
+            .iter()
+            .filter(|n| n.cls.is_some())
+            .flat_map(|n| n.sites.iter().filter(|s| !s.runs.is_empty() && s.on_receiver).map(move |s| (n, s)))
+            .collect();
+        Library { nodes, library, calls, types, bases, members, outside: outside.clone(), runs: crate::flow::Runs::of_graph(g), by_name }
     }
 
     fn ancestors(&self, c: &str) -> Vec<String> {
@@ -193,6 +207,7 @@ impl<'g> Library<'g> {
         let (nodes, library) = (&self.nodes, &self.library);
         let mut far: HashMap<String, usize> = HashMap::new();
         let mut named: HashSet<String> = HashSet::new();
+        let mut read: HashSet<String> = HashSet::new();
         let mut todo: VecDeque<(String, usize)> = VecDeque::new();
         for n in nodes.values().filter(|n| !library.contains(n.id.as_str())) {
             todo.extend(
@@ -223,17 +238,46 @@ impl<'g> Library<'g> {
                     named.extend(n.cls.clone());
                 }
                 todo.extend(n.guards.iter().filter(|c| library.contains(c.as_str())).map(|c| (c.clone(), d + 1)));
+                // a composition is the calls of its members written as data, no call of its own: it stands at the call
+                // of the method that calls it, and its members one call further
+                let composition = |c: &str| nodes.get(c).is_some_and(|n| n.kind == NodeKind::Composition);
                 todo.extend(
                     self.calls
                         .get(id.as_str())
                         .into_iter()
                         .flatten()
                         .filter(|(c, _)| library.contains(*c))
-                        .map(|(c, _)| (c.to_string(), d + 1)),
+                        .map(|(c, _)| (c.to_string(), if composition(c) { d } else { d + 1 })),
                 );
             }
+            let reach = Reach { far, named, read: HashSet::new() };
+            // a call by a method's name alone on the receiver (`Site::runs`), in the program's code or in the library's
+            // that is reached, runs what the graph as read says it runs for each class the receiver may be: one of the
+            // program's or one reached. What it runs is kept, a library's call the walk stops at or passes through
+            // included, in the same call of the program as the body it is written in, and so is every class the walk
+            // reads along the receiver's order to find it.
+            let receivers: Vec<(&str, Vec<String>)> = nodes
+                .values()
+                .filter(|n| n.kind == NodeKind::Class && !library.contains(n.id.as_str()))
+                .map(|n| &n.id)
+                .chain(reach.classes(self))
+                .map(|c| {
+                    let mut up = self.ancestors(c);
+                    up.push(c.clone());
+                    (c.as_str(), up)
+                })
+                .collect();
+            for (n, s) in &self.by_name {
+                let at = if library.contains(n.id.as_str()) { reach.far.get(&n.id).copied() } else { Some(1) };
+                let (Some(d), Some(cls)) = (at, n.cls.as_deref()) else { continue };
+                for (c, _) in receivers.iter().filter(|(_, up)| up.iter().any(|u| u == cls)) {
+                    for f in self.runs.on(s, c).into_iter().filter(|f| library.contains(f.as_str()) && !reach.far.contains_key(f)) {
+                        todo.push_back((f, d));
+                    }
+                    read.extend(self.runs.read_on(s, c));
+                }
+            }
             // a class reached answers the calls into its bases with its own methods
-            let reach = Reach { far, named };
             for c in reach.classes(self) {
                 for b in self.ancestors(c) {
                     for m in self.members.get(b.as_str()).into_iter().flatten() {
@@ -250,7 +294,7 @@ impl<'g> Library<'g> {
                 break;
             }
         }
-        Reach { far, named }
+        Reach { far, named, read }
     }
 
     /// For each method of a library's class, the methods that answer a call to it in the classes
@@ -298,14 +342,14 @@ pub fn reached(g: &Graph, rounds: usize) -> impl View {
 pub fn reached_with(g: &Graph, rounds: usize, outside: &Outside) -> impl View {
     let lib = Library::of(g, outside);
     let reach = lib.reach(rounds);
-    let mut kept: HashSet<String> = reach.far.keys().cloned().chain(reach.named.iter().cloned()).collect();
+    let mut kept: HashSet<String> = reach.far.keys().chain(&reach.named).chain(&reach.read).cloned().collect();
     let holders: Vec<String> =
         kept.iter().filter_map(|id| lib.nodes.get(id.as_str())).flat_map(|n| [n.cls.clone(), Some(n.module.clone())]).flatten().collect();
     kept.extend(holders);
     // a name outside the code that only the rest of a library names is none the program reaches
     let mut outside: HashMap<&str, bool> = HashMap::new();
     for e in g.edges.iter().filter(|e| lib.nodes.get(e.dst.as_str()).map_or(false, |n| n.kind == NodeKind::External)) {
-        let by_program = !lib.library.contains(e.src.as_str()) || reach.far.contains_key(&e.src);
+        let by_program = !lib.library.contains(e.src.as_str()) || reach.far.contains_key(&e.src) || reach.read.contains(e.dst.as_str());
         *outside.entry(e.dst.as_str()).or_insert(false) |= by_program;
     }
     let mut dropped: HashSet<String> = outside.into_iter().filter(|(_, by_program)| !by_program).map(|(id, _)| id.to_string()).collect();

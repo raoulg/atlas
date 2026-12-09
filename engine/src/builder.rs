@@ -448,16 +448,32 @@ impl GraphBuilder {
         self.order(cls).into_iter().map(|c| format!("{c}.{name}")).find(|m| self.nodes.contains_key(m))
     }
 
+    /// The method `name` a class after `cls` along `cls`'s own order defines first, the classes beyond what was read
+    /// standing in it as the bases name them: what a `super().<name>(..)` written in `cls` names by itself, the call's
+    /// edge in the call graph. What it runs on a receiver is that receiver's order's to say (`Site::runs`).
+    pub fn defined_after(&self, cls: &str, name: &str) -> Option<String> {
+        self.order_with_outside(cls).iter().skip(1).map(|c| format!("{c}.{name}")).find(|m| self.nodes.contains_key(m))
+    }
+
     /// The initializer building a value of class `cls` runs (`model::initializer_along`): what a
     /// call of the class hands its arguments to.
     pub fn initializer_of(&self, cls: &str) -> Option<String> {
         crate::model::initializer_along(&self.order(cls), |id| self.nodes.get(id))
     }
 
-    /// The method resolution order of `cls` along the program's own classes.
+    /// The method resolution order of `cls` with the classes beyond what was read standing in it as the bases name them.
+    fn order_with_outside<'a>(&'a self, cls: &'a str) -> Vec<&'a str> {
+        let bases =
+            |c: &'a str| -> Vec<&'a str> { self.classes.get(c).into_iter().flat_map(|i| &i.resolved).map(String::as_str).collect() };
+        crate::model::linearization(cls, &bases, &mut HashMap::new())
+    }
+
+    /// The method resolution order of `cls` along the classes the graph knows the bases of: the code's own, and a class
+    /// beyond what was read whose bases lead back to one read (`python::passes::lineage`).
     fn order<'a>(&'a self, cls: &'a str) -> Vec<&'a str> {
         let bases = |c: &'a str| -> Vec<&'a str> {
-            self.classes.get(c).into_iter().flat_map(|i| &i.resolved).map(String::as_str).filter(|b| !ext::is(b)).collect()
+            let known = |b: &&str| !ext::is(b) || self.classes.contains_key(*b);
+            self.classes.get(c).into_iter().flat_map(|i| &i.resolved).map(String::as_str).filter(known).collect()
         };
         crate::model::linearization(cls, &bases, &mut HashMap::new())
     }

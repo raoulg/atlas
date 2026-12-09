@@ -285,6 +285,10 @@ pub struct Step {
     /// `head.forward(x)` does.
     pub called: Option<(usize, usize)>,
     pub after: String,
+    /// The method the call runs on the receiver by its name (`Site::runs`).
+    pub runs: String,
+    /// The call as the code writes it, which names the step where nothing the graph holds runs (`Site::op`).
+    pub op: String,
     pub hands: Vec<Held>,
     pub gives: Vec<Held>,
     pub command_line: Option<Vec<String>>,
@@ -1612,6 +1616,8 @@ impl<'t, 's> Steps<'t, 's> {
             on_receiver: step.on_receiver,
             named: step.named,
             after: step.after,
+            runs: step.runs,
+            op: step.op,
             hands: step.hands,
             gives: step.gives,
             args,
@@ -1623,7 +1629,10 @@ impl<'t, 's> Steps<'t, 's> {
         };
         let site = self.site(c, site);
         self.sites.push(site);
-        self.edges.push((to.to_string(), kind, via, arms));
+        // a call by name alone reaches what the receiver's class runs: no function of its own
+        if !to.is_empty() {
+            self.edges.push((to.to_string(), kind, via, arms));
+        }
     }
 
     /// A function or class `to`, handed on as a value at `a` inside call `c`: run by whoever

@@ -331,6 +331,16 @@ pub struct Node {
     pub bases: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub methods: Vec<String>,
+    /// The methods of a class that, called, run another method of the receiver's by its name, where the language's
+    /// tables say so (`knowledge::PYTHON_CALL_RUNS`): torch's `Module`, whose `__call__` runs `forward`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub runs_by_name: Vec<(String, String)>,
+    /// Of the names a call by name looks up (`Site::runs`), those a class's own body defines, a method or a name it binds
+    /// another way (`__call__ = other`): for a class read, as its body writes them, and for a class beyond what was read,
+    /// as the language's types read its body (`Facts::lineage`). None for a class beyond what was read where nothing is
+    /// known of its members: a walk along an order that passes it learns nothing of what it defines.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defines: Option<Vec<String>>,
     /// For a class: the fields it declares, by name, beside its methods.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<String>,
@@ -1015,6 +1025,14 @@ pub struct Site {
     /// order finds, and no override of it, whatever the class of the value it runs on.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub named: bool,
+    /// The name a `super()` call written in class `after` looks up along the order of the receiver's class, where a class
+    /// may say what its call runs (`super().__call__(x)`, `Node::runs_by_name`). Which function runs is each receiver
+    /// class's to say (`flow::Runs`): a class after `after` along its order that defines the name runs that method; one
+    /// that runs another method of the receiver's by the name (torch's `Module` runs `forward`) runs the receiver's
+    /// class's. `to` is then what `after`'s own order names after it, or empty: the edge of the call graph, never what
+    /// runs.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub runs: String,
     /// The class a `super()` call is written in (`super().read()` in `Buffered`): the call runs
     /// the next method after it along the order of the value's class.
     #[serde(default, skip_serializing_if = "String::is_empty")]

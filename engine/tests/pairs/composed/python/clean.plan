@@ -2,6 +2,15 @@
 # a constructor binds to `nn.Sequential(..)` is called as one step, `Sequential · self.block`, and opens into the layers
 # the constructor handed the container, in the order the container runs them, each taking what the one before gave.
 
+# A plain callable class (no module) whose `__call__` a field's call runs, `Callable1` below `Crossed` and alone: the overview
+# draws a line from the class that holds the field to the type when the class is opened that it did not draw closed, and
+# puts the type in that class's block where it stands in the module (#494). Each mark names the type, and the kind of fault
+# by its own words.
+known #494 focus more n:cls:heads.based.UsesCrossed>t:heads.based.Callable1
+known #494 focus more n:cls:heads.based.UsesCallable>t:heads.based.Callable1
+known #494 views more n:cls:heads.based.UsesCallable>t:heads.based.Callable1
+known #494 views t:heads.based.Callable1 stands in n:fam:~none@heads.based, and its plan puts it in n:cls:heads.based.Uses
+
 # `Stage.forward` calls `self.block`, bound to `Linear`, `GELU` and `LayerNorm`: three steps in a row, the instance
 # handed to the container and to each of its layers through the field, each layer giving the `Tensor` its `forward` is
 # annotated to return.
@@ -78,5 +87,135 @@ home Tensor@Head.forward/Head.hidden Head.forward
 home Tensor@Head.forward/Head.classify Head.forward
 home Tensor@Head.forward/Head.hidden/Sequential · self.block/Linear Head.forward/Head.hidden/Sequential · self.block
 home Tensor@Head.forward/Head.hidden/Sequential · self.block/?1 Head.forward/Head.hidden/Sequential · self.block
+
+side entry left
+
+# A module's call runs the instance's `forward` (mathematics.md, "Method resolution order").
+# `UsesBased.forward` calls `self.layer`, bound to `Based`, whose call is the base's: `Base.__call__` hands on to the
+# module's call with `super().__call__(*args, **kwargs)`, which runs `forward` of the receiver's class. The step is named
+# by the class it runs on, `Based.__call__`, and opens into `Based.forward`, which runs the two layers as the direct form
+# does: `x` crosses both frames to the first layer, the instance is handed to each layer through `layer`, and each frame
+# gives back what the step inside it gave.
+route heads.based.UsesBased.forward
+step UsesBased.forward/Based.__call__
+step UsesBased.forward/Based.__call__/Based.forward
+step UsesBased.forward/Based.__call__/Based.forward/Linear
+step UsesBased.forward/Based.__call__/Based.forward/GELU
+
+line entry > UsesBased.forward call
+line UsesBased > UsesBased.forward value
+line UsesBased > UsesBased.forward/Based.__call__/Based.forward/Linear value                 # self.first, through layer
+line UsesBased > UsesBased.forward/Based.__call__/Based.forward/GELU value                   # self.activation, through layer
+line Tensor·x > UsesBased.forward value
+line Tensor·x > UsesBased.forward/Based.__call__/Based.forward/Linear value                  # *args hands x on to forward
+line UsesBased.forward/Based.__call__/Based.forward/Linear > Tensor@UsesBased.forward/Based.__call__/Based.forward/Linear value
+line Tensor@UsesBased.forward/Based.__call__/Based.forward/Linear > UsesBased.forward/Based.__call__/Based.forward/GELU value
+line UsesBased.forward/Based.__call__/Based.forward > Tensor@UsesBased.forward/Based.__call__/Based.forward value
+line Tensor@UsesBased.forward/Based.__call__/Based.forward > UsesBased.forward/Based.__call__ value     # return super().__call__(..)
+line UsesBased.forward/Based.__call__ > Tensor@UsesBased.forward/Based.__call__ value
+line Tensor@UsesBased.forward/Based.__call__ > UsesBased.forward value                       # return self.layer(x)
+line UsesBased.forward > Tensor@UsesBased.forward value
+
+home UsesBased UsesBased.forward
+home Tensor·x UsesBased.forward
+home Tensor@UsesBased.forward UsesBased.forward
+home Tensor@UsesBased.forward/Based.__call__ UsesBased.forward
+home Tensor@UsesBased.forward/Based.__call__/Based.forward UsesBased.forward/Based.__call__
+home Tensor@UsesBased.forward/Based.__call__/Based.forward/Linear UsesBased.forward/Based.__call__/Based.forward
+
+side entry left
+
+# The same through a library read as code: `Dense` inherits `Shaped`, a class of the library its reading does not reach,
+# which inherits `Component`, whose call hands on to the module's call. The order of bases goes on through `Shaped` as ty
+# reads it, so `self.layer(x)` runs `Component.__call__` on `Dense`, which runs `Dense.forward`, which calls the container
+# its constructor binds to `body`, opening into its two layers.
+route heads.library.UsesDense.forward
+step UsesDense.forward/Dense.__call__
+step UsesDense.forward/Dense.__call__/Dense.forward
+step UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body
+step UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear
+step UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/GELU
+
+line entry > UsesDense.forward call
+line UsesDense > UsesDense.forward value
+line UsesDense > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear value
+line UsesDense > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/GELU value
+line Tensor·x > UsesDense.forward value
+line Tensor·x > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear value
+line UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear > Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear value
+line Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear > UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/GELU value
+line UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body > UsesDense.forward/Dense.__call__/Dense.forward back   # the container hands back what its last layer gave
+line UsesDense.forward/Dense.__call__/Dense.forward > Tensor@UsesDense.forward/Dense.__call__/Dense.forward value
+line Tensor@UsesDense.forward/Dense.__call__/Dense.forward > UsesDense.forward/Dense.__call__ value
+line UsesDense.forward/Dense.__call__ > Tensor@UsesDense.forward/Dense.__call__ value
+line Tensor@UsesDense.forward/Dense.__call__ > UsesDense.forward value
+line UsesDense.forward > Tensor@UsesDense.forward value
+
+home UsesDense UsesDense.forward
+home Tensor·x UsesDense.forward
+home Tensor@UsesDense.forward UsesDense.forward
+home Tensor@UsesDense.forward/Dense.__call__ UsesDense.forward
+home Tensor@UsesDense.forward/Dense.__call__/Dense.forward UsesDense.forward/Dense.__call__
+home Tensor@UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body/Linear UsesDense.forward/Dense.__call__/Dense.forward/Sequential · self.body
+
+side entry left
+
+# A cooperative mixin is the same form as the base: `Mixin.__call__` has no base of its own that defines `__call__`, and
+# its `super().__call__(*args, **kwargs)` looks the name up along the order of the receiver's class, `Mixed`, `Mixin`,
+# `nn.Module`: the module's call, which runs `Mixed.forward`. The step is named by the class it runs on, `Mixed.__call__`,
+# and opens as `Based.__call__` does.
+route heads.based.UsesMixed.forward
+step UsesMixed.forward/Mixed.__call__
+step UsesMixed.forward/Mixed.__call__/Mixed.forward
+step UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear
+step UsesMixed.forward/Mixed.__call__/Mixed.forward/GELU
+
+line entry > UsesMixed.forward call
+line UsesMixed > UsesMixed.forward value
+line UsesMixed > UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear value
+line UsesMixed > UsesMixed.forward/Mixed.__call__/Mixed.forward/GELU value
+line Tensor·x > UsesMixed.forward value
+line Tensor·x > UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear value
+line UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear > Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear value
+line Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear > UsesMixed.forward/Mixed.__call__/Mixed.forward/GELU value
+line UsesMixed.forward/Mixed.__call__/Mixed.forward > Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward value
+line Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward > UsesMixed.forward/Mixed.__call__ value
+line UsesMixed.forward/Mixed.__call__ > Tensor@UsesMixed.forward/Mixed.__call__ value
+line Tensor@UsesMixed.forward/Mixed.__call__ > UsesMixed.forward value
+line UsesMixed.forward > Tensor@UsesMixed.forward value
+
+home UsesMixed UsesMixed.forward
+home Tensor·x UsesMixed.forward
+home Tensor@UsesMixed.forward UsesMixed.forward
+home Tensor@UsesMixed.forward/Mixed.__call__ UsesMixed.forward
+home Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward UsesMixed.forward/Mixed.__call__
+home Tensor@UsesMixed.forward/Mixed.__call__/Mixed.forward/Linear UsesMixed.forward/Mixed.__call__/Mixed.forward
+
+side entry left
+
+# The base's call on a class whose order puts a call that hands nothing on before the module's: along `Diamond`, `Base`,
+# `Stopper`, `nn.Module`, the base's `super().__call__(*args, **kwargs)` runs `Stopper.__call__`, a `super()` call named by
+# the class that defines it, which returns `None`. No `forward` runs, and no layer. What the base's call gives back on a
+# `Diamond` is what the stopper's gives, no type of the code's: it goes back to the stage. The arrow of `Base.__call__` is
+# one for every receiver and says `Tensor`, what it gives on the classes whose order reaches the module (#493).
+route heads.based.UsesDiamond.forward
+step UsesDiamond.forward/Diamond.__call__
+step UsesDiamond.forward/Diamond.__call__/Stopper.__call__
+
+line entry > UsesDiamond.forward call
+line UsesDiamond > UsesDiamond.forward value
+line UsesDiamond > UsesDiamond.forward/Diamond.__call__/Stopper.__call__ value                 # the stopper runs on the instance
+line Tensor·x > UsesDiamond.forward value
+line Tensor·x > UsesDiamond.forward/Diamond.__call__/Stopper.__call__ value                    # *args hands x on, unused
+line UsesDiamond.forward/Diamond.__call__/Stopper.__call__ > UsesDiamond.forward/Diamond.__call__ back
+known #493 line UsesDiamond.forward/Diamond.__call__ > UsesDiamond.forward back
+known #493 extra line UsesDiamond.forward/Diamond.__call__ > Tensor@UsesDiamond.forward/Diamond.__call__ value
+known #493 extra line Tensor@UsesDiamond.forward/Diamond.__call__ > UsesDiamond.forward value
+line UsesDiamond.forward > Tensor@UsesDiamond.forward value
+
+home UsesDiamond UsesDiamond.forward
+home Tensor·x UsesDiamond.forward
+home Tensor@UsesDiamond.forward UsesDiamond.forward
+known #493 extra home Tensor@UsesDiamond.forward/Diamond.__call__ UsesDiamond.forward
 
 side entry left

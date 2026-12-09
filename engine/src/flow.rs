@@ -1101,6 +1101,24 @@ fn in_every_context(ix: &Ix, id: &str, on: &str, contexts: &FxHashMap<(u32, u32)
 }
 
 impl<'g> Ix<'g> {
+    /// The types a call of `id` gives: those its signature returns, and where the signature says nothing of what it gives
+    /// back, around a call by a method's name alone it returns as it is (`return super().__call__(x)`, `Site::runs`), what
+    /// each function that call may run gives.
+    fn gives(&self, id: &str) -> Vec<String> {
+        let mut gives = self.targets(id, EdgeKind::Returns);
+        let Some(n) = self.nodes.get(id).filter(|n| gives.is_empty() && self.unsaid(n)) else { return gives };
+        for s in n.sites.iter().filter(|s| s.returned && !s.runs.is_empty()) {
+            for (f, _) in self.may_run(s, "") {
+                for t in self.targets(&f, EdgeKind::Returns) {
+                    if !gives.contains(&t) {
+                        gives.push(t);
+                    }
+                }
+            }
+        }
+        gives
+    }
+
     fn targets(&self, id: &str, kind: EdgeKind) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         for e in self.out(id, kind) {
@@ -1130,6 +1148,14 @@ impl<'g> Ix<'g> {
         // runs nothing
         if self.nodes.get(s.to.as_str()).is_some_and(|c| c.kind == NodeKind::Class) {
             return self.runs(&s.to).map(|i| vec![(i, s.to.clone())]).unwrap_or_default();
+        }
+        if !s.runs.is_empty() {
+            let step = self.step_by_name(s, on);
+            let instead = step.instead.iter().map(|k| {
+                let (f, c) = split(k);
+                (f.to_string(), c.to_string())
+            });
+            return std::iter::once((step.to.clone(), step.on.clone())).chain(instead).filter(|(f, _)| !f.is_empty()).collect();
         }
         let Some(m) = self.nodes.get(s.to.as_str()).filter(|m| m.cls.is_some()) else { return vec![(s.to.clone(), String::new())] };
         let step = self.step_of(s, m, on);
@@ -1209,6 +1235,92 @@ impl<'g> Ix<'g> {
         Step { to, on: runs_on.to_string(), site: None, named, instead }
     }
 
+    /// What a `super()` call by a name alone runs (`Site::runs`), written in class `after`, in a body run on class `on`:
+    /// for each class the receiver may be (the class it is known to be, or the class the call is written in or the one it is
+    /// declared of and each class below), what `by_name_after` finds along that class's order, the first on that class and
+    /// each other one in its place, named by the class it runs on; nothing where no class finds one.
+    fn step_by_name(&self, s: &Site, on: &str) -> Step {
+        let mut step = Step::default();
+        for c in self.receivers_by_name(s, on) {
+            let Some(f) = self.by_name_after(&c, &s.after, &s.runs) else { continue };
+            if step.to.is_empty() {
+                (step.to, step.on) = (f, c);
+            } else if f != step.to {
+                let k = key(&f, &c);
+                if !step.instead.contains(&k) {
+                    step.instead.push(k);
+                }
+            }
+        }
+        // a call that runs the method by the name it looks up names that method, as any `super()` call does; one that runs
+        // the method the receiver's class runs for it (its `forward`) is named by the receiver's class
+        step.named = !step.instead.is_empty() || self.nodes.get(step.to.as_str()).is_some_and(|n| n.name == s.runs);
+        step
+    }
+
+    /// What `name` looked up after class `after` runs on a value of class `c` (mathematics.md, "Method resolution order"):
+    /// along `c`'s order after `after`, the first class that defines it runs that method, as any `super()` call does; the
+    /// first that runs another method of the receiver's by the name when called (`Node::runs_by_name`) runs the one `c`
+    /// runs for it. Nothing where `c` is not `after` or below it, where no class along its order says, or where the walk
+    /// passes a class beyond what was read before one says: that the graph holds no method of such a class is no fact about
+    /// the class, unless what its body defines is known (`Node::defines`).
+    fn by_name_after(&self, c: &str, after: &str, name: &str) -> Option<String> {
+        self.by_name_walk(c, after, name).0
+    }
+
+    /// The classes a call by name (`Site::runs`) may run on in a body run on class `on`: the receiver's class where it is
+    /// known, else the class the call is written in or the one it is declared of, and each class below.
+    fn receivers_by_name(&self, s: &Site, on: &str) -> Vec<String> {
+        let (top, below) = match Self::value_of(s, on) {
+            Value::Is(c) => (c, vec![]),
+            Value::Below(k) => (k, self.below(k)),
+            Value::Unknown => (s.after.as_str(), self.below(&s.after)),
+        };
+        std::iter::once(top.to_string()).chain(below).collect()
+    }
+
+    /// What `by_name_after` finds, with the classes along `c`'s order it reads to find it: the order from `c` to the class
+    /// where the walk stops, that one included. A class whose own body binds the name to no function the graph holds
+    /// (`__call__ = other`, `Node::defines`) stops the walk with nothing found, as a class beyond what was read whose
+    /// members are not known does.
+    fn by_name_walk(&self, c: &str, after: &str, name: &str) -> (Option<String>, Vec<&'g str>) {
+        let order = self.mro(c);
+        let Some(start) = order.iter().position(|k| *k == after) else { return (None, vec![]) };
+        for (i, &k) in order.iter().enumerate().skip(start + 1) {
+            let read = || order[..=i].to_vec();
+            let m = format!("{k}.{name}");
+            if self.nodes.contains_key(m.as_str()) {
+                return (Some(m), read());
+            }
+            let node = self.nodes.get(k);
+            if node.is_some_and(|n| n.defines.as_ref().is_some_and(|d| d.iter().any(|d| d == name))) {
+                return (None, read());
+            }
+            if let Some((_, r)) = node.and_then(|n| n.runs_by_name.iter().find(|(n, _)| n == name)) {
+                return (self.method_on(c, r), read());
+            }
+            // a class beyond what was read is passed only where what its body defines is known
+            if node.is_none_or(|n| n.kind != NodeKind::Class && n.defines.is_none()) {
+                return (None, read());
+            }
+        }
+        (None, order)
+    }
+
+    /// The classes along each receiver's order that what call `s` runs by name is read from, in a body run on class `on`
+    /// (`by_name_walk`).
+    fn read_by_name(&self, s: &Site, on: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for c in self.receivers_by_name(s, on) {
+            for k in self.by_name_walk(&c, &s.after, &s.runs).1 {
+                if !out.iter().any(|o| o == k) {
+                    out.push(k.to_string());
+                }
+            }
+        }
+        out
+    }
+
     /// What a call by name for `name` runs on a value of class `k` or of a class below it, one of them, each with the
     /// class it runs on where that is known: the method `k` runs, on `k`, then for each class below that runs another,
     /// that one, on any value of its class where its class is `k` or below it, else on the class that runs it. A class
@@ -1253,7 +1365,7 @@ fn arrow_of(ix: &Ix, n: &Node, contexts: &FxHashMap<(u32, u32), Vec<(&Key, &Done
         return Arrow { reads_back: at.reads_back, own_reads_back: own.reads_back, updates: at.updates, ..Default::default() };
     }
     let ctor = n.ctor;
-    let gives = ix.targets(&n.id, EdgeKind::Returns);
+    let gives = ix.gives(&n.id);
     let (at, own) = (in_every_context(ix, &n.id, "", contexts, false), in_every_context(ix, &n.id, "", contexts, true));
     // a function with no body has no arrow of its own: it takes, gives and changes nothing, its signature being its
     // family's type. What a call of it does at places is what its members do, the coproduct of theirs
@@ -1439,7 +1551,7 @@ pub fn initializers(g: &Graph) -> HashMap<String, String> {
 /// signature that says nothing of what it gives back, whose callers use what it gives (`Arrow::returns_value`), rules out
 /// no type.
 fn made_from(ix: &Ix, n: &Node, body: &Body) -> Vec<String> {
-    let mut gives = ix.targets(&n.id, EdgeKind::Returns);
+    let mut gives = ix.gives(&n.id);
     for s in &n.sites {
         let errors = s.gives.iter().filter(|_| s.raises).map(|g| g.ty.clone()).chain(s.fails.clone());
         for e in errors.filter(|e| !e.is_empty()) {
@@ -1473,7 +1585,7 @@ fn made_from(ix: &Ix, n: &Node, body: &Body) -> Vec<String> {
     }
     let mut out = vec![];
     for c in callees {
-        let made = if ix.nodes[c].kind == NodeKind::Class { vec![c.to_string()] } else { ix.targets(c, EdgeKind::Returns) };
+        let made = if ix.nodes[c].kind == NodeKind::Class { vec![c.to_string()] } else { ix.gives(c) };
         out.extend(made.into_iter().filter(|t| of(t) || returned.contains(c) && same_array(t)));
     }
     out
@@ -1637,6 +1749,32 @@ impl<'g> Runs<'g> {
         Runs(Ix::of(nodes.values(), edges, vec![]))
     }
 
+    /// The functions of a graph read whole: what a pass over a finished graph asks (`view::reached`).
+    pub fn of_graph(g: &'g Graph) -> Self {
+        Runs(Ix::new(g))
+    }
+
+    /// The functions call `s` may run in a body run on class `on`, each once: one of them runs.
+    pub fn on(&self, s: &Site, on: &str) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for (f, _) in self.0.may_run(s, on) {
+            if self.0.nodes.contains_key(f.as_str()) && !out.contains(&f) {
+                out.push(f);
+            }
+        }
+        out
+    }
+
+    /// The classes what a call by name (`Site::runs`) runs is read from in a body run on class `on`: each receiver's order
+    /// up to the class where the walk stops. Empty for any other call.
+    pub fn read_on(&self, s: &Site, on: &str) -> Vec<String> {
+        if s.runs.is_empty() {
+            vec![]
+        } else {
+            self.0.read_by_name(s, on)
+        }
+    }
+
     /// The functions call `s` may run, each once: one of them runs.
     pub fn of(&self, s: &Site) -> Vec<String> {
         let mut out: Vec<String> = vec![];
@@ -1773,7 +1911,7 @@ impl<'g> Ix<'g> {
             .sites
             .iter()
             .enumerate()
-            .filter(|(_, s)| !s.to.is_empty())
+            .filter(|(_, s)| !s.to.is_empty() || !s.runs.is_empty())
             .map(|(site, s)| Call { site, line: s.line, runs: self.may_run(s, on), arms: s.arms.clone() })
             .collect();
         self.calls.borrow_mut().insert(body, calls.clone());
@@ -2181,6 +2319,14 @@ fn body_of(ix: &Ix, n: &Node, on: &str) -> Body {
             .iter()
             .enumerate()
             .filter_map(|(i, s)| {
+                if !s.runs.is_empty() {
+                    let step = ix.step_by_name(s, on);
+                    let step = match step.to.is_empty() {
+                        true => Step { to: format!("op:{}", s.op), on: String::new(), instead: vec![], ..step },
+                        false => step,
+                    };
+                    return Some((Step { site: Some(i), ..step }, s.arms.clone()));
+                }
                 let to = match ix.nodes.get(s.to.as_str()) {
                     _ if s.to.is_empty() => format!("op:{}", s.op),
                     Some(_) => s.to.clone(),

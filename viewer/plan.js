@@ -1158,6 +1158,9 @@ const stepName = id => { if (BLOCK_TITLE.has(id)) return BLOCK_TITLE.get(id); if
 // or for what a call may run instead, the site of that call
 const namesItsMethod = key => {
   const i = treeInfo.get(key), s = (i?.dispatch != null ? treeInfo.get(i.dispatch) : i)?.site;
+  // a call by a method's name alone (`Site::runs`) names the method only where it runs the one by that name; the method the
+  // receiver's class runs for it (its `forward`) is the receiver's
+  if (s?.runs) return byId.get(i.step)?.name === s.runs;
   return !!s && (!!s.named || !!s.after);
 };
 // a step's name (`model::step_label`): an initializer is the call to its own class wherever it runs; any other method run on a

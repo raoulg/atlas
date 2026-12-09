@@ -433,6 +433,8 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
             }
         }
     }
+    lineage(modules, store, types, &ids);
+    defines(modules, store, &ids);
     // a method only declared: abstract, or of a protocol, which what has its methods implements
     let protocols: HashSet<String> = knowledge::PYTHON_PROTOCOLS.iter().map(|(p, n)| ext::of(&format!("{p}.{n}"))).collect();
     for id in &ids {
@@ -1073,9 +1075,27 @@ pub(super) fn mark_exports(modules: &IndexMap<String, Module>, store: &mut Graph
 /// (`knowledge::PYTHON_CALL_RUNS`: torch's `Module` runs `forward`) is a route of its own: the class is the
 /// arrow its instance is (mathematics.md, "Currying: a class is the arrow it carries"), and that arrow is the
 /// method. The route starts at the method, labelled by the class; the constructor, which fixes the instance,
-/// is no step of it. Along the class's bases in Python's order the first definition of the method before the
-/// library's class is the one that runs; a class on the way that defines `__call__` is called as any class is.
+/// is no step of it. Along the class's bases in Python's order, the first class that defines `__call__` or is
+/// the library's class decides: the library's class runs the first definition of the method along the order; a
+/// `__call__` runs what its call by the name alone runs on an instance of the class (`flow::Runs`, `Site::runs`),
+/// followed through each later `__call__` it reaches, and one that hands nothing on runs no such method. A class
+/// the library says so of runs that method by name (`Node::runs_by_name`), which the route asks of the graph.
 pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
+    let says: Vec<(String, &'static str)> = store
+        .nodes
+        .values()
+        .filter(|n| matches!(n.kind, NodeKind::Class | NodeKind::External))
+        .filter_map(|n| {
+            let path = ext::path(&n.id).unwrap_or(&n.id);
+            let (module, class) = path.rsplit_once('.')?;
+            Some((n.id.clone(), knowledge::python_call_runs(module, class)?))
+        })
+        .collect();
+    for (id, r) in says {
+        if let Some(n) = store.nodes.get_mut(&id) {
+            n.runs_by_name = vec![("__call__".to_string(), r.to_string())];
+        }
+    }
     let mut bases: HashMap<String, Vec<String>> = HashMap::new();
     for e in store.edges.iter().filter(|e| e.kind == EdgeKind::Inherits) {
         bases.entry(e.src.clone()).or_default().push(e.dst.clone());
@@ -1092,26 +1112,38 @@ pub(super) fn mark_called_classes(store: &mut GraphBuilder) {
         knowledge::python_call_runs(module, class)
     };
     let defines = |c: &str, m: &str| store.nodes.get(&format!("{c}.{m}")).is_some_and(|n| n.kind == NodeKind::Method);
+    let flow = crate::flow::Runs::new(&store.nodes, &store.edges);
+    // what a call of an instance of class `id` runs through the `__call__` it reaches first, `call`: the method its call by
+    // the name alone runs on the instance, through each later `__call__` that call reaches
+    let through = |id: &str, call: String| -> Option<String> {
+        let (mut call, mut seen) = (call, HashSet::new());
+        while seen.insert(call.clone()) {
+            let site = store.nodes.get(&call)?.sites.iter().find(|s| !s.runs.is_empty())?;
+            let runs = flow.on(site, id);
+            let next = runs.into_iter().next()?;
+            if !next.ends_with(".__call__") {
+                return Some(next);
+            }
+            call = next;
+        }
+        None
+    };
     // each class that is such a route, by the method that runs, with its name and its module
     let mut found: Vec<(String, &str, &str)> = vec![];
     for (id, name, module) in &classes {
         let of = |c: &str| -> Vec<&str> { bases.get(c).map(|b| b.iter().map(String::as_str).collect()).unwrap_or_default() };
         let order = crate::model::linearization(id.as_str(), &of, &mut HashMap::new());
         let Some(method) = order.iter().find_map(|c| runs(c)) else { continue };
-        let mut runner = None;
-        for c in &order {
-            if runs(c).is_some() || defines(c, "__call__") {
-                break;
-            }
-            if defines(c, method) {
-                runner = Some(format!("{c}.{method}"));
-                break;
-            }
-        }
+        let runner = match order.iter().find(|c| runs(c).is_some() || defines(c, "__call__")) {
+            Some(c) if runs(c).is_some() => order.iter().find(|c| defines(c, method)).map(|c| format!("{c}.{method}")),
+            Some(c) => through(id, format!("{c}.__call__")).filter(|r| defines(r.rsplit_once('.').map_or("", |(c, _)| c), method)),
+            None => None,
+        };
         if let Some(runner) = runner {
             found.push((runner, name, module));
         }
     }
+    drop(flow);
     // a label two of them share carries the fewest last parts of each one's module that tell them apart
     // (`01_kernels.Kernels` beside `02_state_and_gates.Kernels`)
     let label = |name: &str, module: &str| -> String {
@@ -1172,6 +1204,117 @@ pub(super) fn mark_runs_on_call(store: &mut GraphBuilder) {
     }
     store.runs_on_call.extend(found);
     store.containers.extend(containers);
+}
+
+/// The bases of the classes that lie beyond what was read, as ty knows them, along a chain that leads back to a class that
+/// is read (`docs/reference/mathematics.md`, "Method resolution order"): `Dense(Shaped)`, `Shaped(Component)` with
+/// `Shaped`'s module unread and `Component`'s read gives the outside class `Shaped` its base `Component`, an `Inherits`
+/// edge and the class's entry, so that every walk along the bases (the builder's, the passes', the route's) goes on
+/// through it. A chain that leads to no class read adds nothing: what lies beyond it changes no order Atlas walks.
+fn lineage(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, types: &Types, ids: &[String]) {
+    let here = sites(modules, store);
+    let mut found: Vec<(String, String)> = vec![];
+    let mut defines: Vec<(String, bool)> = vec![];
+    for id in ids.iter().filter(|id| store.nodes[*id].kind == NodeKind::Class) {
+        let n = &store.nodes[id];
+        let Some(m) = modules.get(&n.module) else { continue };
+        let Some(at) = def_node(m, n).and_then(|d| d.child_by_field_name("name")).map(|d| d.start_byte()) else { continue };
+        let Some(lines) = types.of(&crate::tree::path_str(&m.path)).map(|f| f.lineage(at)).filter(|l| !l.is_empty()) else { continue };
+        let resolved = store.classes.get(id).map(|c| c.resolved.clone()).unwrap_or_default();
+        // each class of the lineage by its id: a class read by its node, the class's own bases as it resolves them, and
+        // one beyond what was read by its module and name
+        let mut named: Vec<Option<String>> = lines
+            .iter()
+            .map(|l| match &l.class {
+                Target::Here { file, at } => here.get(&(file.clone(), *at)).cloned(),
+                Target::Lib(module) => Some(ext::of(&format!("{module}.{}", l.name))),
+            })
+            .collect();
+        named[0] = Some(id.clone());
+        if lines[0].bases.len() == resolved.len() {
+            for (b, r) in lines[0].bases.iter().zip(&resolved) {
+                if let Some(b) = b.filter(|b| matches!(lines[*b].class, Target::Lib(_))) {
+                    named[b] = Some(r.clone());
+                }
+            }
+        }
+        // the classes beyond what was read that lead back to one read
+        let read = |i: usize| matches!(lines[i].class, Target::Here { .. }) && named[i].is_some();
+        let mut leads: Vec<bool> = (0..lines.len()).map(|i| i > 0 && read(i)).collect();
+        loop {
+            let more: Vec<usize> = (0..lines.len()).filter(|&i| !leads[i] && lines[i].bases.iter().flatten().any(|&b| leads[b])).collect();
+            if more.is_empty() {
+                break;
+            }
+            for i in more {
+                leads[i] = true;
+            }
+        }
+        for (i, l) in lines.iter().enumerate().skip(1).filter(|(i, l)| matches!(l.class, Target::Lib(_)) && leads[*i]) {
+            let Some(from) = &named[i] else { continue };
+            defines.push((from.clone(), l.calls));
+            for b in l.bases.iter().flatten().filter(|&&b| leads[b] || read(b)) {
+                if let Some(to) = &named[*b] {
+                    found.push((from.clone(), to.clone()));
+                }
+            }
+        }
+    }
+    for (from, to) in found {
+        if store.classes.get(&from).is_some_and(|c| c.resolved.contains(&to)) {
+            continue;
+        }
+        for c in [&from, &to].into_iter().filter(|c| ext::is(c)) {
+            store.ext_node(c);
+        }
+        store.add_edge(&from, &to, EdgeKind::Inherits, None);
+        store.classes.entry(from).or_default().resolved.push(to);
+    }
+    // what a class beyond what was read defines of the names a call by name looks up, as ty reads its body
+    for (c, calls) in defines {
+        if let Some(n) = store.nodes.get_mut(&c).filter(|n| n.kind == NodeKind::External) {
+            n.defines = Some(if calls { vec!["__call__".to_string()] } else { vec![] });
+        }
+    }
+}
+
+/// What each class read defines of the names a call by name looks up (`Node::defines`), as its own body writes them: a
+/// method by that name, or a name the body binds another way (`__call__ = other`), which the graph holds as no method of
+/// the class. The same fact ty gives of a class beyond what was read (`Facts::lineage`).
+fn defines(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, ids: &[String]) {
+    const LOOKED_UP: [&str; 1] = ["__call__"];
+    let mut found: Vec<(String, Vec<String>)> = vec![];
+    for id in ids.iter().filter(|id| store.nodes[*id].kind == NodeKind::Class) {
+        let n = &store.nodes[id];
+        let Some(m) = modules.get(&n.module) else { continue };
+        let Some(body) = def_node(m, n).and_then(|d| d.child_by_field_name("body")) else { continue };
+        let names: Vec<String> = named_children(body)
+            .into_iter()
+            .flat_map(|s| {
+                let s = if s.kind() == "decorated_definition" { s.child_by_field_name("definition").unwrap_or(s) } else { s };
+                let bound: Vec<TsNode> = match s.kind() {
+                    "function_definition" => s.child_by_field_name("name").into_iter().collect(),
+                    "expression_statement" => named_children(s)
+                        .into_iter()
+                        .filter(|a| a.kind() == "assignment")
+                        .filter_map(|a| a.child_by_field_name("left"))
+                        .filter(|l| l.kind() == "identifier")
+                        .collect(),
+                    _ => vec![],
+                };
+                bound.into_iter().map(|b| text(b, &m.src).to_string()).collect::<Vec<_>>()
+            })
+            .filter(|b| LOOKED_UP.contains(&b.as_str()))
+            .collect();
+        if !names.is_empty() {
+            found.push((id.clone(), names));
+        }
+    }
+    for (id, names) in found {
+        if let Some(n) = store.nodes.get_mut(&id) {
+            n.defines = Some(names);
+        }
+    }
 }
 
 /// A module-level type alias: `Result = Union[FitResult, FailedFit]`, `Id = int | str`,

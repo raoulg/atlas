@@ -205,6 +205,19 @@ pub struct Facts {
     arrows: HashSet<(usize, usize)>,
     runs_by_name: HashSet<(usize, usize)>,
     called: HashMap<(usize, usize), Value>,
+    lineage: HashMap<usize, Vec<Line>>,
+}
+
+/// A class along the bases of a class of the file, as ty finds it (`Facts::lineage`): where it is defined (a file Atlas
+/// reads, or a library's module), its name, and its bases in the order it writes them, each by its place in the same
+/// lineage where ty knows it, and whether its own body defines `__call__`: ty reads the body of a class it finds, read
+/// by Atlas or not.
+#[derive(Clone, Debug)]
+pub struct Line {
+    pub class: Target,
+    pub name: String,
+    pub bases: Vec<Option<usize>>,
+    pub calls: bool,
 }
 
 impl Facts {
@@ -225,6 +238,12 @@ impl Facts {
     /// value is called (`self.linear.forward` with `self.linear: nn.Linear`): a call of it is a call of the value.
     pub fn runs_by_name(&self, range: (usize, usize)) -> bool {
         self.runs_by_name.contains(&range)
+    }
+
+    /// The class whose name is written at `at` and its ancestors, as ty finds them through every file they are defined in,
+    /// read or not: the class first. Kept for a class whose bases lie in another file.
+    pub fn lineage(&self, at: usize) -> &[Line] {
+        self.lineage.get(&at).map_or(&[], Vec::as_slice)
     }
 
     /// Where a call to the expression at `range` goes.
@@ -314,12 +333,29 @@ struct Reached {
     /// (`self.linear.forward(x)`): the same call as calling the instance.
     #[serde(default)]
     runs_by_name: bool,
+    /// Each `__call__` a call of the instance runs, along its class's bases: the first one a class defines, and after it
+    /// each the one before hands on to (`super().__call__(..)`). The code the call goes into, read with it, whichever way
+    /// the graph then finds it.
+    #[serde(default)]
+    calls: Vec<Place>,
 }
 
 impl Reached {
     fn places(&self) -> impl Iterator<Item = &Place> {
-        self.typed.iter().map(|(p, _)| p).chain(&self.named).chain(&self.instance).chain(&self.runs)
+        self.typed.iter().map(|(p, _)| p).chain(&self.named).chain(&self.instance).chain(&self.runs).chain(&self.calls)
     }
+}
+
+/// A class with its bases as ty finds them (`Facts::lineage`): where its name is written, its name, and each of its bases
+/// in the order the class writes them, by its place in the same lineage where ty knows it.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Ancestor {
+    at: Place,
+    name: String,
+    bases: Vec<Option<usize>>,
+    /// Its own body defines `__call__`.
+    #[serde(default)]
+    calls: bool,
 }
 
 /// A value's type as ty writes it, with the classes of the values it holds and where each is
@@ -343,13 +379,18 @@ struct Said {
     /// What a call of the arrow a call builds gives, by the range of what that call calls (`Facts::gives_when_called`).
     #[serde(default)]
     called: Vec<((usize, usize), Shown)>,
+    /// Each class whose bases lie in another file, by where its name is written: the class and its ancestors as ty finds
+    /// them, the class first (`Facts::lineage`).
+    #[serde(default)]
+    lineage: Vec<(usize, Vec<Ancestor>)>,
 }
 
 impl Said {
     fn places(&self) -> impl Iterator<Item = &Place> {
         let calls = self.calls.iter().flat_map(|(_, r, _)| r.places());
         let values = self.values.iter().chain(&self.called).flat_map(|(_, v)| v.classes.iter().map(|(p, _)| p));
-        calls.chain(values).chain(self.defs.iter().map(|(_, p)| p))
+        let lineage = self.lineage.iter().flat_map(|(_, l)| l.iter().map(|a| &a.at));
+        calls.chain(values).chain(self.defs.iter().map(|(_, p)| p)).chain(lineage)
     }
 }
 
@@ -382,6 +423,10 @@ impl Here<'_> {
     /// for an instance whose library class runs one of its methods to that method, else by where
     /// its name is defined, and for an instance also by its class.
     fn callees(&self, r: &Reached) -> Vec<Callee> {
+        // the `__call__` the instance's call goes into is read with the call, as code the call reaches
+        for p in &r.calls {
+            self.called(p);
+        }
         if let Some(target) = r.runs.as_ref().and_then(|p| self.called(p)) {
             return vec![Callee { target, by: By::Runs }];
         }
@@ -428,6 +473,15 @@ impl Here<'_> {
         for (range, p) in &said.defs {
             if let Some(t) = self.target(p) {
                 f.defs.insert(*range, t);
+            }
+        }
+        for (at, ancestors) in &said.lineage {
+            let line: Option<Vec<Line>> = ancestors
+                .iter()
+                .map(|a| Some(Line { class: self.target(&a.at)?, name: a.name.clone(), bases: a.bases.clone(), calls: a.calls }))
+                .collect();
+            if let Some(line) = line {
+                f.lineage.insert(*at, line);
             }
         }
         f
@@ -1373,10 +1427,26 @@ const ALONG_AT_MOST: usize = 64;
 /// run, by where their names are written; whether it defines `__call__`; and the method it runs
 /// when it is such a library class.
 struct Along {
+    name: String,
     bases: Vec<(String, Option<FileRange>)>,
     methods: Vec<(String, FileRange)>,
-    calls: bool,
+    /// Where its own `__call__` is written, where it defines one.
+    calls: Option<FileRange>,
+    /// Its `__call__` hands on to the next one along the bases: it calls `super().__call__(..)`.
+    hands_on: bool,
     runs: Option<&'static str>,
+}
+
+/// What a call of an instance runs along its class's bases (`Reader::walk`): the first `__call__` a class defines, and
+/// the method a library class runs (`knowledge::PYTHON_CALL_RUNS`), found along the same bases where no class before the
+/// library's defines `__call__` or each that does hands on to the next.
+#[derive(Default)]
+struct Walk {
+    call: Option<FileRange>,
+    /// Every `__call__` the walk passes while each hands on, the first one first.
+    calls: Vec<FileRange>,
+    hands_on: bool,
+    method: Option<FileRange>,
 }
 
 /// A class's id along the bases: where its name is written.
@@ -1405,6 +1475,29 @@ fn class_named_at(body: &[ast::Stmt], at: ruff_text_size::TextSize) -> Option<&a
         }
     }
     let mut find = Find { at, found: None };
+    find.visit_body(body);
+    find.found
+}
+
+/// Whether `body` calls the method `name` of the next class along the bases: `super().__call__(..)`.
+fn calls_super(body: &[ast::Stmt], name: &str) -> bool {
+    struct Find<'n> {
+        name: &'n str,
+        found: bool,
+    }
+    impl<'a> Visitor<'a> for Find<'_> {
+        fn visit_expr(&mut self, expr: &'a ast::Expr) {
+            if let ast::Expr::Call(c) = expr {
+                if let ast::Expr::Attribute(a) = &*c.func {
+                    let on_super =
+                        matches!(&*a.value, ast::Expr::Call(s) if matches!(&*s.func, ast::Expr::Name(n) if n.id.as_str() == "super"));
+                    self.found |= on_super && a.attr.as_str() == self.name;
+                }
+            }
+            visitor::walk_expr(self, expr);
+        }
+    }
+    let mut find = Find { name, found: false };
     find.visit_body(body);
     find.found
 }
@@ -1521,6 +1614,7 @@ impl Reader<'_, '_> {
         if matches!(ty, Type::NominalInstance(_)) {
             out.instance = self.place_of(ty);
             out.runs = self.runs_on_call(ty);
+            out.calls = self.walk(ty).map_or(vec![], |w| w.calls.iter().map(|r| self.place(*r)).collect());
         }
         // a value that holds one of several instances, each of which runs a method when called (a field bound to
         // `nn.LayerNorm(..)` in one arm and to `nn.Sequential(..)` in the other): a call of it runs what the instance it
@@ -1549,6 +1643,12 @@ impl Reader<'_, '_> {
         self.runs_at(ty).map(|r| self.place(r))
     }
 
+    /// Where the method a call of an instance of `ty` runs is written (`runs_on_call`).
+    fn runs_at(&self, ty: Type) -> Option<FileRange> {
+        let w = self.walk(ty)?;
+        w.call.is_none().then_some(w.method).flatten()
+    }
+
     /// What a call of a value of `ty` gives, where the value is an arrow (`runs_on_call`): the class the method it runs
     /// is annotated to return (`-> Tensor`). A value that holds one of several such instances gives what each gives
     /// where they all give the same. None where the annotation is no class (`Any`, a union, none at all).
@@ -1561,7 +1661,13 @@ impl Reader<'_, '_> {
         if !matches!(ty, Type::NominalInstance(_)) {
             return None;
         }
-        self.returns(self.runs_at(ty)?)
+        // what the `__call__` it runs is annotated to return, and where that hands on to the module's call and is
+        // annotated with no class, what the method the module's call runs is
+        let w = self.walk(ty)?;
+        match w.call {
+            Some(call) => self.returns(call).or_else(|| w.method.filter(|_| w.hands_on).and_then(|m| self.returns(m))),
+            None => self.returns(w.method?),
+        }
     }
 
     /// The class the function whose name is written at `at` is annotated to return, as a value of it.
@@ -1580,8 +1686,36 @@ impl Reader<'_, '_> {
         Some(Shown { shown: name.clone(), classes: vec![(self.place(r), name)], is_class: false, is_code: false })
     }
 
-    /// Where the method a call of an instance of `ty` runs is written (`runs_on_call`).
-    fn runs_at(&self, ty: Type) -> Option<FileRange> {
+    /// The class whose name is written at `start` and its ancestors, each once, as ty finds them through every file they
+    /// are defined in: the class first, each with its bases by their places in the list.
+    fn lineage(&self, start: FileRange) -> Vec<Ancestor> {
+        let mut found: Vec<(String, FileRange, Along)> = vec![];
+        let mut open = VecDeque::from([start]);
+        while let Some(at) = open.pop_front() {
+            let id = along_id(&at);
+            if found.iter().any(|(i, ..)| *i == id) || found.len() >= ALONG_AT_MOST {
+                continue;
+            }
+            let Some(class) = self.along(at) else { continue };
+            open.extend(class.bases.iter().filter_map(|(_, r)| *r));
+            found.push((id, at, class));
+        }
+        let index = |r: &Option<FileRange>| r.as_ref().and_then(|r| found.iter().position(|(i, ..)| *i == along_id(r)));
+        found
+            .iter()
+            .map(|(_, at, class)| Ancestor {
+                at: self.place(*at),
+                name: class.name.clone(),
+                bases: class.bases.iter().map(|(_, r)| index(r)).collect(),
+                calls: class.calls.is_some(),
+            })
+            .collect()
+    }
+
+    /// What a call of an instance of `ty` runs along its class's bases in Python's order (C3): the first `__call__` a
+    /// class defines, and the method a library class says the call runs (`knowledge::PYTHON_CALL_RUNS`), the first
+    /// definition of it before that class, found past a class's `__call__` only where it hands on to the next.
+    fn walk(&self, ty: Type) -> Option<Walk> {
         let env = self.model.program_environment();
         let start = ty.definition(self.db, &env)?.focus_range(self.db)?;
         // the classes along the way, by where their names are written, each read once
@@ -1601,19 +1735,27 @@ impl Reader<'_, '_> {
         let start = along_id(&start);
         let order = crate::model::linearization(start.as_str(), &bases, &mut HashMap::new());
         let mut found: HashMap<&str, FileRange> = HashMap::new();
+        let mut out = Walk::default();
         for c in order {
-            let class = classes.get(c)?;
+            let Some(class) = classes.get(c) else { return Some(out) };
             if let Some(method) = class.runs {
-                return found.get(method).copied();
+                out.method = found.get(method).copied();
+                return Some(out);
             }
-            if class.calls {
-                return None;
+            if let Some(call) = class.calls {
+                out.calls.push(call);
+                if out.call.is_none() {
+                    (out.call, out.hands_on) = (Some(call), class.hands_on);
+                }
+                if !class.hands_on {
+                    return Some(out);
+                }
             }
             for (name, r) in &class.methods {
                 found.entry(name.as_str()).or_insert(*r);
             }
         }
-        None
+        Some(out)
     }
 
     /// A class whose name is written at `at`, as a call of its instance needs it: its bases, the
@@ -1637,13 +1779,23 @@ impl Reader<'_, '_> {
             })
             .collect();
         let defined = |name: &str| {
-            class.body.iter().any(|s| match s {
-                ast::Stmt::FunctionDef(f) => f.name.as_str() == name,
-                ast::Stmt::Assign(a) => a.targets.iter().any(|t| matches!(t, ast::Expr::Name(n) if n.id.as_str() == name)),
-                ast::Stmt::AnnAssign(a) => matches!(&*a.target, ast::Expr::Name(n) if n.id.as_str() == name),
-                _ => false,
+            class.body.iter().find_map(|s| match s {
+                ast::Stmt::FunctionDef(f) if f.name.as_str() == name => Some(f.name.range),
+                ast::Stmt::Assign(a) => a.targets.iter().find_map(|t| match t {
+                    ast::Expr::Name(n) if n.id.as_str() == name => Some(n.range),
+                    _ => None,
+                }),
+                ast::Stmt::AnnAssign(a) => match &*a.target {
+                    ast::Expr::Name(n) if n.id.as_str() == name => Some(n.range),
+                    _ => None,
+                },
+                _ => None,
             })
         };
+        let hands_on = class
+            .body
+            .iter()
+            .any(|s| matches!(s, ast::Stmt::FunctionDef(f) if f.name.as_str() == "__call__" && calls_super(&f.body, "__call__")));
         let runnable: Vec<&str> = crate::knowledge::PYTHON_CALL_RUNS.iter().map(|(_, _, m)| *m).collect();
         let methods = class
             .body
@@ -1652,7 +1804,14 @@ impl Reader<'_, '_> {
             .filter(|f| runnable.contains(&f.name.as_str()))
             .map(|f| (f.name.to_string(), FileRange::new(file, f.name.range)))
             .collect();
-        Some(Along { bases, methods, calls: defined("__call__"), runs })
+        Some(Along {
+            name: class.name.to_string(),
+            bases,
+            methods,
+            calls: defined("__call__").map(|r| FileRange::new(file, r)),
+            hands_on,
+            runs,
+        })
     }
 
     /// The parameters of a library function, from ty's signature, each with what its
@@ -1793,6 +1952,21 @@ impl<'e> Visitor<'e> for Reader<'_, '_> {
         };
         if let Some(v) = value.filter(|v| !matches!(v, ast::Expr::Name(_))) {
             self.value(v);
+        }
+        // a class whose bases lie in another file: its ancestors as ty finds them, read or not
+        if let ast::Stmt::ClassDef(c) = stmt {
+            let file = self.model.file();
+            let env = self.model.program_environment();
+            let elsewhere = c.bases().iter().any(|b| {
+                b.inferred_type(self.model)
+                    .and_then(|t| t.definition(self.db, &env))
+                    .and_then(|d| d.focus_range(self.db))
+                    .is_some_and(|r| r.file() != file)
+            });
+            if elsewhere {
+                let lineage = self.lineage(FileRange::new(file, c.name.range));
+                self.said.lineage.push((c.name.range.start().to_usize(), lineage));
+            }
         }
         // what a function is defined under is called with it, by its name (`@checked`) as by a call that gives it
         if let ast::Stmt::FunctionDef(f) = stmt {

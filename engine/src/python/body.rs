@@ -122,6 +122,11 @@ fn own_parameter(at: TsNode, src: &[u8]) -> bool {
     let Some(params) = def.child_by_field_name("parameters").filter(|_| def.kind() == "function_definition") else { return false };
     let declared = named_children(params).into_iter().any(|p| {
         let id = if p.kind() == "identifier" { Some(p) } else { p.child_by_field_name("name").or_else(|| p.named_child(0)) };
+        // `*args` and `**kwargs` name what they gather
+        let id = id.map(|id| match id.kind() {
+            "list_splat_pattern" | "dictionary_splat_pattern" => id.named_child(0).unwrap_or(id),
+            _ => id,
+        });
         id.is_some_and(|id| id.kind() == "identifier" && text(id, src) == name)
     });
     declared && reaching(at, name, src).is_empty() && looped_by(at, name, src).is_none() && matched_by(at, name, src).is_none()
@@ -1816,6 +1821,9 @@ impl<'a, 't> Body<'a, 't> {
     /// library's, which may make a value the body keeps and may cross into the world.
     fn call(&mut self, steps: &mut Steps<'t, '_>, c: TsNode<'t>) {
         let Some(fnode) = c.child_by_field_name("function") else { return };
+        if self.by_name_on_receiver(steps, c, fnode) {
+            return;
+        }
         let callee = self.seen.callee(fnode);
         let called = matches!(callee, Some(Callee::Def(_))) && self.seen.calls_instance(fnode);
         // a value of a library's class that is an arrow, called: the value called is what the call runs on
@@ -2167,6 +2175,30 @@ impl<'a, 't> Body<'a, 't> {
             self.read.used.push(t.to_string());
         }
         self.read.args.extend(args);
+    }
+
+    /// `super().__call__(x)`: a call on the body's own receiver of the name, looked up along the order of the receiver's
+    /// class after the class it is written in (`Site::runs`, `Site::after`). Which function runs is each receiver class's: a
+    /// later class's `__call__`, or the method a library's class runs when called (torch's `Module` runs `forward`,
+    /// `knowledge::PYTHON_CALL_RUNS`). The site's `to` is the `__call__` the writing class's own order names after it, the
+    /// edge of the call graph (`GraphBuilder::defined_after`). It is asked for `__call__` alone: the tables say what calling
+    /// an instance runs, which Python does through `__call__`; a `super()` call of any other name runs a method a class
+    /// defines along the receiver's order, which `flow` finds from the site's `after` (`Ix::method_after`).
+    fn by_name_on_receiver(&mut self, steps: &mut Steps<'t, '_>, c: TsNode<'t>, fnode: TsNode<'t>) -> bool {
+        let Some(object) = fnode.child_by_field_name("object") else { return false };
+        let Some(name) = fnode.child_by_field_name("attribute").map(|a| text(a, self.src)) else { return false };
+        let Some((cls, None)) = self.written_in(object) else { return false };
+        if name != "__call__" {
+            return false;
+        }
+        let to = self.seen.store.defined_after(&cls, name).unwrap_or_default();
+        let hands = self.hands(c, Some(object), &steps.kept);
+        let assigned = kept_as(c, self.src).unwrap_or_default();
+        let gives = self.gives(c, &assigned, &hands);
+        let op = text(fnode, self.src).to_string();
+        let step = Step { on: cls.clone(), on_receiver: true, after: cls, runs: name.to_string(), op, hands, gives, ..Default::default() };
+        steps.call(c, &to, EdgeKind::Calls, None, step);
+        true
     }
 
     /// For what a method is called on, when it is `super()` or `super(K, x)`: the class the call

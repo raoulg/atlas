@@ -4171,3 +4171,293 @@ fn composed_a_layer_built_in_the_forward_pass_is_a_step_of_every_call() {
     assert!(built(&composed().clean, "clean").is_empty(), "the clean route builds no layer");
     assert_eq!(built(&composed().shortcut, "shortcut").len(), 3, "the shortcut builds its three layers on every call");
 }
+
+/// The steps and lines of a fine plan inside the frame of the method `stage` runs (`L.forward/..`), the frame `frame`
+/// around it taken away, each name of `names` written as its stand-in, with the lines that hand those steps the value the
+/// route is called with (`Tensor·x`): what the stage opens into, as two routes that differ only in a frame around it and
+/// in the names of their classes draw it.
+fn opened(facts: &BTreeSet<String>, frame: Option<&str>, stage: &str, names: &[(&str, &str)]) -> BTreeSet<String> {
+    let rename = |f: &str| names.iter().fold(f.to_string(), |f, (from, to)| f.replace(from, to));
+    let inside = |p: &str| p.contains(&format!("{stage}/")) || p == "Tensor·x";
+    let mut out = BTreeSet::new();
+    for f in facts
+        .iter()
+        .map(|f| rename(&frame.map_or(f.clone(), |fr| f.replace(&format!("/{}/", rename(fr)), "/").replace(&format!("/{fr}/"), "/"))))
+    {
+        let (kind, rest) = f.split_once(' ').unwrap_or((&f, ""));
+        let ends: Vec<&str> = match kind {
+            "step" => vec![rest],
+            "line" => rest.rsplit_once(' ').map_or(rest, |(p, _)| p).split(" > ").collect(),
+            _ => continue,
+        };
+        if ends.iter().all(|e| inside(e)) && ends.iter().any(|e| *e != "Tensor·x") {
+            out.insert(f.clone());
+        }
+    }
+    out
+}
+
+/// A call of an instance runs what Python runs (mathematics.md, "Method resolution order"; CLAUDE.md, "Isomorphic is the
+/// same"): a class that inherits the module directly and one that reaches it through a base whose `__call__` hands on to
+/// `super().__call__` run the same `forward`, so the stage bound to either opens into the same layers, the base's
+/// `__call__` a frame around them. Twice: the base in the program (`heads.based`), and in a library read as code, behind a
+/// class of the library that is not read (`blocks.layers.Dense` below `blocks.contracts.Shaped` below
+/// `blocks.base.Component`, `heads.library`). The `super()` call runs the `forward` of the receiver's own class:
+/// `UsesNormed` opens into `Normed`'s layers and no other's. A cooperative mixin whose `super().__call__` reaches the module
+/// only along the order of the class it is mixed into (`Mixed(Mixin, nn.Module)`) is the same form. The base's frame holds
+/// the layer's `forward` and nothing else. Where the order of the receiver's class puts a call that hands nothing on
+/// between the base and the module (`Diamond(Base, Stopper)`), Python never runs the `forward`, and the stage opens into no
+/// layer.
+#[test]
+fn composed_a_call_through_a_base_runs_what_the_direct_call_runs() {
+    let g = &composed().clean;
+    let routes = [
+        "heads.based.UsesDirect.forward",
+        "heads.based.UsesBased.forward",
+        "heads.based.UsesNormed.forward",
+        "heads.library.UsesOwn.forward",
+        "heads.library.UsesDense.forward",
+        "heads.based.UsesMixed.forward",
+        "heads.based.UsesDiamond.forward",
+        "heads.based.UsesCrossed.forward",
+        "heads.library.UsesLibMixed.forward",
+        "heads.based.UsesCallable.forward",
+        "heads.library.UsesLibStop.forward",
+        "heads.library.UsesVeiled.forward",
+        "heads.based.UsesLayered.forward",
+        "heads.library.UsesMid.forward",
+        "heads.library.UsesBound.forward",
+    ];
+    let plans = common::planned_routes(g, "composed-based", None, &routes);
+    // the steps inside the frame `frame` of a route that are not the layer's `forward` or inside it
+    let besides = |route: &str, frame: &str, forward: &str| -> Vec<String> {
+        plans[route]
+            .iter()
+            .filter_map(|f| f.strip_prefix("step "))
+            .filter(|p| p.contains(&format!("/{frame}/")) && !p.contains(&format!("/{frame}/{forward}")))
+            .map(str::to_string)
+            .collect()
+    };
+    let direct = opened(&plans[routes[0]], None, "L.forward", &[("UsesDirect", "R"), ("Direct", "L")]);
+    let based = opened(&plans[routes[1]], Some("Based.__call__"), "L.forward", &[("UsesBased", "R"), ("Based", "L")]);
+    assert!(direct.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{direct:#?}");
+    assert_eq!(based, direct, "through the base in the program");
+    assert!(besides(routes[1], "Based.__call__", "Based.forward").is_empty(), "the base's frame holds the forward alone");
+    let mixed = opened(&plans[routes[5]], Some("Mixed.__call__"), "L.forward", &[("UsesMixed", "R"), ("Mixed", "L")]);
+    assert_eq!(mixed, direct, "through a mixin, along the order of the class it is mixed into");
+    assert!(besides(routes[5], "Mixed.__call__", "Mixed.forward").is_empty(), "the mixin's frame holds the forward alone");
+    // where the receiver's order puts the module before a later `__call__` of the program, the module's call runs
+    let crossed = opened(&plans[routes[7]], Some("Crossed.__call__"), "L.forward", &[("UsesCrossed", "R"), ("Crossed", "L")]);
+    assert_eq!(crossed, direct, "along the receiver's order, past a later call the writing class's own order names");
+    assert!(besides(routes[7], "Crossed.__call__", "Crossed.forward").is_empty(), "that frame holds the forward alone");
+    // and the call that hands on, on a field that holds a `Callable1` or a class below it, runs the call after it along
+    // `Callable1`'s own order, and for a `Crossed` the crossed class's forward in its place
+    let alone: Vec<&String> = plans[routes[9]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(alone.iter().any(|f| f.contains("/Callable1.__call__/Callable0.__call__")), "it runs Callable0's call: {alone:#?}");
+    let diamond: Vec<&String> = plans[routes[6]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(
+        !diamond.iter().any(|f| f.contains("/Diamond.forward") || f.ends_with("/Linear")),
+        "a call the stopper ends runs no forward: {diamond:#?}"
+    );
+    let mine = opened(&plans[routes[3]], None, "L.forward", &[("UsesOwn", "R"), ("OwnDense", "L")]);
+    let dense = opened(&plans[routes[4]], Some("Dense.__call__"), "L.forward", &[("UsesDense", "R"), ("Dense", "L")]);
+    assert!(mine.iter().any(|f| f.starts_with("step ") && f.ends_with("/Linear")), "{mine:#?}");
+    assert_eq!(dense, mine, "through the base in a library, behind a class not read");
+    assert!(besides(routes[4], "Dense.__call__", "Dense.forward").is_empty(), "the library base's frame holds the forward alone");
+    // a mixin before the library's class not read: its call runs the library base's, which runs the layer's forward, two
+    // frames where Python runs two calls
+    let lib_mixed: Vec<&String> = plans[routes[8]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(
+        lib_mixed.iter().any(|f| f.contains("/LibMixed.__call__/Hooked.__call__/LibMixed.forward/") && f.ends_with("/Linear")),
+        "the mixin's call runs the library base's, and that one the layer's forward: {lib_mixed:#?}"
+    );
+    // and where the library base's call hands nothing on, the route stops at it, as it stops at the program's stopper
+    let steps = |route: &str, names: &[(&str, &str)]| -> BTreeSet<String> {
+        let rename = |f: &str| names.iter().fold(f.to_string(), |f, (from, to)| f.replace(from, to));
+        plans[route].iter().filter(|f| f.starts_with("step ")).map(|f| rename(f)).collect()
+    };
+    let stopped = steps(routes[10], &[("UsesLibStop", "R"), ("LibStop", "X"), ("Gate", "S")]);
+    assert!(!stopped.is_empty(), "the stage bound to the class the gate ends is drawn");
+    assert_eq!(
+        stopped,
+        steps(routes[6], &[("UsesDiamond", "R"), ("Diamond", "X"), ("Stopper", "S")]),
+        "a call the library's gate ends runs no forward, as one the program's stopper ends"
+    );
+    // a walk that passes a class nothing read says the members of learns nothing of it: the mixin's call stays as written,
+    // and no forward is drawn on the strength of what was not read
+    let veiled: Vec<&String> = plans[routes[11]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(veiled.iter().any(|f| f.ends_with("/Veiled.__call__")), "the stage's call is drawn: {veiled:#?}");
+    assert!(
+        !veiled.iter().any(|f| f.contains("/Veiled.forward") || f.ends_with("/Linear")),
+        "past a class not read, the mixin's call runs nothing Atlas can name: {veiled:#?}"
+    );
+    // a class of a module read that the order passes, nothing of its own run, stands in the order as read: the base's call
+    // runs the layer's forward
+    let mid: Vec<&String> = plans[routes[13]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(mid.iter().any(|f| f.ends_with("/Mid.__call__/Mid.forward/Linear")), "past the class read, the layer's forward runs: {mid:#?}");
+    // a class whose body binds the call to a function the graph does not hold as its method runs that function: the mixin's
+    // call stays as written, and no forward is drawn
+    let bound: Vec<&String> = plans[routes[14]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(bound.iter().any(|f| f.ends_with("/Bound.__call__")), "the stage's call is drawn: {bound:#?}");
+    assert!(
+        !bound.iter().any(|f| f.contains("/Bound.forward") || f.ends_with("/Linear")),
+        "a call the class binds to a function runs no forward: {bound:#?}"
+    );
+    // and the route gives back, in both forms, what the stage's call gives
+    let given = |route: &str, label: &str| -> BTreeSet<String> {
+        let to = format!(" > {label} value");
+        plans[route]
+            .iter()
+            .filter_map(|f| f.strip_prefix("line ")?.strip_suffix(&to)?.split_once(&format!("@{label}/")))
+            .filter(|(_, step)| !step.contains('/'))
+            .map(|(ty, _)| ty.to_string())
+            .collect()
+    };
+    assert!(!given(routes[0], "UsesDirect.forward").is_empty(), "the direct form gives back what the stage gives");
+    assert_eq!(given(routes[1], "UsesBased.forward"), given(routes[0], "UsesDirect.forward"), "and so does the form through the base");
+    assert_eq!(given(routes[4], "UsesDense.forward"), given(routes[3], "UsesOwn.forward"), "and the form through the library's base");
+    let normed: Vec<&String> = plans[routes[2]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(normed.iter().any(|f| f.ends_with("/LayerNorm")) && !normed.iter().any(|f| f.ends_with("/GELU")), "{normed:#?}");
+    // the method the receiver's class runs for the call is the receiver's (`model::step_label`), as a method run on a
+    // class below the one that defines it is: a class that inherits its `forward` opens into its own name for it
+    let layered: Vec<&String> = plans[routes[12]].iter().filter(|f| f.starts_with("step ")).collect();
+    assert!(
+        layered.iter().any(|f| f.ends_with("/Layered.__call__/Layered.forward/Linear")) && !layered.iter().any(|f| f.contains("Shallow")),
+        "the forward a class inherits is named by the class it runs on: {layered:#?}"
+    );
+}
+
+/// What a call through a base hands on reaches the `forward` of each class below the base, and the library's code it runs
+/// is kept (#492): a `forward` below the base is handed what the direct form's is, and a route through the base carries
+/// the value its stage is handed to the layer inside as the direct form's does, in the program and in the library. Each
+/// class below the base keeps the value its `forward` is handed, and the library's class, its `forward` and the container
+/// its constructor binds (`Dense.body`) stand in the graph. The order of bases goes on through the class the library does
+/// not read: `Dense` inherits `Shaped`, which inherits `Component`, as ty reads them, and ty reads `Shaped`'s body, which
+/// defines no `__call__`.
+#[test]
+fn composed_each_forward_below_a_base_keeps_what_it_is_handed() {
+    let g = &composed().clean;
+    let below = |base: &str| -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let mut todo = vec![base.to_string()];
+        while let Some(c) = todo.pop() {
+            for e in g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && e.dst == c) {
+                if out.insert(e.src.clone()) {
+                    todo.push(e.src.clone());
+                }
+            }
+        }
+        out
+    };
+    let classes =
+        [("heads.based.Base", vec!["heads.based.Based", "heads.based.Normed"]), ("blocks.base.Component", vec!["blocks.layers.Dense"])];
+    for (base, classes) in classes {
+        let found = below(base);
+        for c in classes {
+            assert!(found.contains(c), "{c} is below {base}: {found:?}");
+            let forward = g.node(&format!("{c}.forward")).unwrap_or_else(|| panic!("{c}.forward is kept"));
+            let handed: BTreeSet<&str> = forward.sites.iter().flat_map(|s| &s.hands).map(|h| h.name.as_str()).collect();
+            assert!(handed.contains("x"), "{c}.forward keeps what it is handed: {:?}", forward.sites);
+        }
+    }
+    // a `forward` that says nothing of what it is handed holds what its calls hand it: the layer inside takes the `Tensor`
+    // the route is handed, through the base as in the direct form, in the program and in the library
+    let routes = [
+        "heads.based.UsesLooseDirect.forward",
+        "heads.based.UsesLooseBased.forward",
+        "heads.library.UsesOwnLoose.forward",
+        "heads.library.UsesLoose.forward",
+    ];
+    let plans = common::planned_routes(g, "composed-loose", None, &routes);
+    let direct = opened(&plans[routes[0]], None, "L.forward", &[("UsesLooseDirect", "R"), ("LooseDirect", "L")]);
+    assert!(direct.contains("line Tensor·x > R.forward/L.forward/Linear value"), "the direct form's layer takes the tensor: {direct:#?}");
+    let based = opened(&plans[routes[1]], Some("LooseBased.__call__"), "L.forward", &[("UsesLooseBased", "R"), ("LooseBased", "L")]);
+    assert_eq!(based, direct, "and so does the form through the base");
+    let own = opened(&plans[routes[2]], None, "L.forward", &[("UsesOwnLoose", "R"), ("OwnLoose", "L")]);
+    assert!(own.contains("line Tensor·x > R.forward/L.forward/Linear value"), "the program's loose layer takes the tensor: {own:#?}");
+    let lib = opened(&plans[routes[3]], Some("Loose.__call__"), "L.forward", &[("UsesLoose", "R"), ("Loose", "L")]);
+    assert_eq!(lib, own, "and so does the library's, through its base");
+    assert!(g.node("blocks.layers.Dense.body").is_some_and(|n| n.kind == NodeKind::Composition), "the library's container is kept");
+    let shaped = "ext:blocks.contracts.Shaped";
+    assert!(edge(g, "blocks.layers.Dense", shaped, EdgeKind::Inherits), "Dense inherits the class not read");
+    assert!(edge(g, shaped, "blocks.base.Component", EdgeKind::Inherits), "which inherits the base, as ty reads it");
+    assert_eq!(g.node(shaped).and_then(|n| n.defines.clone()), Some(vec![]), "and whose body defines no call, as ty reads it");
+}
+
+/// A module's call runs the instance's `forward` (`knowledge::PYTHON_CALL_RUNS`), so a class whose call reaches the module's
+/// is a route by its `forward`: one that inherits the module directly, one that inherits it through a base whose call hands
+/// on to the module's, one whose own call hands on, and one with a mixin that hands on, alike (#492). A class whose call
+/// hands nothing on runs no `forward` when called, and is no route by it: its own call (`Plain`), or one its order puts
+/// before the module's (`Diamond(Base, Stopper)`).
+#[test]
+fn composed_a_class_whose_call_hands_on_is_a_route_as_the_direct_form_is() {
+    let g = &composed().clean;
+    let entry = |c: &str| g.node(&format!("heads.based.{c}.forward")).is_some_and(|n| n.entry.is_some());
+    assert!(entry("Direct"), "the direct form is a route");
+    for c in ["Based", "Normed", "Whole", "Mixed", "Crossed"] {
+        assert_eq!(entry(c), entry("Direct"), "{c} is a route as the direct form is");
+    }
+    assert!(g.node("heads.library.LibMixed.forward").is_some_and(|n| n.entry.is_some()), "so is the mixin before the library's base");
+    for c in ["Plain", "Diamond"] {
+        assert!(!entry(c), "{c}'s call runs no forward, so it is no route by it");
+    }
+    assert!(
+        !g.node("heads.library.LibStop.forward").is_some_and(|n| n.entry.is_some()),
+        "nor is the class whose call the library's gate ends, as Diamond is not"
+    );
+    assert!(
+        !g.node("heads.library.Veiled.forward").is_some_and(|n| n.entry.is_some()),
+        "nor one whose call passes a class nothing read says the members of"
+    );
+    assert!(
+        !g.node("heads.library.Bound.forward").is_some_and(|n| n.entry.is_some()),
+        "nor one whose call is a function its base binds to the name"
+    );
+}
+
+/// What a call by name runs (`Site::runs`) is asked of the graph as read, and the graph the library's fiber keeps gives the
+/// same answer (#492, mathematics.md, "Method resolution order"): that a method is absent from the graph as drawn is no
+/// fact about its class, so for every call by name in a body that is drawn, of the program and of the library, and for
+/// every class its receiver may be, `flow::Runs` names the same functions on the graph as drawn as on the graph as read.
+/// `LibStop`'s mixin hands its call on along `LibStop`'s order to `Gate`'s, which the program reaches only through that
+/// call: the fiber keeps it, and the walk stops at it, as it does on the graph as read.
+#[test]
+fn composed_a_call_by_name_runs_on_the_graph_as_drawn_what_it_runs_on_the_graph_as_read() {
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/composed/python/clean");
+    let opts = Options::default();
+    let repo = atlas_engine::language::read(&at, &opts).expect("reads the pair");
+    let read = atlas_engine::parts::graph_as_read(&repo, &opts).expect("reads the pair whole");
+    let drawn = &composed().clean;
+    let (whole, cut) = (flow::Runs::of_graph(&read), flow::Runs::of_graph(drawn));
+    let mut bases: std::collections::HashMap<&str, Vec<&str>> = Default::default();
+    for e in read.edges.iter().filter(|e| e.kind == EdgeKind::Inherits) {
+        bases.entry(e.src.as_str()).or_default().push(e.dst.as_str());
+    }
+    let above = |c: &str| {
+        let (mut out, mut todo) = (BTreeSet::from([c.to_string()]), vec![c.to_string()]);
+        while let Some(x) = todo.pop() {
+            for b in bases.get(x.as_str()).into_iter().flatten() {
+                if out.insert(b.to_string()) {
+                    todo.push(b.to_string());
+                }
+            }
+        }
+        out
+    };
+    let classes: Vec<&str> = read.nodes.iter().filter(|n| n.kind == NodeKind::Class).map(|n| n.id.as_str()).collect();
+    let (mut asked, mut differ) = (BTreeSet::new(), vec![]);
+    for n in &drawn.nodes {
+        let Some(cls) = n.cls.as_deref() else { continue };
+        for s in n.sites.iter().filter(|s| !s.runs.is_empty() && s.on_receiver) {
+            for &c in classes.iter().filter(|c| above(c).contains(cls)) {
+                let (a, b) = (whole.on(s, c), cut.on(s, c));
+                asked.insert(format!("{} on {c}", n.id));
+                if a != b {
+                    differ.push(format!("{} on {c}: read {a:?}, drawn {b:?}", n.id));
+                }
+            }
+        }
+    }
+    assert!(asked.contains("heads.library.Mixin.__call__ on heads.library.LibStop"), "the mixin's call is asked on LibStop: {asked:?}");
+    assert!(differ.is_empty(), "a call by name runs on the graph as drawn what it runs on the graph as read:\n{}", differ.join("\n"));
+}

@@ -1101,6 +1101,7 @@ fn gives(ix: &Index) -> Vec<Finding> {
             continue;
         }
         let name = ix.label(&f.id);
+        let hands_on = f.sites.iter().any(|s| s.returned && !s.runs.is_empty());
         let more = users.len().saturating_sub(3);
         users.truncate(3);
         if more > 0 {
@@ -1112,9 +1113,16 @@ fn gives(ix: &Index) -> Vec<Finding> {
                 f,
                 format!("{name} gives back a value its callers use, and does not say what it is"),
                 vec![signature(f), format!("used by {}", list(&users))],
-                format!(
-                    "Without a return annotation, what its callers get has no type, and the route stops there. What does {name} give back?"
-                ),
+                match hands_on {
+                    // a call it returns as it is that runs a method of the receiver's by its name (`Site::runs`): the route
+                    // goes on through the method that runs, which the declaration does not show
+                    true => format!(
+                        "Without a return annotation, what its callers get is said only by the method it hands on to, which a reader of its declaration does not see. What does {name} give back?"
+                    ),
+                    false => format!(
+                        "Without a return annotation, what its callers get has no type, and the route stops there. What does {name} give back?"
+                    ),
+                },
             )
             .with("used_by", used_by),
         );
