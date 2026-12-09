@@ -1705,11 +1705,26 @@ call of a module runs the first `forward` along its class's order that comes bef
 `head.forward(x)`), and a class before `Module` that defines `__call__` itself is called through that. The library's
 word is a table (`knowledge::PYTHON_CALL_RUNS`), never a rule for every `__call__`: a class no such library class is
 above is called through its `__call__`, whatever else it names `forward`.
+A `__call__` that hands on to such a class's call (`return super().__call__(*args, **kwargs)`) runs, on the receiver,
+the method that class runs: a call by the method's name alone, which names no function but a name to look up along the
+order of the receiver's class. On a value of a known class it runs that class's `forward`; on one that may be `K` or any
+class below, the `forward` each of them runs, one alternative per class, named by the class it runs on (`Based.__call__`
+opens into `Based.forward`). It hands on what the call was handed (`*args` and `**kwargs` gather the call's arguments),
+and where its own signature says nothing of what it gives (`-> Any`), it gives what the method it runs gives. The
+library's method is no step of its own: the library says only which name runs. The order goes on through a class the
+reading does not reach: ty knows the bases of a library's class whose module Atlas has not read, and where such a class
+lies on the way from a class that is read to one that is (`Dense(Shaped)`, `Shaped(Component)`), it stands in the order
+as an outside class with the bases ty gives it, so that the builder, the passes that settle parameters, the library's
+fiber and the route walk one order.
 **Where.** `model::linearization`, `model::initializer_along`; `principles.rs` (`Index::mro`),
 `builder.rs` (`family`, `method_of`, `initializer_of`), `flow.rs` (`method_on`, `method_after`,
 `built_from`, `Step::named`, `Ix::step_of`, `Ix::runs_below`, `Runs`: what a call runs, asked by the route and by the passes that settle parameters and errors);
 the method a called instance runs in `pytypes.rs` (`Reader::runs_on_call`, `By::Runs`) and its receiver in `body.rs`
-(`Step::called`); the pair `modules/python`;
+(`Step::called`); the pair `modules/python`; a call by a method's name on the receiver in `python/body.rs`
+(`Body::by_name_on_receiver`, from `builder::runs_after`), on the site as `Site::runs`, run by `flow.rs` (`Ix::step_by_name`,
+`Ix::each_below`, `Ix::gives`) and kept by the library's fiber through the same `Runs` (`view.rs`, `Library::reach`); the
+bases ty knows of a class not read in `pytypes.rs` (`Said::lineage`), made edges in `python/passes.rs` (`lineage`); the
+pair `composed/python` (`heads.based`, `heads.library`; #492);
 Rust's supertraits in `rust/passes.rs` (`collect_impls`), its unit structs and calls through a trait in `rust/body.rs`
 (`Body::unit_struct`, `Body::on_first`).
 
