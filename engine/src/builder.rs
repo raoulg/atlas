@@ -185,7 +185,7 @@ impl GraphBuilder {
     }
 
     /// The import by the module `src`, written on `line`, of what `path` names, as a line to where that is written
-    /// (`written`); the first import of a name is the one kept.
+    /// (`written`); the first import of a name is the one kept. A star or a glob (`shop.core.*`) names the module.
     pub fn add_import(&mut self, src: &str, path: &str, line: u32, handed: &dyn Fn(&str, &str) -> Option<String>) {
         if let Some((dst, name)) = self.written(path, handed) {
             self.add(src, &dst, EdgeKind::Imports, name, vec![], Some(line));
@@ -195,11 +195,24 @@ impl GraphBuilder {
     /// Where the program writes what `path` names: the module or the definition it is, or, for a name the graph holds no piece
     /// of (a constant, an alias), the module that writes it and the name. A name a module hands on (`handed`: what it binds the
     /// name to) is one name with the one it hands on, so it is followed to where that is written, through however many hand it
-    /// on; a path into a definition (a variant, a member) names the definition.
+    /// on, and before the module that has the same name (`shop.core.settings`, where the package hands on `settings` of the
+    /// module `settings`); a path into a definition (a variant, a member) names the definition.
     fn written(&self, path: &str, handed: &dyn Fn(&str, &str) -> Option<String>) -> Option<(String, Option<String>)> {
-        let mut at = path.to_string();
+        let whole = path.strip_suffix(".*");
+        let mut at = whole.unwrap_or(path).to_string();
         let mut asked: HashSet<String> = HashSet::new();
-        while !self.nodes.contains_key(&at) {
+        loop {
+            if let Some(node) = self.nodes.get(&at) {
+                let named = at.rsplit_once('.').filter(|_| whole.is_none() && node.kind == NodeKind::Module);
+                let Some(next) = named.and_then(|(package, name)| handed(package, name)).filter(|next| !asked.contains(next)) else {
+                    return Some((at, None));
+                };
+                if next == at {
+                    return Some((at, None));
+                }
+                asked.insert(std::mem::replace(&mut at, next));
+                continue;
+            }
             let above = std::iter::successors(at.rsplit_once('.'), |(above, _)| above.rsplit_once('.')).map(|(above, _)| above);
             let holder = above.into_iter().find_map(|above| self.nodes.get(above))?;
             if holder.kind != NodeKind::Module {
@@ -213,7 +226,6 @@ impl GraphBuilder {
             let next = member.map_or(next.clone(), |member| format!("{next}.{member}"));
             asked.insert(std::mem::replace(&mut at, next));
         }
-        Some((at, None))
     }
 
     /// The union of two or more resolved `variants` that a signature writes in place, by the id its variants give it
@@ -1349,6 +1361,22 @@ fn settle_fails(nodes: &mut IndexMap<String, Node>, edges: &[Edge]) {
             s.fails = e;
         }
     }
+}
+
+/// The module a star or a glob brings a name from: the first of `stars`, the modules a module takes every name of, that `has` the
+/// name, or else is brought it in its turn (`theirs`, the stars of a module).
+pub(crate) fn brought<'m>(stars: &'m [String], has: &dyn Fn(&str) -> bool, theirs: &dyn Fn(&str) -> &'m [String]) -> Option<&'m str> {
+    let mut todo: Vec<&'m str> = stars.iter().rev().map(String::as_str).collect();
+    let mut met: HashSet<&str> = HashSet::new();
+    while let Some(s) = todo.pop() {
+        if has(s) {
+            return Some(s);
+        }
+        if met.insert(s) {
+            todo.extend(theirs(s).iter().rev().map(String::as_str));
+        }
+    }
+    None
 }
 
 /// A foreign type worth a place: a package's type that holds data. Not one of the language's

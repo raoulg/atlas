@@ -241,10 +241,14 @@ impl Cut {
         let without = |tests| known.iter().filter(|id| !counts(id, tests)).map(|id| id.to_string()).collect::<BTreeSet<String>>();
         let bare = without(true);
         let tests = without(false).difference(&bare).cloned().collect();
-        let doc = |id: &str| match parts.get(id).map(Vec::as_slice) {
-            Some([one]) => node(one).map(|n| n.doc.clone()),
-            Some(_) => None,
-            None => node(id.trim_end_matches('$')).map(|n| n.doc.clone()),
+        // a part is for what the one package it holds is for, else for what the package of its name is
+        let doc = |id: &str| {
+            let of = match parts.get(id).map(Vec::as_slice) {
+                Some([one]) => one,
+                Some(held) => held.iter().find(|held| named(held) == id)?,
+                None => id.trim_end_matches('$'),
+            };
+            node(of).map(|n| n.doc.clone())
         };
         let docs = known.iter().filter_map(|id| Some((id.to_string(), doc(id).filter(|d| !d.is_empty())?))).collect();
         Cut {

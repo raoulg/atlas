@@ -1,4 +1,7 @@
 #!/usr/bin/env node
+
+/** Module dependencies. */
+
 import { readFileSync } from "node:fs";
 
 import { type Parcel, readParcel } from "../parcels/index.js";

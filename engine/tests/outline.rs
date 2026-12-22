@@ -97,7 +97,9 @@ fn an_outline_tells_the_sides_apart_in_typescript() {
 }
 
 /// What a block is for is the first sentence its author wrote about it, wherever the author wraps it: the parcels' in each
-/// language, which goes on into the second line, and stops where the sentence does.
+/// language, which goes on into the second line, and stops where the sentence does. What stands before the tariff's and is no
+/// word about it does not hide it: a licence, a line to a tool, a title. A title of the imports is no word about the desk. A
+/// project is for what the package of its name is for, whatever stands beside that package.
 #[test]
 fn a_block_is_for_what_its_first_sentence_says() {
     for language in ["python", "rust", "typescript"] {
@@ -105,24 +107,37 @@ fn a_block_is_for_what_its_first_sentence_says() {
         assert_eq!(block(&o, "parcels").doc, "Parcels, and how a line of text says one.", "{language}");
         assert_eq!(block(&o, "tariff").doc, "What a parcel costs.", "{language}");
     }
+    let desk = post("typescript").clean;
+    let counter = desk.nodes.iter().find(|n| n.kind == NodeKind::Module && n.id.ends_with("counter")).expect("the desk's module");
+    assert_eq!(counter.doc, "");
+    let nested = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/outline/nested/clean");
+    let project = top(&analyze_repo(&[nested], &Options::default()).expect("reads both parts"));
+    assert_eq!(block(&project, "shop").holds, ["jobs", "shop"], "the project holds more than its package");
+    assert_eq!(block(&project, "shop").doc, "A shop: its orders, and the page that shows them.");
 }
 
 proptest! {
-    /// Where an author wraps a line says nothing: the first sentence is the same however its paragraph is wrapped, whatever
-    /// sentences, paragraphs and lists come after it, and nothing of it is left out.
+    /// Where an author wraps a line says nothing: the first sentence is the same however its paragraph is wrapped, whatever title
+    /// stands above it and whatever sentences, paragraphs and lists come after it, and nothing of it is left out: a point in a
+    /// name, in code or behind an abbreviation ends no sentence, and behind the last of a row of letters it does.
     #[test]
     fn a_first_sentence_is_one_however_it_is_wrapped(
-        words in proptest::collection::vec("[a-z]{1,8}(, [a-z]{2,5}|\\.[a-z]{2}| \\(e\\.g\\. [a-z]{3}\\)| `[A-Z][a-z]+\\.[a-z]+`)?", 1..14),
+        words in proptest::collection::vec("[a-z]{1,8}(, [a-z]{2,5}|\\.[a-z]{2}| \\(e\\.g\\. [a-z]{3}\\)| `[A-Z][a-z]+\\.[a-z]+`| `[a-z]+\\. [A-Z][a-z]+`| ``[a-z]`\\. [A-Z]``| (Dr|[A-Z])\\. [A-Z][a-z]+| et al\\. [A-Z][a-z]+| \\(?(Fig|No)\\. [0-9])?", 1..14),
+        title in prop_oneof![
+            Just(""), Just("# Parcels\n\n"), Just("post.parcels\n~~~~~~~~~~~~\n\n"), Just("Parcels\n-------\n"),
+            Just("=======\nParcels\n=======\n\n"),
+        ],
         breaks in proptest::collection::vec(any::<bool>(), 40),
+        last in prop_oneof![Just("it"), Just("N, S or V"), Just("S and V"), Just("`x.y.`")],
         ends in prop_oneof![Just("."), Just("!"), Just("?"), Just("")],
-        after in prop_oneof![Just(""), Just("\n\nMore of it."), Just("\n- a list"), Just("\n@param it"), Just("\n:param it: that")],
+        after in prop_oneof![Just(""), Just("\n\nMore of it."), Just("\n- a list"), Just("\n@param it"), Just("\n:param it: that"), Just("\nArgs:\n    it: that")],
         second in any::<bool>(),
     ) {
-        let sentence = format!("The {} of it{ends}", words.join(" "));
+        let sentence = format!("The {} of {last}{ends}", words.join(" "));
         let more = if second && !ends.is_empty() { " Then more of it." } else { "" };
         let mut at = breaks.iter().cycle();
         let wrapped: String = format!("{sentence}{more}").chars().map(|c| if c == ' ' && *at.next().unwrap() { '\n' } else { c }).collect();
-        prop_assert_eq!(atlas_engine::tree::first_sentence(&format!("\n{wrapped}{after}")), sentence);
+        prop_assert_eq!(atlas_engine::tree::first_sentence(&format!("\n{title}{wrapped}{after}")), sentence);
     }
 }
 
@@ -159,6 +174,29 @@ fn an_import_counts_where_it_is_the_only_trace_in_python() {
 #[test]
 fn an_import_counts_where_it_is_the_only_trace_in_rust() {
     an_import_counts_where_it_is_the_only_trace("rust");
+}
+
+/// What a package hands on is one name with where it is written, however it hands it on: by its name, by a star or a glob, and
+/// through as many modules as do. The till asks the shop's core for all it needs, and each name stands in the core's interface
+/// once, by where it is written. `settings` is the value and no module, though the module it is written in has the same name: the
+/// door names it there, the till where it is handed on, and it is one name with two uses. The shortcut's door takes every name
+/// of that module by a star, which names the module and no more. A name the package brings in and then sets itself is its own.
+#[test]
+fn a_name_handed_on_is_where_it_is_written() {
+    let written = |g: &Graph| -> BTreeMap<String, usize> {
+        let names = block(&top(g), "core").interface.iter().map(|n| (n.id.clone(), n.uses)).collect::<BTreeMap<_, _>>();
+        names.into_iter().map(|(id, uses)| (id.trim_start_matches("shop.core.").to_string(), uses)).collect()
+    };
+    let is = |names: &[(&str, usize)]| -> BTreeMap<String, usize> { names.iter().map(|(n, uses)| (n.to_string(), *uses)).collect() };
+    let (python, rust) = (common::pair("outline/handed/python"), common::pair("outline/handed/rust"));
+    let settings = ("settings.settings", 2);
+    let (all, one) = (("settings", 1), ("settings.settings", 1));
+    let clean = [("money.CURRENCY", 1), ("money.VAT", 1), ("money.Unpriced", 1), ("money.priced", 1), settings];
+    assert_eq!(written(&python.clean), is(&clean));
+    let shortcut = [("coins.CURRENCY", 1), ("VAT", 1), ("faults.Unpriced", 1), ("money.priced", 1), all, one];
+    assert_eq!(written(&python.shortcut), is(&shortcut));
+    assert_eq!(written(&rust.clean), is(&[("money.CURRENCY", 1), ("money.VAT", 1), ("money.Price", 1), settings]));
+    assert_eq!(written(&rust.shortcut), is(&[("coins.CURRENCY", 1), ("money.VAT", 1), ("amounts.Price", 1), all, one]));
 }
 
 /// What the world runs is counted apart: the command starts in the desk, which no block uses, so the desk opens nothing to
@@ -780,9 +818,9 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
     assert!(refined.into_inner() > 100, "the levels have finer ones");
 }
 
-/// What enters a place is what the rest of the program uses of the blocks in it: the interface of the closed block. An import that
-/// names no more than a package (`from shop import web`) ends at the package itself, which is the place and none of the blocks in
-/// it where its own module holds no code.
+/// What enters a place is what the rest of the program uses of the blocks in it: the interface of the closed block. What an import
+/// names of the package itself, no more than the package (`from shop import web`) or a constant written in its own module, is
+/// the place's and none of the blocks' in it where that module holds no code.
 #[test]
 fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
     on_every_program(|g, blocks| {
@@ -806,7 +844,8 @@ fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
             };
             let (mut whole, open) = (names(&o), names(&i));
             if home(g, &inside, id).is_none() {
-                whole.remove(id);
+                let its_own = |n: &String| n == id || n.rsplit_once('.').is_some_and(|(at, _)| at == id) && g.node(n).is_none();
+                whole.retain(|n, _| !its_own(n));
             }
             if whole != open {
                 return Err(format!("`{}` closed offers {whole:?}, open {open:?}", b.name));
@@ -1074,7 +1113,12 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
                 let says = |said: &str, name: &str, n: &Node| {
                     said.contains(name) || n.cls.as_ref().is_some_and(|c| said.contains(&last(c))) || said.contains(&n.name)
                 };
-                let (from, to) = user.span.unwrap_or((1, u32::MAX));
+                // an import is written on the line its edge says, and other code within the piece that uses
+                let imports = |e: &&atlas_engine::Edge| e.kind == EdgeKind::Imports && (&e.src, &e.dst, &e.via) == (src, dst, via);
+                let (from, to) = match kind {
+                    EdgeKind::Imports => g.edges.iter().find(imports).and_then(|e| e.line).map_or((0, 0), |line| (line, line)),
+                    _ => user.span.unwrap_or((1, u32::MAX)),
+                };
                 (only_imports || *kind != EdgeKind::Imports)
                     && says(&l.user, &last(src), user)
                     && says(&l.used, &named, used)
@@ -1144,8 +1188,10 @@ fn rows(section: &str) -> Vec<Vec<String>> {
 /// The text says the numbers and the names the data has, and no other, whatever words it puts around them. Every block stands in
 /// its place in the order; with what it is for, how much of it the others use, and the names it offers, those left out as
 /// a count, the entries by their number, the kinds of places, and each block it uses with how often. Of more blocks than a
-/// reader oversees, each stands on a line with what it is for and how much of it is used. Every cycle is said with its links,
-/// each with its number, its two pieces and where it is written. The diagram draws the same blocks, lines and links.
+/// reader oversees, each stands on a line with how often the others use it, which is all of its interface, how many of its
+/// functions they run, where it holds any, and what it is for: a block of types or of constants is used as much as another.
+/// Every cycle is said with its links, each with its number, its two pieces and where it is written. The diagram draws the same
+/// blocks, lines and links.
 fn says_the_outline(o: &Outline) -> Result<(), String> {
     let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
     let wrong = |what: String| Err(format!("{what}:\n{text}"));
@@ -1156,10 +1202,14 @@ fn says_the_outline(o: &Outline) -> Result<(), String> {
         let on_a_line = brief && !b.rest;
         let head = format!("{}{}", if on_a_line { "\n  " } else { "\n\n" }, b.name);
         let used = format!("{} of {}", b.open.used, b.open.of);
+        let uses: usize = b.interface.iter().map(|n| n.uses).sum();
         let after = |i: usize| {
             let rest = text[i + head.len()..].split('\n').next().unwrap_or_default();
             if on_a_line {
-                rest.starts_with("  ") && rest.trim_start().starts_with(&used)
+                let numbers = rest.strip_suffix(&b.doc).unwrap_or(rest).split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty());
+                let said: Vec<usize> = numbers.filter_map(|n| n.parse().ok()).collect();
+                let has = [uses, b.open.used, b.open.of];
+                rest.starts_with("  ") && said == has[..if b.open.of > 0 { 3 } else { 1 }]
             } else {
                 rest.is_empty() || rest.starts_with(" · ")
             }

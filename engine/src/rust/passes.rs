@@ -15,7 +15,7 @@ use super::module::{
     Module,
 };
 use super::paths::{Eval, Evaluated};
-use crate::builder::{foreign_type, ClassInfo, GraphBuilder};
+use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder};
 use crate::knowledge;
 use crate::model::{ext, EdgeKind, Entry, EntryKind, Node, NodeKind, Resolved};
 use crate::tree::{named_children, span, text, walk};
@@ -321,7 +321,7 @@ fn collect_use(n: TsNode, prefix: &[String], src: &[u8], out: &mut Vec<(String, 
 }
 
 /// The lines of the `use`s of the workspace's own code (`GraphBuilder::add_import`). A module hands on what it binds a name to,
-/// and what a glob brings of a module that defines the name.
+/// and what a glob brings of a module that has the name, defined there or handed on in its turn.
 fn add_uses(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
     const VALUES: &[&str] = &["const_item", "static_item", "type_item", "macro_definition"];
     let defines = |m: &Module, name: &str| {
@@ -330,7 +330,8 @@ fn add_uses(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
     };
     let handed = |module: &str, name: &str| {
         let m = modules.get(module)?;
-        let globbed = || m.wildcards.iter().find(|w| modules.get(*w).is_some_and(|w| defines(w, name))).map(|w| format!("{w}.{name}"));
+        let has = |w: &str| modules.get(w).is_some_and(|w| defines(w, name) || w.bindings.contains_key(name));
+        let globbed = || brought(&m.wildcards, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards)).map(|w| format!("{w}.{name}"));
         m.bindings.get(name).cloned().or_else(globbed).filter(|t| !ext::is(t))
     };
     for m in modules.values() {
@@ -371,7 +372,7 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
             }
         } else {
             if !test {
-                uses.push((id.clone(), line));
+                uses.push((format!("{id}.*"), line));
             }
             m.wildcards.push(id);
         }

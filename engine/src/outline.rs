@@ -569,6 +569,13 @@ impl Outline {
             }
         }
         let outlined = |b: usize| {
+            // what holds one piece is for what that is for, and a project beside its scripts for what the package of its name is
+            let block = &q.blocks[b];
+            let about = match block.holds.as_slice() {
+                _ if border == Some(b) => None,
+                [one] => Some(one),
+                held => held.iter().find(|id| **id == block.name),
+            };
             let interface = q.ranked(offers[b].iter().map(|(o, by)| (o, by.values().copied().collect())), |o, uses| Name {
                 name: q.said(o),
                 id: o.id(),
@@ -578,13 +585,10 @@ impl Outline {
             });
             Outlined {
                 name: name(b),
-                holds: q.blocks[b].holds.clone(),
+                holds: block.holds.clone(),
                 rest: border == Some(b),
                 packages: if border == Some(b) { pieces.beside(asked) } else { vec![] },
-                doc: match q.blocks[b].holds.as_slice() {
-                    [one] if border != Some(b) => node(one.trim_end_matches('$')).map_or(String::new(), |n| n.doc.clone()),
-                    _ => String::new(),
-                },
+                doc: about.and_then(|id| node(id.trim_end_matches('$'))).map(|n| n.doc.clone()).unwrap_or_default(),
                 interface,
                 open: Openness {
                     used: runs[b].len(),
@@ -749,7 +753,7 @@ impl Outline {
         let plural = if inner == 1 { "" } else { "s" };
         let inside = |l: &&Line| self.blocks.iter().all(|b| !b.rest || (b.name != l.from && b.name != l.to));
         let order = match (self.lines.iter().any(|l| inside(&l)), self.cycles.is_empty(), self.layers.len()) {
-            (false, ..) if inner > 1 => "None uses another.",
+            (false, ..) if inner > 1 => "Atlas follows no use between them.",
             (false, ..) => "",
             (_, true, _) => "Each uses only what stands below it.",
             (_, _, 1) => "They use one another (⇄), so none stands above another.",
@@ -758,7 +762,14 @@ impl Outline {
         let mut out = format!("{} · {inner} block{plural}\n", look.paint(Ink::Part, title));
         let opened =
             if self.asked.is_empty() { String::new() } else { format!("The one block of {} that is no test code, opened.", self.asked) };
-        let said = [opened.as_str(), order, "A number counts uses."].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        // a constant or an alias has no kind in the graph: no code uses it that Atlas follows, but each module that imports it
+        let values = self.blocks.iter().flat_map(|b| &b.interface).any(|n| n.kind.is_none());
+        let counts = if values {
+            "A number counts uses, and of a constant or an alias the modules that import it."
+        } else {
+            "A number counts uses."
+        };
+        let said = [opened.as_str(), order, counts].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
         out += &format!("{}\n", look.wrapped(Ink::Quiet, &said, 0, 0));
         if self.layers.len() > 1 || !self.cycles.is_empty() {
             out += "\n";
@@ -800,21 +811,27 @@ impl Outline {
         out + "\n" + &look.wrapped(Ink::Quiet, &self.way_on(), 0, 0) + "\n"
     }
 
-    /// Each block on a line: its name, how much of it the others use, and what it is for.
+    /// Each block on a line: its name, how often the others use it, how many of its functions they run, where it holds any, and
+    /// what it is for.
     fn briefly(&self, look: &Look) -> String {
         let blocks: Vec<&Outlined> = self.blocks.iter().filter(|b| !b.rest).collect();
-        let used = |b: &Outlined| format!("{} of {}", b.open.used, b.open.of);
+        let uses = |b: &Outlined| {
+            let times: usize = b.interface.iter().map(|n| n.uses).sum();
+            format!("{times} use{}", if times == 1 { " " } else { "s" })
+        };
+        let ran = |b: &Outlined| if b.open.of == 0 { String::new() } else { format!("{} of {}", b.open.used, b.open.of) };
         let widest = |said: &dyn Fn(&Outlined) -> usize| blocks.iter().map(|b| said(b)).max().unwrap_or(0);
-        let (names, numbers) = (widest(&|b| b.name.chars().count()), widest(&|b| used(b).chars().count()));
-        let mut out =
-            format!("\n{}\n\n", look.wrapped(Ink::Quiet, "Each with how many of its functions the others use, and what it is for:", 0, 0));
+        let names = widest(&|b| b.name.chars().count());
+        let (times, runs) = (widest(&|b| uses(b).chars().count()), widest(&|b| ran(b).chars().count()));
+        let about = "Each with how often the others use it, how many of its functions they run, and what it is for:";
+        let mut out = format!("\n{}\n\n", look.wrapped(Ink::Quiet, about, 0, 0));
         for b in blocks {
-            let (name, used) = (format!("{:<names$}", b.name), format!("{:>numbers$}", used(b)));
-            let at = names + numbers + 6;
+            let at = names + times + runs + 8;
             let line = format!(
-                "  {}  {}  {}",
-                look.paint(Ink::Part, &name),
-                look.paint(Ink::Count, &used),
+                "  {}  {}  {}  {}",
+                look.paint(Ink::Part, &format!("{:<names$}", b.name)),
+                look.paint(Ink::Count, &format!("{:>times$}", uses(b))),
+                look.paint(Ink::Quiet, &format!("{:>runs$}", ran(b))),
                 look.wrapped(Ink::Text, &b.doc, at, at)
             );
             out += &format!("{}\n", line.trim_end());
@@ -913,7 +930,7 @@ impl Outlined {
     /// The rest of the program by what of it uses the blocks or is used by them.
     fn around(&self) -> String {
         match self.packages.as_slice() {
-            [] => "nothing of it uses these blocks, or is used by them".to_string(),
+            [] => "Atlas follows no use between it and these blocks".to_string(),
             near => few(near.iter().map(|p| together(&p.name)).collect(), 12),
         }
     }

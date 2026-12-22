@@ -202,26 +202,38 @@ pub(super) fn attrs_of(item: TsNode, src: &[u8]) -> Vec<String> {
     out
 }
 
-/// What the `///` doc comment before an item says it is for (`first_sentence`).
-pub(super) fn doc_of(item: TsNode, src: &[u8]) -> String {
-    let mut lines = vec![];
-    let mut p = item.prev_named_sibling();
-    while let Some(c) = p {
-        match c.kind() {
-            "line_comment" => lines.extend(text(c, src).strip_prefix("///").map(str::trim)),
-            "attribute_item" | "block_comment" => {}
-            _ => break,
+/// What a comment documents, of the code after it (`///`, `/** .. */`) or of the module it stands in (`//!`, `/*! .. */`), as
+/// `mark` says (`/`, `!`): nothing where it is no such doc.
+fn documents(c: TsNode, src: &[u8], mark: char) -> Option<String> {
+    let block = if mark == '!' { '!' } else { '*' };
+    match c.kind() {
+        "line_comment" => Some(text(c, src).strip_prefix("//")?.strip_prefix(mark)?.trim().to_string()),
+        "block_comment" => {
+            let said = text(c, src).strip_prefix("/*")?.strip_prefix(block)?.strip_suffix("*/")?;
+            Some(said.lines().map(|l| l.trim()).map(|l| l.strip_prefix('*').map_or(l, str::trim)).collect::<Vec<_>>().join("\n"))
         }
-        p = c.prev_named_sibling();
+        _ => None,
     }
+}
+
+/// What the doc comment before an item says it is for (`first_sentence`).
+pub(super) fn doc_of(item: TsNode, src: &[u8]) -> String {
+    let above = std::iter::successors(item.prev_named_sibling(), |c| c.prev_named_sibling());
+    let mut lines: Vec<String> = above
+        .take_while(|c| matches!(c.kind(), "line_comment" | "block_comment" | "attribute_item"))
+        .filter_map(|c| documents(c, src, '/'))
+        .collect();
     lines.reverse();
     first_sentence(&lines.join("\n"))
 }
 
-/// What the `//!` comments a file opens with say it is for (`first_sentence`).
+/// What the doc comment a file opens with says it is for (`first_sentence`), whatever other comments and attributes stand before
+/// it.
 pub(super) fn module_doc(root: TsNode, src: &[u8]) -> String {
-    let opening = named_children(root).into_iter().map_while(|c| text(c, src).strip_prefix("//!").filter(|_| c.kind() == "line_comment"));
-    first_sentence(&opening.map(str::trim).collect::<Vec<_>>().join("\n"))
+    let opening = named_children(root).into_iter();
+    let opening = opening.take_while(|c| matches!(c.kind(), "shebang" | "line_comment" | "block_comment" | "inner_attribute_item"));
+    let docs = opening.map(|c| documents(c, src, '!')).skip_while(Option::is_none).map_while(|doc| doc);
+    first_sentence(&docs.collect::<Vec<_>>().join("\n"))
 }
 
 /// Top-level items, with inline `mod x { }` bodies flattened in.
