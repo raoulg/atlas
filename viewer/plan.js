@@ -3837,7 +3837,7 @@ const restCard = (b, side, w, size) => {
   const uses = p => b[side].get(p.holds[0]) || 0, near = b.packages.filter(uses).sort((x, y) => uses(y) - uses(x) || byText(x.name, y.name));
   const named = near.length ? near.map(p => p.name) : ["neither uses the other"];
   const x = size("title", LABEL.rest) + 18, inner = w - 2 * CARD.pad - x;
-  const text = packed(named.map(n => cutTo(n, inner - 50, t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
+  const text = packed(named.map(n => cutTo(n, inner - (named.length > 1 ? 50 : 0), t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
   return {w, h: 40, title: LABEL.rest, rest: true, rows: [{kind: "title", y: 8, h: 24, text: LABEL.rest, opens: 0}, {kind: "name", y: 12, h: 16, x, text}]};
 };
 // what holds of the order of a picture, in words: that each block uses only what stands below it, but for those of a cycle. It
