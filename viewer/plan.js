@@ -197,10 +197,9 @@ const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // quotiented to either side; in the overview, the program without its test code unless `tests` keeps it); its opened sets are order ideals of the code's hierarchies, each the
 // refinement of a quotient: parts into packages, packages into subpackages, steps into their bodies
 // (one call by its path through the route, or every call of a function), families into their
-// members, coarse places into their parts, directories into their files. What stands open until the reader closes it is
-// closed by name: a library's frame, around the types it makes. `compact` draws a route with each fact its steps share once
-// (`compactOf`)
-const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}, closed: {libraries: new Set()}};
+// members, coarse places into their parts, directories into their files, a library or a home of the program's own types into
+// its types. What is not named is closed. `compact` draws a route with each fact its steps share once (`compactOf`)
+const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
 const short = id => id.startsWith(ROOT) ? id.slice(ROOT.length) : id.replace(/^ext:/, "");
 const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", mutates:"types", variant:"types", inherits:"inherits"};
 
@@ -473,11 +472,10 @@ const libTitle = L => HOME_TITLE.get(L) || L;
 // them or more, since a frame around one type would only name it again. A route draws no library
 let LIBRARIES = null;
 const libFolds = L => (LIBRARIES?.get(L)?.size || 0) > 1;
-// the library whose closed box a type stands in: its library, where that is a box of its own and the reader has closed it
-// a library is one box until the reader opens it (`V.open.libraries`), as a picture opens at its coarsest; in a focus, whose
-// types are the signature of what the reader asked for, it is a frame until the reader closes it (`V.closed.libraries`)
-const libShut = L => (V.focus.size ? V.closed.libraries.has(L) : !V.open.libraries.has(L));
-const libOpen = (L, open) => { const [set, add] = V.focus.size ? [V.closed.libraries, !open] : [V.open.libraries, open]; if (add) set.add(L); else set.delete(L); };
+// a library is one box until the reader opens it (`V.open.libraries`), as a picture opens at its coarsest
+const libShut = L => !V.open.libraries.has(L);
+const libOpen = (L, open) => { if (open) V.open.libraries.add(L); else V.open.libraries.delete(L); };
+// the library whose closed box a type stands in: its library, where that is a box of its own and is closed
 const libClosed = t => { const L = LIBRARIES && t !== V.route && libraryOf(t); return L && libFolds(L) && libShut(L) ? L : null; };
 // a library's box has the id of a type, `lib:` and the library's name: closed, it is the box; open, the frame around its types
 const libBox = L => "lib:" + L;
@@ -517,6 +515,20 @@ const inUnit = (id, u) => { const m = byId.get(id)?.module ?? ""; return u.endsW
 const UNITS = (D.flow || {}).units || {tops: [], kids: {}};
 const unitsBelow = u => UNITS.kids[u] || [];
 const topUnits = part => (UNITS.tops.find(([p]) => p === part) || [null, []])[1];
+// the blocks of `F₀` that a name in focus names: the coarsest ones that hold its code and no other. A block names itself; a
+// package the hierarchy passes through names the blocks it is made of: a part's own package its children and its own code
+// (`pkg$`), the only child of a package the package around it. A name the code does not have names nothing
+const blocksNamed = name => {
+  if (/^(cls|fam):/.test(name)) return [name];
+  const lies = u => u === name || u === name + "$" || u.startsWith(name + "."), around = u => name.startsWith(u + ".") || name === u + "$";
+  const blocks = u => {
+    if (lies(u) || !around(u)) return lies(u) ? [u] : [];
+    const kids = unitsBelow(u), found = kids.flatMap(blocks);
+    return kids.length && kids.every((k, i) => found[i] === k) ? [u] : found;
+  };
+  return [...new Set(UNITS.tops.flatMap(([, us]) => us.flatMap(blocks)))];
+};
+const focusBlocks = () => new Set([...V.focus].flatMap(blocksNamed));
 const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
 const partOfUnit = u => { const m = [...byId.values()].find(n => n.kind === "module" && inUnit(n.id, u)); return m ? partOf(m) : partOf({}); };
 // the rest of the code around a focus is one block (`~rest`), drawn on both sides of the focus: as `~in` it hands data to
@@ -530,11 +542,18 @@ const isRest = u => u.startsWith("~");
 // packages in it (`focusBase`)
 let FOCUS = {rest: [], around: [], steps: new Set(), above: new Map()};
 // a block put in focus or let go of. A block inside the focus is already in it, so naming it narrows the focus to it: the
-// blocks around it leave the focus, as do the blocks inside one that is named
+// names whose blocks hold it leave the focus, as do the names of blocks inside it. A name of this block alone lets go of it
 const putInFocus = key => {
   if (V.focus.delete(key)) return;
-  for (const k of [...V.focus]) if (FOCUS.above.get(key)?.includes(k) || FOCUS.above.get(k)?.includes(key)) V.focus.delete(k);
-  V.focus.add(key);
+  const within = (a, b) => a === b || !!FOCUS.above.get(a)?.includes(b);
+  let alone = false;
+  for (const name of [...V.focus]) {
+    const blocks = blocksNamed(name);
+    if (!blocks.some(b => within(key, b) || within(b, key))) continue;
+    V.focus.delete(name);
+    alone ||= blocks.length === 1 && blocks[0] === key;
+  }
+  if (!alone) V.focus.add(key);
 };
 const neighbours = () => FOCUS.around;
 // a unit's routes: its entries, then its doors, what other units call in it
@@ -905,7 +924,7 @@ function routeTree() {
     // a focus: the packages chosen, each opened as before, and the rest of the code on either side
     if (V.focus.size) {
       const rest = r => ({id: "unit:" + r, open: false, kids: [], hue: null, choice: false});
-      return [...[...V.focus].filter(u => !/^(cls|fam):/.test(u)).sort().flatMap(u => unitNodes([u], partOfUnit(u))), rest("~in"), rest("~out")];
+      return [...[...focusBlocks()].filter(u => !/^(cls|fam):/.test(u)).sort().flatMap(u => unitNodes([u], partOfUnit(u))), rest("~in"), rest("~out")];
     }
     if (multi && !V.part) return PARTS.filter(p => !SIDE || held("p:" + p.id, n => partOf(n) === p.id)).map(p => { const open = V.open.parts.has(p.id); return {id: "part:" + p.id, open, kids: open ? unitNodes(topUnits(p.id), p.id) : [], hue: null, choice: false}; });
     const part = V.part || partOf({});
@@ -2672,8 +2691,7 @@ const openBlock = step => {
   return ["step", step, () => V.open.steps.add(step)];
 };
 const checkOpenings = (F, view, folded, opened = isOpenKey) => {
-  const faults = [], open = V.open, was = Object.fromEntries(["steps", "families", "units", "parts", "classes", "bases"].map(k => [k, new Set(open[k])])), shut = new Set(V.closed.libraries);
-  was.libraries = new Set(open.libraries);
+  const faults = [], open = V.open, was = Object.fromEntries(["steps", "families", "units", "parts", "classes", "bases", "libraries"].map(k => [k, new Set(open[k])]));
   const tries = [
     ...[...view.blocks.values()].filter(B => B.frame && !B.frame.synthetic).map(B => openBlock(B.frame.step)),
     ...[...new Set([...view.places.values()].filter(p => p.type && opens(p.type) && !open.families.has(p.type)).map(p => familyOf(p.type)))].map(f => ["family", f, () => open.families.add(f)]),
@@ -2681,7 +2699,7 @@ const checkOpenings = (F, view, folded, opened = isOpenKey) => {
   ];
   for (const [kind, what, apply] of tries) {
     try { apply(); const B = imageOf(F, opened, folded); for (const f of refines(view, B)) faults.push(`opening ${kind} ${what}: ${f}`); }
-    finally { for (const k of Object.keys(was)) open[k] = new Set(was[k]); V.closed.libraries = new Set(shut); }
+    finally { for (const k of Object.keys(was)) open[k] = new Set(was[k]); }
   }
   return faults;
 };
@@ -3064,8 +3082,9 @@ const overviewBase = () => {
 // The packages in focus are packages of `F₀`. The fiber over them is their functions with every place those make, take
 // or touch; a type stands in its kind, the box it has while its family is closed, so the fiber holds each kind it touches
 // whole. A library is a quotient of what the fiber holds, taken after it (fiber first, then the quotient, as a route takes
-// its families on its own fiber): a box of its own where the fiber holds two of its types or more. The rest of the code is every other function, each in the coarsest package of `F₀` that holds
-// no code in focus, and those packages in one frame, the rest. The focus's plan `F_U` is the fiber with the rest joined
+// its families on its own fiber): a box of its own where the fiber holds two of its types or more, and so is a home of the
+// program's own types where the fiber holds two of its families (mathematics.md, "The types of one home"). The rest of the
+// code is every other function, each in the coarsest package of `F₀` that holds no code in focus, and those packages in one frame, the rest. The focus's plan `F_U` is the fiber with the rest joined
 // to it by the lines `F₀` draws between them: a line of the rest to a place of the fiber, a call between the rest and the
 // fiber. What the rest does among itself is no line of the focus. A type's home is `F₀`'s, the smallest package that
 // holds every function of the program that makes or takes it: in a package of the focus it stands there, above one it
@@ -3075,10 +3094,10 @@ const overviewBase = () => {
 const focusBase = () => {
   const F0 = overviewBase(), fr = F0.frames;
   const unitAt = fid => (fr.get(fid)?.step.startsWith("unit:") ? fr.get(fid).step.slice(5) : null);
-  const focused = new Map();
+  const focused = new Map(), named = focusBlocks();
   const isFocused = fid => {
     if (!fid) return false;
-    if (!focused.has(fid)) focused.set(fid, V.focus.has(focusKey(fr.get(fid).step)) || isFocused(fr.get(fid).parent));
+    if (!focused.has(fid)) focused.set(fid, named.has(focusKey(fr.get(fid).step)) || isFocused(fr.get(fid).parent));
     return focused.get(fid);
   };
   // a frame holds the focus when a package of the focus lies in it or is it
@@ -3094,9 +3113,10 @@ const focusBase = () => {
   const mine = [...F0.pills.values()].filter(P => isFocused(P.parent));
   const kinds = new Set(mine.flatMap(P => [...P.D.keys(), ...P.C.keys()]).map(kindIn));
   const star = new Set([...F0.places.keys()].filter(k => kinds.has(kindIn(k))));
-  // the libraries of the fiber: each with the types of it the fiber holds
+  // the libraries and the homes of the fiber: each with the types of it the fiber holds
   LIBRARIES = new Map();
-  for (const k of star) { const t = F0.places.get(k)?.type, L = t && libraryOf(t); if (!L || L.startsWith("~")) continue; if (!LIBRARIES.has(L)) LIBRARIES.set(L, new Set()); LIBRARIES.get(L).add(t); }
+  for (const k of star) { const t = F0.places.get(k)?.type, L = t && libraryOf(t); if (!L) continue; if (!LIBRARIES.has(L)) LIBRARIES.set(L, new Set()); LIBRARIES.get(L).add(t); }
+  for (const [L, ts] of LIBRARIES) if (HOME_TITLE.has(L) && new Set([...ts].map(familyOf)).size < 2) LIBRARIES.delete(L);
   const pills = new Map();
   for (const P of F0.pills.values()) {
     if (isFocused(P.parent)) { pills.set(P.id, P); continue; }
@@ -3116,11 +3136,11 @@ const focusBase = () => {
     else if (apart(fid)) { const top = restTop(fid); frames.set(fid, top ? {...f, parent: rest} : f); if (top) tops.push(focusKey(f.step)); }
   }
   const places = new Map([...star].map(k => { const pl = F0.places.get(k); return [k, "home" in pl ? {...pl, home: isFocused(pl.home) ? pl.home : undefined} : pl]; }));
-  // the packages of the rest that share a type with the focus, each with the boxes of the types it shares
+  // the packages of the rest that share a type with the focus, each with the kinds of the types it shares, whatever is folded
   const shares = new Map();
   for (const P of pills.values()) {
     if (isFocused(P.parent)) continue;
-    const u = focusKey(fr.get(restOf(P.parent))?.step || ""), ts = [...P.D.keys(), ...P.C.keys()].filter(k => places.get(k)?.type).map(k => "t:" + placeOfType(places.get(k).type));
+    const u = focusKey(fr.get(restOf(P.parent))?.step || ""), ts = [...P.D.keys(), ...P.C.keys()].filter(k => places.get(k)?.type).map(kindIn);
     if (!shares.has(u)) shares.set(u, new Set());
     ts.forEach(t => shares.get(u).add(t));
   }
@@ -3194,8 +3214,7 @@ const routeBase = () => {
 };
 // ---- every picture is the image of one fine plan under the map that what is open defines ----
 // The view state `V` holds what the reader looks at (a route, the routes of a kind, the packages in focus, one part, the
-// test code or not), which decides the fine plan `F`, and what the reader has open (`V.open`) or closed (`V.closed`: the
-// libraries a focus draws as one box, where the overview's are closed until opened), which decides the map `q`.
+// test code or not), which decides the fine plan `F`, and what the reader has open (`V.open`), which decides the map `q`.
 // Each view is its plan, its map, and the map of its coarsest picture, on which the side of a place is decided; the picture is
 // `F/q`, made by the same `coarsen` for every view. What follows the image is a quotient of it or a way of drawing it: a closed
 // box of the code's hierarchy that can be opened stands even where nothing crosses its edge, siblings that draw alike are one

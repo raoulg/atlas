@@ -66,7 +66,7 @@ struct Plan {
 }
 
 /// The laws of the views, each by the word its marks carry and the flag `plans.mjs` is asked with.
-const VIEW_LAWS: [&str; 5] = ["overview", "focus", "kinds", "views", "ends"];
+const VIEW_LAWS: [&str; 6] = ["overview", "focus", "names", "kinds", "views", "ends"];
 
 fn read_plan(path: &Path) -> Plan {
     let text = std::fs::read_to_string(path).expect("reads the plan");
@@ -401,12 +401,23 @@ fn every_package_view_is_the_image_of_its_plan() {
 /// none, each call goes between the blocks of its ends, opening one more box refines the picture, the picture is a function
 /// of the set of open boxes, and every line of the picture the page draws ends at a box it draws; a package of the focus drawn
 /// closed has at its border the type boxes the overview draws at its border (`plans/focus-shapes`: four ranks of one tensor
-/// type, each named otherwise by the package that takes it); and a type box stands where the overview puts it: a type's
-/// home is a fact of `F₀`, the same in every view. All of it with the test code and without it.
+/// type, each named otherwise by the package that takes it), its libraries and the homes of the program's own types closed
+/// in both and opened in both; and a type box stands where the overview puts it: a type's home is a fact of `F₀`, the same
+/// in every view. All of it with the test code and without it.
 #[test]
 fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
     let fails = views_hold("focus");
     assert!(fails.is_empty(), "{} faults of the focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// Naming a package that is no block of `F₀` names the blocks of its code (mathematics.md, "One fine plan, every picture its
+/// image", the focus; #497): for every module of every program, every package around one and each part's own package, the
+/// focus on the name draws the picture of the focus on the outermost packages of `F₀` whose code goes by it, closed and
+/// opened, and such a block put in focus beside the name takes its place, since it was in focus already.
+#[test]
+fn a_name_in_focus_is_the_blocks_of_its_code() {
+    let fails = views_hold("names");
+    assert!(fails.is_empty(), "{} faults of the names in focus:\n{}", fails.len(), fails.join("\n"));
 }
 
 /// The routes of a kind are a fiber of the program (mathematics.md, "One fine plan, every picture its image", the routes

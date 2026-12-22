@@ -827,9 +827,6 @@ const viewData = () => {
   const open = {};
   for (const [k, set] of Object.entries(V.open)) if (set.size) open[k] = [...set];
   if (Object.keys(open).length) o.open = open;
-  const closed = {};
-  for (const [k, set] of Object.entries(V.closed)) if (set.size) closed[k] = [...set];
-  if (Object.keys(closed).length) o.closed = closed;
   return o;
 };
 function setView(o) {
@@ -842,7 +839,6 @@ function setView(o) {
   V.receivers = !!o.receivers;
   V.compact = !!o.compact;
   for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
-  for (const k of Object.keys(V.closed)) V.closed[k] = new Set((o.closed || {})[k] || []);
   entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
 }
 {
@@ -2017,11 +2013,10 @@ function crumbs() {
   // what a step runs on is said by its name; shown where the picture has such a step
   if (V.route && !DIFF && folding && (V.receivers || pictureRuns))
     fold("runs on, by name", !V.receivers, V.receivers ? "name a step by the value it runs on (model.forward), without a line from that value" : "draw a line from each value to the steps that run on it", () => { V.receivers = !V.receivers; });
-  if (V.focus.size && !V.route) for (const L of V.closed.libraries) fold(L, true, "open this library into its types", () => V.closed.libraries.delete(L));
   // a package of modules is opened by module or by base class: two quotients of the same functions, the reader's to pick
   if (!V.route) {
     const nested = u => !isRest(u) && !/^(cls|fam):/.test(u) && [...byId.values()].some(n => n.kind === "module" && !n.library && n.id.startsWith(u + "."));
-    for (const u of [...new Set([...V.focus, ...V.open.units, ...V.open.flat])].filter(u => V.open.flat.has(u) || nested(u))) {
+    for (const u of [...new Set([...focusBlocks(), ...V.open.units, ...V.open.flat])].filter(u => V.open.flat.has(u) || nested(u))) {
       const flat = V.open.flat.has(u);
       fold(`${unitLabel(u)} by base class`, flat, flat ? "group this package by module again" : "group this package's functions by the base class they keep the promise of, whatever file they are written in", () => { if (flat) V.open.flat.delete(u); else V.open.flat.add(u); });
     }
