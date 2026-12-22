@@ -1921,18 +1921,22 @@ ids of the hierarchy (a part, a package, a package's own code, a module, a class
 innermost of these that a block names. The outline asks nothing about where the blocks come from: a level of the
 hierarchy is one set of blocks, and a grouping someone proposes is another. The blocks are the values of one map, so no
 two go by one name and no piece stands in two: `web` beside `shop.web`, each by the fewest of its last names that tell it
-apart. Quotients compose: the outline of a coarser
-set of blocks is the outline of a finer one taken by the map between the two, its lines, its names and the functions
-others run all images of the finer ones. A use inside one block is no line. The blocks of a program are those the picture draws:
-its parts beside one another, the top level of a part, what stands in a package, and in a module its classes beside the
-module's own code. A variant of a sum stands in its sum, and a method in the module that writes it.
+apart. Quotients compose: the outline of a coarser set of blocks is the outline of a finer one taken by the map between the
+two, its lines, its names and the functions others run all images of the finer ones. A use inside one block is no line. The
+blocks of a program are those the picture draws: its parts beside one another, the top level of a part, what stands in a
+package, and in a module its classes beside the module's own code. A variant of a sum stands in its sum, and a method in the
+module that writes it. A quotient to one block has no lines and says nothing of the program, so a place that holds one block
+alone, that is no test code, is passed through to the first place in it that holds several.
 
 Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
 no level of the program puts in one: a path out of the place into one package outside and back from another would close a
-cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle.
-**Where.** `outline.rs`: `Outline::of` of a set of `Blocks`, which one constructor makes a map; `Pieces`, the finest cut there is, and `Pieces::by`, its quotient;
-`Hierarchy`, the blocks a program has. `atlas-code outline` and the MCP tool `outline` give it as text, as data and as a
+cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle. It is named by
+the packages in it that have a line to a block or from one, which is again a quotient of the same uses: by those packages,
+with the blocks taken as one.
+**Where.** `outline.rs`: `Outline::of` of a set of `Blocks`, which one constructor makes a map; `Pieces`, the finest cut there
+is, `Pieces::by`, its quotient, and `Pieces::beside`, what names the rest; `Hierarchy`, the blocks a program has.
+`atlas-code outline` and the MCP tool `outline` give it as text, as data and as a
 diagram; the laws are asked of every program under the pairs in `engine/tests/outline.rs`.
 
 ### Interface of a block
@@ -1941,18 +1945,24 @@ diagram; the laws are asked of every program under the pairs in `engine/tests/ou
 class (Currying: a class is the arrow it carries), a function or a class itself, a constant or an alias by the name an
 import brings, and a module only where an import that names no more is all the graph has. A method written in another block
 than its class (`impl Shape` in `draw`) is what that block holds of it, so it goes by itself, `Shape.draw`. The interface
-of a block is the set of those names, each with how often it is used and by whom. It
-belongs to the block and not to a line: two blocks that use the same name use one name of it. The names stand by how
-often they are used, equal ones by name. A block's interface is empty exactly where no line ends at it.
+of a block is the set of those names, each with how often it is used and by whom. It belongs to the block and not to a line:
+two blocks that use the same name use one name of it. The names stand by how often they are used, equal ones by name. A
+block's interface is empty exactly where no line ends at it.
 
 The *openness* of a block is how much of it the interface lets through: of the functions the block holds, those another
 block runs, by a call or by building a class, which runs the initializer that fills in the value, the class's own or a
 base's. Python's `Exercise(..)` and Rust's `Exercise::new(..)` say one thing, so each runs one function. What runs what is a
 relation between a piece of the code and a function, and a quotient keeps of it the pairs whose blocks differ, as it does
 of the uses. Openness counts functions and nothing else, so that both numbers count one kind of thing; a type that is only
-taken or held is in the interface and opens no function. A function the world runs (a command, a route, a name a package exports) is an entry; entries are counted
-apart and never added, since an entry nothing in the program calls is neither used by another block nor unused.
-**Where.** `outline.rs`: `Name`, what a use names in `Quotient::offered`; `Openness` over `Pieces::runs`, `Ways` for the entries.
+taken or held is in the interface and opens no function. A function the world runs (a command, a route, a name a package
+exports) is an entry; entries are counted apart and never added, since an entry nothing in the program calls is neither used
+by another block nor unused.
+
+What a block touches of the world is what its own code does there. Where that code is handed the place (`read_shelf(path)`),
+the callers that name it are the program's: a file only a test names is a place of the test, and the block touches the disk as
+a whole.
+**Where.** `outline.rs`: `Name`, what a use names in `Quotient::offered`; `Openness` over `Pieces::runs`, `Ways` for the
+entries, `touches`.
 
 ### One direction
 **What.** A directed graph without cycles. A preorder has a quotient that is a partial order, its strongly connected

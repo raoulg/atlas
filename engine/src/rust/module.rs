@@ -12,7 +12,7 @@ use tree_sitter::{Node as TsNode, Parser, Tree};
 use crate::builder::SigInfo;
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
-use crate::tree::{named_children, parent, text, walk, Wrappers};
+use crate::tree::{first_sentence, named_children, parent, text, walk, Wrappers};
 
 /// What hands on the value inside it: parentheses, a reference `&x`, a dereference `*x`, `x?` and
 /// `x.await`.
@@ -202,41 +202,26 @@ pub(super) fn attrs_of(item: TsNode, src: &[u8]) -> Vec<String> {
     out
 }
 
-/// The first line of the `///` doc comment before an item.
+/// What the `///` doc comment before an item says it is for (`first_sentence`).
 pub(super) fn doc_of(item: TsNode, src: &[u8]) -> String {
     let mut lines = vec![];
     let mut p = item.prev_named_sibling();
     while let Some(c) = p {
         match c.kind() {
-            "line_comment" if text(c, src).starts_with("///") => lines.push(text(c, src).trim_start_matches('/').trim().to_string()),
-            "attribute_item" | "line_comment" | "block_comment" => {}
+            "line_comment" => lines.extend(text(c, src).strip_prefix("///").map(str::trim)),
+            "attribute_item" | "block_comment" => {}
             _ => break,
         }
         p = c.prev_named_sibling();
     }
     lines.reverse();
-    lines.into_iter().find(|l| !l.is_empty()).unwrap_or_default()
+    first_sentence(&lines.join("\n"))
 }
 
-/// Leading `//!` comments of a file.
+/// What the `//!` comments a file opens with say it is for (`first_sentence`).
 pub(super) fn module_doc(root: TsNode, src: &[u8]) -> String {
-    for c in named_children(root) {
-        match c.kind() {
-            "line_comment" => {
-                let t = text(c, src);
-                if let Some(rest) = t.strip_prefix("//!") {
-                    let rest = rest.trim();
-                    if !rest.is_empty() {
-                        return rest.to_string();
-                    }
-                } else {
-                    return String::new();
-                }
-            }
-            _ => return String::new(),
-        }
-    }
-    String::new()
+    let opening = named_children(root).into_iter().map_while(|c| text(c, src).strip_prefix("//!").filter(|_| c.kind() == "line_comment"));
+    first_sentence(&opening.map(str::trim).collect::<Vec<_>>().join("\n"))
 }
 
 /// Top-level items, with inline `mod x { }` bodies flattened in.

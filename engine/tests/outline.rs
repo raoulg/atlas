@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use atlas_engine::look::Look;
-use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
+use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined, GLANCE};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::principles::check;
 use atlas_engine::{EdgeKind, EntryKind, Graph, Node, NodeKind, Options};
@@ -94,6 +94,36 @@ fn an_outline_tells_the_sides_apart_in_rust() {
 #[test]
 fn an_outline_tells_the_sides_apart_in_typescript() {
     an_outline_tells_the_sides_apart("typescript", "readParcel", &["Tariff"]);
+}
+
+/// What a block is for is the first sentence its author wrote about it, wherever the author wraps it: the parcels' in each
+/// language, which goes on into the second line, and stops where the sentence does.
+#[test]
+fn a_block_is_for_what_its_first_sentence_says() {
+    for language in ["python", "rust", "typescript"] {
+        let o = top(&post(language).clean);
+        assert_eq!(block(&o, "parcels").doc, "Parcels, and how a line of text says one.", "{language}");
+        assert_eq!(block(&o, "tariff").doc, "What a parcel costs.", "{language}");
+    }
+}
+
+proptest! {
+    /// Where an author wraps a line says nothing: the first sentence is the same however its paragraph is wrapped, whatever
+    /// sentences, paragraphs and lists come after it, and nothing of it is left out.
+    #[test]
+    fn a_first_sentence_is_one_however_it_is_wrapped(
+        words in proptest::collection::vec("[a-z]{1,8}(, [a-z]{2,5}|\\.[a-z]{2}| \\(e\\.g\\. [a-z]{3}\\)| `[A-Z][a-z]+\\.[a-z]+`)?", 1..14),
+        breaks in proptest::collection::vec(any::<bool>(), 40),
+        ends in prop_oneof![Just("."), Just("!"), Just("?"), Just("")],
+        after in prop_oneof![Just(""), Just("\n\nMore of it."), Just("\n- a list"), Just("\n@param it"), Just("\n:param it: that")],
+        second in any::<bool>(),
+    ) {
+        let sentence = format!("The {} of it{ends}", words.join(" "));
+        let more = if second && !ends.is_empty() { " Then more of it." } else { "" };
+        let mut at = breaks.iter().cycle();
+        let wrapped: String = format!("{sentence}{more}").chars().map(|c| if c == ' ' && *at.next().unwrap() { '\n' } else { c }).collect();
+        prop_assert_eq!(atlas_engine::tree::first_sentence(&format!("\n{wrapped}{after}")), sentence);
+    }
 }
 
 /// An import is the trace of a use: each name it brings counts where no code of the importing module uses what that name names,
@@ -755,35 +785,480 @@ fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
     });
 }
 
-/// The text and the diagram say the outline and no other: every block, every line with how often, and every cycle. The rest and
-/// the blocks stand in the text in the order the outline gives them.
+/// A place that holds one block alone, that is no test code, is passed through to the first place that holds several, and the
+/// answer says which was asked: it is what asking for that place gives. One block stands alone only where it holds none.
 #[test]
-fn the_text_and_the_diagram_say_the_outline() {
-    on_every_program(|g, blocks| {
-        let o = Outline::of(g, blocks);
-        let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
-        let mut at = 0;
-        for b in &o.blocks {
-            let head = format!("\n\n{}", b.name);
-            let ends = |i: usize| ["\n", " · "].iter().any(|after| text[i + head.len()..].starts_with(after));
-            let next = text[at..].match_indices(&head).map(|(i, _)| at + i).find(|i| ends(*i));
-            at = next.ok_or(format!("the text does not say `{}` in its place:\n{text}", b.name))?;
-            let said = text[at + 2..].split("\n\n").next().unwrap_or_default();
-            let uses = said.lines().find_map(|l| l.strip_prefix("  uses ")).unwrap_or_default();
-            let said: BTreeSet<&str> = uses.trim().split(", ").filter(|u| !u.is_empty()).collect();
-            let lines: Vec<String> = o.lines.iter().filter(|l| l.from == b.name).map(|l| format!("{} {}", l.to, l.uses)).collect();
-            if said != lines.iter().map(String::as_str).collect() {
-                return Err(format!("`{}` uses {lines:?}, and the text says {said:?}", b.name));
+fn a_place_of_one_block_is_that_block_opened() {
+    let mut passed = 0;
+    for (name, g) in graphs() {
+        let h = Hierarchy::of(g);
+        for blocks in whole(g) {
+            let opens = |b: &Block| h.inside(&b.holds[0]).is_ok_and(|inside| inside.blocks().len() > 1);
+            if let ([only], false) = (blocks.blocks(), blocks.tests()) {
+                assert!(!opens(only), "{name}, inside `{}`: `{}` stands alone, and holds blocks", blocks.of(), only.name);
+            }
+            if !blocks.asked().is_empty() {
+                assert_ne!(blocks.asked(), "", "{name}");
+                let place = h.inside(blocks.of()).expect("the place that is opened is one");
+                assert_eq!(place.blocks(), blocks.blocks(), "{name}: `{}` for `{}`", blocks.of(), blocks.asked());
+                passed += 1;
             }
         }
-        let count = |what: &str| diagram.lines().filter(|l| l.contains(what)).count();
-        let against = o.cycles.iter().flat_map(|c| &c.links).filter(|l| l.against).count();
-        if (count("[\""), count("-->"), count("linkStyle")) != (o.blocks.len(), o.lines.len(), against) {
-            return Err(format!("the diagram draws another outline:\n{diagram}"));
+    }
+    assert!(passed > 5, "the pairs hold places of one block: {passed}");
+}
+
+/// The way on opens the block that holds the most functions of those that hold blocks, and there is none only where no block holds
+/// any.
+#[test]
+fn the_way_on_opens_the_block_that_holds_the_most() {
+    let ways = std::sync::atomic::AtomicUsize::new(0);
+    on_every_program(|g, blocks| {
+        let h = Hierarchy::of(g);
+        let o = Outline::of(g, blocks);
+        let several = |id: &str| h.inside(id).is_ok_and(|inside| inside.blocks().len() > 1);
+        let whole = |b: &Outlined| {
+            let part = g.parts.iter().map(|p| &p.id).find(|id| **id == b.name);
+            if b.holds.len() == 1 {
+                Some(b.holds[0].clone())
+            } else {
+                part.cloned()
+            }
+        };
+        let most = o.blocks.iter().filter(|b| !b.rest && whole(b).is_some_and(|id| several(&id))).map(|b| b.open.of).max();
+        let Some(next) = &o.next else {
+            return most.map_or(Ok(()), |of| Err(format!("no way on, where a block of {of} functions holds blocks")));
+        };
+        ways.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let opened = h.inside(next).map_err(|why| format!("`{next}` opens nothing: {why}"))?;
+        let from = o.blocks.iter().find(|b| Some(b.open.of) == most && b.name == *next || whole(b).as_deref() == Some(next));
+        match from {
+            Some(b) if several(next) && Some(b.open.of) == most && !opened.blocks().is_empty() => Ok(()),
+            _ => Err(format!("`{next}` is not the block that holds the most of {:?}", names_of(&o.blocks))),
         }
-        match o.cycles.iter().find(|c| !text.contains(&c.blocks.join(" ⇄ "))) {
-            Some(c) => Err(format!("the text does not say the cycle {:?}:\n{text}", c.blocks)),
-            None => Ok(()),
+    });
+    assert!(ways.into_inner() > 100, "the places have a way on");
+}
+
+/// The rest of the program is named by what of it uses the blocks or is used by them, worked out from the uses that count, and by
+/// nothing else of it; no name of one is a block's.
+#[test]
+fn the_rest_is_named_by_what_has_a_use() {
+    let (named, left_out) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+    on_every_program(|g, blocks| {
+        let o = Outline::of(g, blocks);
+        let Some(rest) = o.blocks.iter().find(|b| b.rest) else { return Ok(()) };
+        let around =
+            Blocks::new("", rest.holds.iter().map(|id| Block { name: id.clone(), holds: vec![id.clone()] }).collect(), vec![], false);
+        let of = |id: &str| home(g, &around, id).map(|name| around.blocks().iter().find(|b| b.name == name).unwrap().holds[0].clone());
+        let inner = |id: &str| home(g, blocks, id).is_some_and(|b| b != rest.name);
+        let mut met: BTreeSet<String> = BTreeSet::new();
+        for (src, dst, ..) in counted(g, blocks.tests()) {
+            for (a, b) in [(&src, &dst), (&dst, &src)] {
+                met.extend(of(a).filter(|_| inner(b) && !inner(a)));
+            }
         }
+        named.fetch_add(met.len(), std::sync::atomic::Ordering::Relaxed);
+        left_out.fetch_add(rest.holds.len() - met.len(), std::sync::atomic::Ordering::Relaxed);
+        let said: BTreeSet<String> = rest.packages.iter().map(|p| p.holds.join(" ")).collect();
+        let names: BTreeSet<&str> = rest.packages.iter().map(|p| p.name.as_str()).chain(names_of(&o.blocks)).collect();
+        if said != met || names.len() != rest.packages.len() + o.blocks.len() {
+            return Err(format!("the rest is named by {:?}, and {met:?} have a use", rest.packages));
+        }
+        Ok(())
+    });
+    assert!(named.into_inner() > 100 && left_out.into_inner() > 100, "the pairs hold packages with a use and without one");
+}
+
+/// What the world runs of a block is what it runs of the code it holds: a command, a route, a name exported to other programs. A
+/// test, a class whose value runs and sketch code are ways into a picture, and no entry of a block.
+#[test]
+fn an_entry_is_what_the_world_runs() {
+    let apart = std::sync::atomic::AtomicUsize::new(0);
+    on_every_program(|g, blocks| {
+        let mut runs: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+        for n in g.nodes.iter().filter(|n| !n.library && (blocks.tests() || !atlas_engine::test_code(n, |id| g.node(id)))) {
+            let (Some(e), Some(b)) = (&n.entry, home(g, blocks, &n.id)) else { continue };
+            if [EntryKind::Test, EntryKind::Class, EntryKind::Prophecy].contains(&e.kind) {
+                apart.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                continue;
+            }
+            runs.entry((b.to_string(), format!("{:?}", e.kind))).or_default().push(e.label.clone());
+        }
+        let o = Outline::of(g, blocks);
+        let said: BTreeMap<(String, String), Vec<String>> =
+            o.blocks.iter().flat_map(|b| b.entries.iter().map(|w| ((b.name.clone(), format!("{:?}", w.kind)), w.labels.clone()))).collect();
+        if said == runs {
+            Ok(())
+        } else {
+            Err(format!("it says {said:?}, the code {runs:?}"))
+        }
+    });
+    assert!(apart.into_inner() > 100, "the pairs hold tests and classes whose values run");
+}
+
+/// A test is a way in from outside: the outermost level holds no block of test code alone, whatever the program keeps its tests
+/// beside.
+#[test]
+fn no_block_of_tests_stands_on_top() {
+    let mut beside = 0;
+    for (name, g) in graphs() {
+        let test = |b: &Block| {
+            let own = |n: &&Node| n.kind == NodeKind::Module && !n.library;
+            let held = |n: &&Node| b.holds.iter().any(|id| format!("{}.", n.id).starts_with(&format!("{}.", id.trim_end_matches('$'))));
+            let mut held = g.nodes.iter().filter(own).filter(held).peekable();
+            held.peek().is_some() && held.all(|n| n.test)
+        };
+        let h = Hierarchy::of(g);
+        let (of, top) = (h.top().of().to_string(), h.top());
+        assert!(!top.blocks().iter().any(test), "{name}: {:?}", top.blocks());
+        beside += usize::from(h.levels().iter().any(|l| l.of() == of && l.blocks().iter().any(test)));
+    }
+    assert!(beside > 5, "the pairs hold programs with their tests beside them: {beside}");
+}
+
+/// A place of a block is one its code names, or is handed by code that is no test's: what a test hands it is the test's own. The
+/// kind is touched all the same, as a whole where nothing else names a place.
+#[test]
+fn a_place_is_one_the_program_names() {
+    let handed = std::sync::atomic::AtomicUsize::new(0);
+    on_every_program(|g, blocks| {
+        let test = |id: &str| !blocks.tests() && g.node(id).is_some_and(|n| atlas_engine::test_code(n, |id| g.node(id)));
+        let mut kinds: BTreeMap<(&str, String), BTreeSet<String>> = BTreeMap::new();
+        for n in g.nodes.iter().filter(|n| !n.library && !test(&n.id)) {
+            let Some(b) = home(g, blocks, &n.id) else { continue };
+            // a place that is only looked at to decide a choice is that choice's
+            for (t, at) in n.touches.iter().map(|t| (t, t.drawn())).filter(|(_, at)| !at.test) {
+                let kind = at.place.kind().to_string();
+                let places = kinds.entry((b, kind.clone())).or_default();
+                let own = t.by.is_empty() || t.by.iter().any(|callers| !callers.names().any(test));
+                handed.fetch_add(usize::from(!own), std::sync::atomic::Ordering::Relaxed);
+                if own {
+                    let whole = ["w:Disk:in", "w:Disk:out", "w:open:process"].contains(&at.place.id.as_str());
+                    places.insert(if whole { kind } else { at.place.label });
+                }
+            }
+        }
+        for ((_, kind), places) in kinds.iter_mut().filter(|(_, places)| places.is_empty()) {
+            places.insert(kind.clone());
+        }
+        let o = Outline::of(g, blocks);
+        let said: BTreeMap<(&str, String), BTreeSet<String>> = o
+            .blocks
+            .iter()
+            .flat_map(|b| b.touches.iter().map(|k| ((b.name.as_str(), k.kind.clone()), k.places.iter().cloned().collect())))
+            .collect();
+        if said == kinds {
+            Ok(())
+        } else {
+            Err(format!("it says {said:?}, the code {kinds:?}"))
+        }
+    });
+    assert!(handed.into_inner() > 10, "tests of the pairs hand the program a place");
+}
+
+/// The file a shelf is read from: on the clean side the program names it and so does its outline, on the other only its test
+/// does, so the outline says the disk and no place of it.
+#[test]
+fn a_file_only_a_test_names_is_no_place() {
+    let p = common::pair("outline/tested");
+    for (g, places) in [(&p.clean, "File(shelf.txt)"), (&p.shortcut, "Disk(read_shelf.path)")] {
+        let o = top(g);
+        let touches = &block(&o, "shelf").touches;
+        assert_eq!(touches.iter().map(|k| (k.kind.as_str(), k.places.clone())).collect::<Vec<_>>(), [("Disk", vec![places.to_string()])]);
+    }
+    // the shortcut's desk lists whatever folder it runs in, which no word of it names: the disk as a whole
+    let o = top(&p.shortcut);
+    assert!(block(&o, "desk").touches.iter().any(|k| k.kind == "Disk" && k.places == ["Disk"]), "{:?}", block(&o, "desk").touches);
+}
+
+/// A class or a function holds no blocks: asked for by its name or its id, it is refused as what it is, with the module it stands
+/// in, which is one that opens.
+#[test]
+fn a_class_holds_no_blocks() {
+    let g = post("python").clean;
+    let h = Hierarchy::of(&g);
+    for (piece, what) in
+        [("Tariff", "class"), ("post.tariff.table.Tariff", "class"), ("read_parcel", "function"), ("Tariff.price", "method")]
+    {
+        let said = h.inside(piece).expect_err("it holds no blocks");
+        let module = if piece == "read_parcel" { "post.parcels.reader" } else { "post.tariff.table" };
+        assert!([piece, what, module].iter().all(|word| said.contains(word)) && h.inside(module).is_ok(), "{piece}: {said}");
+    }
+}
+
+/// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the
+/// other. An import tells it only where nothing but imports cross. The file and the line are where the using code stands. The
+/// links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles have a
+/// tie for the thinnest, and how many links only imports cross.
+fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usize), String> {
+    let (mut ties, mut imports) = (0, 0);
+    let last = |id: &str| id.rsplit(['.', ':']).next().unwrap_or(id).to_string();
+    for c in &o.cycles {
+        for l in &c.links {
+            let crossing: Vec<Use> = counted(g, blocks.tests())
+                .into_iter()
+                .filter(|(a, b, ..)| home(g, blocks, a) == Some(&l.from) && home(g, blocks, b) == Some(&l.to))
+                .collect();
+            let only_imports = crossing.iter().all(|u| u.2 == EdgeKind::Imports);
+            imports += usize::from(only_imports);
+            let tells = |(src, dst, kind, via): &Use| {
+                let (user, used) = (g.node(src).unwrap(), g.node(dst).unwrap());
+                let named = if *kind == EdgeKind::Imports { via.clone() } else { None }.unwrap_or_else(|| last(dst));
+                let says = |said: &str, name: &str, n: &Node| {
+                    said.contains(name) || n.cls.as_ref().is_some_and(|c| said.contains(&last(c))) || said.contains(&n.name)
+                };
+                let (from, to) = user.span.unwrap_or((1, u32::MAX));
+                (only_imports || *kind != EdgeKind::Imports)
+                    && says(&l.user, &last(src), user)
+                    && says(&l.used, &named, used)
+                    && Path::new(&user.file).ends_with(&l.file)
+                    && (from..=to.max(from)).contains(&l.line)
+            };
+            if l.uses != crossing.len() || !crossing.iter().any(tells) {
+                return Err(format!("{l:?} is told by none of {crossing:?}"));
+            }
+        }
+        let fewest = c.links.iter().map(|l| l.uses).min();
+        let thinnest: Vec<&str> = c.links.iter().filter(|l| Some(l.uses) == fewest).map(|l| l.from.as_str()).collect();
+        ties += usize::from(thinnest.len() > 1);
+        let against: Vec<&str> = c.links.iter().filter(|l| l.against).map(|l| l.from.as_str()).collect();
+        if against != if thinnest.len() == 1 { thinnest.clone() } else { vec![] } || !c.links.windows(2).all(|w| w[0].uses <= w[1].uses) {
+            return Err(format!("{:?} against the flow, the thinnest from {thinnest:?}", c.links));
+        }
+    }
+    Ok((ties, imports))
+}
+
+#[test]
+fn a_link_is_told_by_a_use_that_crosses_it() {
+    let (ties, imports) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
+    on_every_program(|g, blocks| {
+        let (tied, imported) = links_are_told(g, blocks, &Outline::of(g, blocks))?;
+        ties.fetch_add(tied, std::sync::atomic::Ordering::Relaxed);
+        imports.fetch_add(imported, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
+    });
+    let (ties, imports) = (ties.into_inner(), imports.into_inner());
+    assert!(ties > 0 && imports > 0, "the pairs hold a cycle of a tie, and a link of imports alone: {ties}, {imports}");
+}
+
+/// An import is written where its edge says: on the line that names what it brings, or that opens the statement that does, in
+/// every language whose reader draws imports.
+#[test]
+fn an_import_stands_on_its_line() {
+    let mut met: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut broken = vec![];
+    for (name, g) in graphs() {
+        for e in g.edges.iter().filter(|e| e.kind == EdgeKind::Imports) {
+            // the lines of a notebook are its cells', which its file wraps in JSON
+            let Some(src) = g.node(&e.src).filter(|n| !n.library && !n.file.ends_with(".ipynb")) else { continue };
+            let text = std::fs::read_to_string(&src.file).expect("reads the file of a module");
+            let extension = src.file.rsplit('.').next().unwrap_or_default();
+            let line = e.line.and_then(|l| text.lines().nth(l as usize - 1)).unwrap_or_default().trim_start();
+            let opens =
+                ["from ", "import ", "use ", "pub use ", "pub(crate) use ", "pub(super) use "].iter().any(|word| line.starts_with(word));
+            if !opens {
+                broken.push(format!("{name}: {} imports {} on {:?}: {line:?}", e.src, e.dst, e.line));
+            }
+            *met.entry(if extension == "rs" { "rust" } else { "python" }).or_default() += 1;
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+    assert!(["python", "rust"].iter().all(|l| met.get(l).is_some_and(|n| *n > 50)), "{met:?}");
+}
+
+/// What the text says of a block, taken apart: its rows, each what it lists.
+fn rows(section: &str) -> Vec<Vec<String>> {
+    let row = |l: &str| Some(l.strip_prefix("  ")?.split_once("  ")?.1.trim().split(", ").map(str::to_string).collect());
+    section.lines().skip(1).filter_map(row).collect()
+}
+
+/// The text says the numbers and the names the data has, and no other, whatever words it puts around them. Every block stands in
+/// its place in the order; with what it is for, how much of it the others use, and the names it offers, those left out as
+/// a count, the entries by their number, the kinds of places, and each block it uses with how often. Of more blocks than a
+/// reader oversees, each stands on a line with what it is for and how much of it is used. Every cycle is said with its links,
+/// each with its number, its two pieces and where it is written. The diagram draws the same blocks, lines and links.
+fn says_the_outline(o: &Outline) -> Result<(), String> {
+    let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
+    let wrong = |what: String| Err(format!("{what}:\n{text}"));
+    let inner = o.blocks.iter().filter(|b| !b.rest).count();
+    let brief = inner > GLANCE;
+    let mut at = 0;
+    for b in &o.blocks {
+        let on_a_line = brief && !b.rest;
+        let head = format!("{}{}", if on_a_line { "\n  " } else { "\n\n" }, b.name);
+        let used = format!("{} of {}", b.open.used, b.open.of);
+        let after = |i: usize| {
+            let rest = text[i + head.len()..].split('\n').next().unwrap_or_default();
+            if on_a_line {
+                rest.starts_with("  ") && rest.trim_start().starts_with(&used)
+            } else {
+                rest.is_empty() || rest.starts_with(" · ")
+            }
+        };
+        let found = text[at..].match_indices(&head).map(|(i, _)| at + i).find(|i| after(*i));
+        let Some(found) = found else { return wrong(format!("the text does not say `{}` in its place", b.name)) };
+        at = found + 1;
+        let section = text[found..].trim_start_matches('\n').split(if on_a_line { "\n" } else { "\n\n" }).next().unwrap_or_default();
+        if !section.lines().next().unwrap_or_default().ends_with(&b.doc) {
+            return wrong(format!("`{}` is for {:?}", b.name, b.doc));
+        }
+        if on_a_line {
+            continue;
+        }
+        let rows = rows(section);
+        // the first of `names`, each with its number, and those left out as a count
+        let lists = |names: &[(String, usize)], row: &Vec<String>| {
+            let (more, shown): (Vec<&String>, Vec<&String>) = row.iter().partition(|item| item.starts_with("+ "));
+            let left: usize = more.iter().filter_map(|m| m[2..].parse::<usize>().ok()).sum();
+            let same =
+                |(item, (name, uses)): (&&String, &(String, usize))| item.starts_with(name.as_str()) && item.ends_with(&format!(" {uses}"));
+            shown.len() + left == names.len() && shown.iter().zip(names).all(same)
+        };
+        let mut uses: Vec<(String, usize)> = o.lines.iter().filter(|l| l.from == b.name).map(|l| (l.to.clone(), l.uses)).collect();
+        uses.sort_by_key(|(_, uses)| std::cmp::Reverse(*uses));
+        let offers: Vec<(String, usize)> = b.interface.iter().map(|n| (n.name.clone(), n.uses)).collect();
+        for (what, names) in [("uses", uses), ("offers", if b.rest { vec![] } else { offers })] {
+            if !names.is_empty() && !rows.iter().any(|row| lists(&names, row)) {
+                return wrong(format!("`{}` {what} {names:?}", b.name));
+            }
+        }
+        if b.rest {
+            if !b.packages.iter().take(12).all(|p| section.contains(&p.name)) {
+                return wrong(format!("the rest is {:?}", b.packages));
+            }
+            continue;
+        }
+        if b.open.of > 0 && !rows.iter().any(|row| row[0].starts_with(&used)) {
+            return wrong(format!("`{}` is used {used}", b.name));
+        }
+        let numbers: Vec<String> = b.entries.iter().map(|w| format!("{} ", w.labels.len())).collect();
+        let counts = |row: &Vec<String>| row.len() == numbers.len() && row.iter().zip(&numbers).all(|(item, n)| item.starts_with(n));
+        if !numbers.is_empty() && !rows.iter().any(counts) {
+            return wrong(format!("`{}` has the entries {:?}", b.name, b.entries));
+        }
+        let places = |row: &Vec<String>| {
+            let says = |(item, k): (&String, &atlas_engine::outline::Kind)| item.starts_with(&k.kind) || k.places == [item.clone()];
+            row.len() == b.touches.len() && row.iter().zip(&b.touches).all(says)
+        };
+        if !b.touches.is_empty() && !rows.iter().any(places) {
+            return wrong(format!("`{}` touches {:?}", b.name, b.touches));
+        }
+    }
+    for c in &o.cycles {
+        if !text.contains(&c.blocks.join(" ⇄ ")) {
+            return wrong(format!("the cycle {:?} is not said", c.blocks));
+        }
+        let said = |l: &&atlas_engine::outline::Link| {
+            let (number, place) = (format!(" {} ", l.uses), format!("{}:{}", l.file, l.line));
+            let words = [&l.from, &l.to, &number, &l.user, &l.used, &place];
+            text.lines().any(|line| words.iter().all(|word| line.contains(word.as_str())))
+        };
+        let shown = c.links.iter().take_while(said).count();
+        let left = c.links.len() - shown;
+        if shown == 0 || left > 0 && !text.contains(&format!("\n  + {left}\n")) {
+            return wrong(format!("{shown} of the links {:?} are said", c.links));
+        }
+    }
+    let ends = text.trim_end().rsplit("\n\n").next().unwrap_or_default();
+    if o.next.as_ref().is_some_and(|next| !ends.contains(next)) || !o.asked.is_empty() && !text.contains(&o.asked) {
+        return wrong(format!("the way on is {:?}, and {:?} was asked", o.next, o.asked));
+    }
+    let count = |what: &str| diagram.lines().filter(|l| l.contains(what)).count();
+    let against = o.cycles.iter().flat_map(|c| &c.links).filter(|l| l.against).count();
+    if (count("[\""), count("-->"), count("linkStyle")) != (o.blocks.len(), o.lines.len(), against) {
+        return Err(format!("the diagram draws another outline:\n{diagram}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn the_text_and_the_diagram_say_the_outline() {
+    on_every_program(|g, blocks| says_the_outline(&Outline::of(g, blocks)));
+}
+
+/// A program of small modules, drawn by its uses: each a call of the function of a module, or an import of a constant of it.
+fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
+    let module = |i: usize| format!("m{i}");
+    let node = |id: String, kind: NodeKind, i: usize| Node {
+        name: id.rsplit('.').next().unwrap_or_default().to_string(),
+        id,
+        kind,
+        module: module(i),
+        file: format!("/subject/m{i}.py"),
+        span: Some((10 * i as u32 + 1, 10 * i as u32 + 9)),
+        doc: if i % 3 == 0 { String::new() } else { format!("What module {i} is for.") },
+        ..Default::default()
+    };
+    let line = |src: String, dst: String, kind: EdgeKind, via: Option<String>, line: Option<u32>| atlas_engine::Edge {
+        src,
+        dst,
+        kind,
+        via,
+        weight: None,
+        arms: vec![],
+        uses: false,
+        spelled: atlas_engine::Spelled::ByName,
+        line,
+    };
+    let nodes = (0..modules).flat_map(|i| [node(module(i), NodeKind::Module, i), node(format!("m{i}.f{i}"), NodeKind::Function, i)]);
+    let holds = (0..modules).map(|i| line(module(i), format!("m{i}.f{i}"), EdgeKind::Contains, None, None));
+    let uses = uses.iter().filter(|(a, b, _)| a != b && *a.max(b) < modules).map(|&(a, b, call)| {
+        if call {
+            line(format!("m{a}.f{a}"), format!("m{b}.f{b}"), EdgeKind::Calls, None, None)
+        } else {
+            line(module(a), module(b), EdgeKind::Imports, Some(format!("C{b}")), Some(10 * a as u32 + 2))
+        }
+    });
+    Graph {
+        root: "subject".into(),
+        project_root: "/subject".into(),
+        nodes: nodes.collect(),
+        edges: holds.chain(uses).collect(),
+        ..Default::default()
+    }
+}
+
+proptest! {
+    /// Of any program, whatever uses what in it and however many blocks it has: each link is told by a use that crosses it, and
+    /// the text and the diagram say what the outline has, a cycle of many links and a set of many blocks too.
+    #[test]
+    fn a_drawn_program_is_told_and_said(
+        modules in 1..22usize,
+        uses in proptest::collection::btree_set((0..6usize, 0..6usize, any::<bool>()), 0..24),
+    ) {
+        let g = drawn(modules, &uses);
+        let held: Vec<Block> = (0..modules).map(|i| Block { name: format!("m{i}"), holds: vec![format!("m{i}")] }).collect();
+        let blocks = Blocks::new("", held, vec![], false);
+        let o = Outline::of(&g, &blocks);
+        prop_assert_eq!(o.lines.iter().map(|l| l.uses).sum::<usize>(), uses.iter().filter(|(a, b, _)| a != b && *a.max(b) < modules).count());
+        let told = links_are_told(&g, &blocks, &o);
+        prop_assert!(told.is_ok(), "{:?}", told);
+        let said = says_the_outline(&o);
+        prop_assert!(said.is_ok(), "{}", said.unwrap_err());
+    }
+}
+
+/// How wide a terminal is says nothing: the text has the same words at every width, and what a block lists, a name with its number,
+/// is never broken over two lines.
+#[test]
+fn a_line_breaks_between_a_name_and_the_next() {
+    on_every_program(|g, blocks| {
+        let o = Outline::of(g, blocks);
+        let plain = o.text(&Look::plain());
+        for width in [30, 60, 100] {
+            let narrow = o.text(&Look { width: Some(width), ..Look::plain() });
+            if narrow.split_whitespace().ne(plain.split_whitespace()) {
+                return Err(format!("at {width}:\n{narrow}\nand on one line:\n{plain}"));
+            }
+            let items = plain.split("\n\n").flat_map(rows).flatten().filter(|item| item.ends_with(|c: char| c.is_ascii_digit()));
+            for item in items {
+                if !narrow.lines().any(|line| line.contains(&item)) {
+                    return Err(format!("`{item}` is broken at {width}:\n{narrow}"));
+                }
+            }
+        }
+        Ok(())
     });
 }

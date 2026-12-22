@@ -366,6 +366,7 @@ pub struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub span: Option<(u32, u32)>,
     pub module: String,
+    /// What it is for, in its author's words: the first sentence of its docstring or comment (`tree::first_sentence`).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub doc: String,
     /// Owning class, for methods.

@@ -30,7 +30,7 @@ use crate::pytypes::{Ty, Types};
 use crate::repo::Repo;
 use crate::tree::named_children;
 
-use module::{first_docline, is_main_guard, load_module, new_parser, package_of, Module, Own};
+use module::{doc_of, is_main_guard, load_module, new_parser, package_of, Module, Own};
 use passes::{array_types, collect_imports, collect_symbols, link, mark_exports, route_prefixes, star_imports};
 
 /// Whether a module runs as a program when it is run itself: `if __name__ == "__main__":` at its
@@ -316,7 +316,7 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
             file: crate::tree::path_str(&p),
             span: Some((1, m.tree.root_node().end_position().row as u32 + 1)),
             module: mid.clone(),
-            doc: first_docline(Some(m.tree.root_node()), &m.src),
+            doc: doc_of(Some(m.tree.root_node()), &m.src),
             is_pkg,
             // a module of a package that runs as a command, by `python -m`
             entry: runs_as_main(m.tree.root_node(), &m.src).then(|| Entry::new(EntryKind::Cli, format!("python -m {mid}"))),
@@ -376,7 +376,7 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
                 file: crate::tree::path_str(&p),
                 span: Some((1, m.tree.root_node().end_position().row as u32 + 1)),
                 module: mid.clone(),
-                doc: first_docline(Some(m.tree.root_node()), &m.src),
+                doc: doc_of(Some(m.tree.root_node()), &m.src),
                 entry,
                 ..Default::default()
             });
@@ -417,7 +417,7 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
                 file: crate::tree::path_str(&p),
                 span: Some((1, m.tree.root_node().end_position().row as u32 + 1)),
                 module: mid.clone(),
-                doc: first_docline(Some(m.tree.root_node()), &m.src),
+                doc: doc_of(Some(m.tree.root_node()), &m.src),
                 is_pkg,
                 ..Default::default()
             });
@@ -520,7 +520,7 @@ fn read_libraries(
                 file: crate::tree::path_str(&shown),
                 span: Some((1, m.tree.root_node().end_position().row as u32 + 1)),
                 module: mid.clone(),
-                doc: first_docline(Some(m.tree.root_node()), &m.src),
+                doc: doc_of(Some(m.tree.root_node()), &m.src),
                 is_pkg,
                 library: true,
                 ..Default::default()

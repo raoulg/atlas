@@ -16,7 +16,7 @@ use tree_sitter::{Node as TsNode, Parser, Tree};
 use crate::builder::{Declared, SigInfo};
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
-use crate::tree::{field_children, named_children, text, unquote, walk, Wrappers};
+use crate::tree::{field_children, first_sentence, named_children, text, unquote, walk, Wrappers};
 
 /// What hands on the value inside it: parentheses and `await`.
 pub(super) const WRAPPERS: Wrappers = &["parenthesized_expression", "await"];
@@ -302,16 +302,13 @@ fn quoted_values(lit: &str) -> Vec<&str> {
     out
 }
 
-pub(super) fn first_docline(body: Option<TsNode>, src: &[u8]) -> String {
-    let Some(body) = body else { return String::new() };
-    let Some(first) = named_children(body).into_iter().next() else { return String::new() };
-    if first.kind() != "expression_statement" {
-        return String::new();
-    }
-    match named_children(first).into_iter().next() {
+/// What the docstring a body opens with says it is for (`first_sentence`).
+pub(super) fn doc_of(body: Option<TsNode>, src: &[u8]) -> String {
+    let first = body.and_then(|body| named_children(body).into_iter().next()).filter(|s| s.kind() == "expression_statement");
+    match first.and_then(|s| named_children(s).into_iter().next()) {
         Some(s) if s.kind() == "string" => {
-            let raw = text(s, src).trim_matches(|c| c == '"' || c == '\'' || c == ' ' || c == '\n');
-            raw.lines().next().unwrap_or("").trim().to_string()
+            let written = text(s, src).trim_start_matches(|c: char| c.is_ascii_alphabetic());
+            first_sentence(written.trim_matches(['"', '\'']))
         }
         _ => String::new(),
     }
