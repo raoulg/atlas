@@ -1410,15 +1410,15 @@ there to draw. A folder that cuts a package names the blocks on its side of the 
 read whole by `serve`, and one project of it by the command line, which opens the same view without the part its graph
 is all of.
 
-Where the parts share no code, the two are one picture: the same boxes and lines, by the names the part has alone (two
-parts that hold one name hold it under where each lies, `parts::apart`, and a type two of them name alike is said with
-its module, `model::Shared`). A route of another part that it requests is an address in the world in both: `HTTP(part)`
-stands between the parts, on the overview that draws them side by side. Where they share code, as two crates of a
-workspace do, the part alone lacks what the other knows, on either side of the border. The part that uses the code holds
-it as a library: a type of the other part stands in the library's box, and in the fiber of the whole at its home among
-the program's own. The part whose code is used does not hold the classes the other composes its types into: in the whole
-such a type is of their family and stands where the family does, or is no data where the family is a door. And of a
-library both read, it lacks what only the other makes it read.
+The part read alone draws its fiber in the whole where nothing the picture shows of it is known only through another part:
+the same boxes and lines, by the names the part has alone (two parts that hold one name hold it under where each lies,
+`parts::apart`, and a type two of them name alike is said with its module, `model::Shared`). A route of another part that
+it requests is an address in the world in both: `HTTP(part)` stands between the parts, on the overview that draws them
+side by side. What a part alone lacks is seen on both sides of the border of two crates of a workspace. The one that uses
+the other's code holds it as a library: a type of the other part stands in the library's box, and in the fiber of the
+whole at its home among the program's own. The one whose code is used holds neither the classes the other composes its
+types into, whose family they are of in the whole, nor the paths the other hands its functions. And of a library each
+reads, a part alone holds what its own code reaches, the whole what any part's does, whether or not one uses another.
 
 A file of a revision, or of a vision, is asked about by its place in the tree: such a reading lies in a directory of its own,
 and a file lies in it where it lies in the repository (`changes::Laid`). So a folder holds what it held at either side of a

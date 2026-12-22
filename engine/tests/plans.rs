@@ -546,14 +546,15 @@ fn drawn_otherwise(repo: &Path, projects: &[&str]) -> Vec<String> {
     out
 }
 
-/// A part read alone and its fiber in the whole are one picture where the parts share no code (mathematics.md, "One fine
-/// plan, every picture its image", the focus; #497). So a folder draws the same boxes and lines wherever it is asked about:
-/// from the command line, which reads the project it lies in, and in the page of the whole repository, where the view names
-/// the part. Asked of every folder of each part of three repositories assembled from the pairs: of two Python projects, of
-/// a project in each of two languages, and of two whose web client requests the server's routes, an address in the world in
-/// both. Where they do share code the two differ, on both sides of the border: of a workspace of two crates, the one that
-/// uses the other's types reads them alone as a library's, and the one whose types are used does not know alone the class
-/// the other composes them into, whose family they are of in the whole.
+/// A part read alone draws its fiber in the whole where nothing the picture shows of it is known only through another part
+/// (mathematics.md, "One fine plan, every picture its image", the focus; #497). So a folder draws the same boxes and lines
+/// wherever it is asked about: from the command line, which reads the project it lies in, and in the page of the whole
+/// repository, where the view names the part. Asked of every folder of each part of three repositories assembled from the
+/// pairs: of two Python projects, of a project in each of two languages, and of two whose web client requests the server's
+/// routes, an address in the world in both. What is known only through another part makes the two differ, on both sides of
+/// the border: of a workspace of two crates, the one that uses the other's types reads them alone as a library's, and the
+/// one whose types are used does not know alone the class the other composes them into, whose family they are of in the
+/// whole.
 #[test]
 fn a_part_alone_draws_its_fiber_in_the_whole() {
     let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs");
