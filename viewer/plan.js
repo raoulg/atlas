@@ -3895,10 +3895,12 @@ const cardOf = (b, title, few, size) => {
     const chips = [...(starts.length ? [{glyph: "cmd", role: "doc", text: starts.map(startsSaid).join(" · ")}] : []), ...b.touches.map(t => ({glyph: t.glyph, role: "chip", text: placeSaid(t), places: t.places}))];
     if (chips.length) {
       y += 4;
-      const held = [];
+      const held = [], asks = c => Math.min(150, size(c.role, c.text));
       let x = 0;
       for (const [i, c] of chips.entries()) {
-        const text = cutTo(c.text, 150, t => size(c.role, t)), wide = CARD.chip + size(c.role, text), left = (chips.length - i - 1) * (CARD.sign + CARD.gap), fits = x + wide + left <= inner;
+        // a long name has the room those after it leave
+        const after = chips.slice(i + 1).reduce((n, d) => n + CARD.gap + CARD.chip + asks(d), 0), room = Math.max(150, inner - x - CARD.chip - after);
+        const text = cutTo(c.text, room, t => size(c.role, t)), wide = CARD.chip + size(c.role, text), left = (chips.length - i - 1) * (CARD.sign + CARD.gap), fits = x + wide + left <= inner;
         // a sign that stands in the row already says the kind, and stands for these places too
         const same = !fits && held.find(h => h.glyph === c.glyph && h.places);
         if (same) { same.places = [...same.places, ...c.places]; continue; }
