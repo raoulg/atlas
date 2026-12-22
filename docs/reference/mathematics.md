@@ -1387,25 +1387,27 @@ several parts has the parts for its coarsest blocks, and the fiber over one is a
 - a folder with code of several parts starts at the overview, where each part is a closed box;
 - in a program of one part, that part is the program: no part is named, and its fiber is the overview.
 
-A package that runs nothing, one of types or of constants, stands in the overview as a closed box, and no function of it is
-there for a focus to be the star of. So a folder, or a file, whose blocks run nothing starts at the overview, pointed at the
-box of its block where that is one, and at the overview alone where they are several or none. Blocks of test code alone are
-read with the test code (`V.tests`), without which `F₀` does not hold them.
+A package of types stands in the overview as a closed box, and has no function for a focus to be the star of. So a folder, or
+a file, whose blocks run nothing starts at the overview, pointed at the box of its block where that is one, and at the
+overview alone where they are several. A folder that defines neither a function nor a type, of constants or without code,
+names no block and starts at the overview too; without code it lies in the part whose project is around it. Blocks of test
+code alone are read with the test code (`V.tests`), without which `F₀` does not hold them.
 
 A folder is a set of the program's modules, never a program of its own, so the command line reads the project around it
 (`page::project_around`): its modules go by the names the program gives them, and the rest it exchanges types with is there
 to draw. A folder that cuts a package names the blocks on its side of the cut. A repository of several projects is read
 whole by `serve`, and one project of it by the command line, which opens the same view without the part its graph is all of.
-Where the part uses no code of another, the two are one picture: the same boxes and lines, by the names the part has alone
-(two parts that hold one name hold it under where each lies, `parts::apart`). A route of another part that it requests is an
-address in the world in both: `HTTP(part)` stands between the parts, on the overview that draws them side by side. Where it
-does use code of another, as a crate uses one of its workspace, the part read alone holds that code as a library: a type of
-the other part stands in the library's box, and in the fiber of the whole at its home among the program's own. The part
-alone lacks who else makes and takes that type, and, of a library both parts read, what only the other makes it read.
+Where the part uses no code of another, the two are one picture: the same boxes and lines, by the names the part has
+alone (two parts that hold one name hold it under where each lies, `parts::apart`, and a type two of them name alike is
+said with its module, `model::Shared`). A route of another part that it requests is an address in the world in both:
+`HTTP(part)` stands between the parts, on the overview that draws them side by side. Where it does use code of another,
+as a crate uses one of its workspace, the part read alone holds that code as a library: a type of the other part stands
+in the library's box, and in the fiber of the whole at its home among the program's own. The part alone lacks who else
+makes and takes that type, and, of a library both parts read, what only the other makes it read.
 
 A file of a revision, or of a vision, is asked about by its place in the tree: such a reading lies in a directory of its own,
 and a file lies in it where it lies in the repository (`changes::Laid`). So a folder holds what it held at either side of a
-comparison, a module that was deleted from it among the rest.
+comparison, a module deleted from it too.
 
 The plan `F_U` is the star of `U` in `F₀`:
 

@@ -148,7 +148,11 @@ fn asked(program: &Path, data: &str, budget: Option<usize>, args: &[&str]) -> BT
     // each asking has a file of its own: two tests ask one program the same question at once
     static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let nth = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let file = std::env::temp_dir().join(format!("atlas-plans-{}-{nth}-{name}-{budget:?}-{}.json", std::process::id(), args.join("")));
+    let file = std::env::temp_dir().join(format!(
+        "atlas-plans-{}-{nth}-{name}-{budget:?}-{}.json",
+        std::process::id(),
+        args.first().unwrap_or(&"")
+    ));
     std::fs::write(&file, data).expect("writes the data");
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut node = Command::new("node");
@@ -413,11 +417,106 @@ fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
 /// Naming a package that is no block of `F₀` names the blocks of its code (mathematics.md, "One fine plan, every picture its
 /// image", the focus; #497): for every module of every program, every package around one and each part's own package, the
 /// focus on the name draws the picture of the focus on the outermost packages of `F₀` whose code goes by it, closed and
-/// opened, and such a block put in focus beside the name takes its place, since it was in focus already.
+/// opened. A focus is the set of those blocks, so a shift-click does the same whether the set is given by the name or by its
+/// blocks: a block inside it narrows the focus to it, the block that is all of it is let go, and one of the rest is added.
 #[test]
 fn a_name_in_focus_is_the_blocks_of_its_code() {
     let fails = views_hold("names");
     assert!(fails.is_empty(), "{} faults of the names in focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// A part read alone and its fiber in the whole are one picture where it uses no code of another part (mathematics.md, "One
+/// fine plan, every picture its image", the focus; #497). So a folder draws the same boxes and lines wherever it is asked
+/// about: from the command line, which reads the project it lies in, and in the page of the whole repository, where the
+/// view names the part. Asked of every folder of each part of three repositories assembled from the pairs: of two Python
+/// projects, of a project in each of two languages, and of two whose web client requests the server's routes, an address in
+/// the world in both. The whole holds a name that two parts hold under where each lies.
+#[test]
+fn a_part_alone_draws_its_fiber_in_the_whole() {
+    use atlas_engine::sight::Sight;
+    use atlas_engine::story::{start, Start};
+    let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let top = std::env::temp_dir().join(format!("atlas-plans-parts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        let found = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path());
+        found.flat_map(|p| if p.is_dir() { files(&p) } else { vec![p] }).collect()
+    }
+    let copied = |from: &Path, to: &Path| {
+        for file in if from.is_dir() { files(from) } else { vec![from.to_path_buf()] } {
+            let at = to.join(file.strip_prefix(from).unwrap());
+            let at = if from.is_dir() { at } else { to.to_path_buf() };
+            std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+            std::fs::copy(file, at).unwrap();
+        }
+    };
+    // each repository by its projects, and what each holds, from the pairs
+    let repos = [
+        ("projects", ["shop", "billing"], vec![("shop", "folders/python/clean"), ("billing", "parts/python/clean/billing")]),
+        ("languages", ["backend", "frontend"], vec![("backend", "folders/python/clean"), ("frontend", "folders/typescript/clean")]),
+        (
+            "requests",
+            ["server", "client"],
+            vec![("server/pyproject.toml", "requests/pyproject.toml"), ("server/src", "requests/src"), ("client", "requests/clean")],
+        ),
+    ];
+    let mut faults = vec![];
+    for (name, projects, holds) in repos {
+        let repo = top.join(name);
+        // the stubs a project reads its library from, beside it and no code of the repository's
+        for (at, from) in holds.iter().chain(&[("typings", "folders/python/typings")]) {
+            copied(&tests.join("pairs").join(from), &repo.join(at));
+        }
+        std::fs::write(repo.join(".gitignore"), "typings/\n").unwrap();
+        let read = |dir: &Path| parts::analyze_repo(&[dir.to_path_buf()], &Options::default()).expect("reads the program");
+        let whole = read(&repo);
+        assert_eq!(whole.parts.len(), 2, "{name}: {:?}", whole.parts.iter().map(|p| &p.id).collect::<Vec<_>>());
+        // the view a place opens on, none where it is a route
+        let opens = |g: &atlas_engine::Graph, place: &Path| {
+            let place = std::fs::canonicalize(place).unwrap();
+            match start(g, &|f| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place)), false) {
+                Start::View(view) | Start::Box { view, .. } => Some(view),
+                Start::Overview => Some(Sight::default()),
+                Start::Route(_) => None,
+            }
+        };
+        // the pictures of views of one program, each by its view as JSON
+        let pictures = |dir: &Path, views: &BTreeSet<String>| {
+            let args: Vec<&str> = std::iter::once("--picture").chain(views.iter().map(String::as_str)).collect();
+            asked(dir, &data(dir), None, &args)
+        };
+        let said = |view: &Sight| serde_json::to_string(view).unwrap();
+        let mut asks: Vec<(PathBuf, &str, String, String)> = vec![];
+        let mut alone = BTreeMap::new();
+        for at in projects {
+            let dir = repo.join(at);
+            let own = read(&dir);
+            let folders: BTreeSet<PathBuf> =
+                files(&dir).iter().flat_map(|f| f.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>()).collect();
+            for place in folders.into_iter().filter(|p| p.starts_with(&dir)) {
+                // a folder without code is no place the graph can name the part of, and a route is one in both
+                if let (Some(a), Some(b)) = (opens(&own, &place), opens(&whole, &place).filter(|b| b.part.is_some())) {
+                    asks.push((place, at, said(&a), said(&b)));
+                }
+            }
+            let views = asks.iter().filter(|(_, of, _, _)| *of == at).map(|(_, _, a, _)| a.clone()).collect();
+            alone.insert(at, pictures(&dir, &views));
+        }
+        let together = pictures(&repo, &asks.iter().map(|(_, _, _, b)| b.clone()).collect());
+        assert!(asks.len() > 3, "{name}: {asks:?}");
+        for (place, at, a, b) in &asks {
+            let here = &alone[at][a].0;
+            let there: BTreeSet<String> = together[b].0.iter().map(|f| f.replace(&format!("{at}/"), "")).collect();
+            assert!(!here.is_empty(), "{name}: {} draws something", place.display());
+            if *here != there {
+                let says = |x: &BTreeSet<String>, y: &BTreeSet<String>| x.difference(y).cloned().collect::<Vec<_>>().join("; ");
+                let place = place.strip_prefix(&repo).unwrap().display();
+                faults.push(format!("{name}/{place}: alone it has {}, in the whole {}", says(here, &there), says(&there, here)));
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(&top);
+    assert!(faults.is_empty(), "{} faults of a part alone:\n{}", faults.len(), faults.join("\n"));
 }
 
 /// The routes of a kind are a fiber of the program (mathematics.md, "One fine plan, every picture its image", the routes

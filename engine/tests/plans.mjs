@@ -949,8 +949,9 @@ function foldOf(F0) {
 // focus). For every name of a module or of a package around one, and for each part's own package, the blocks are restated on the
 // modules, without the page's reading of the name: of the packages of `F₀`, the outermost ones whose every module that holds
 // code goes by the name (its own, `pkg$`, or below it). The focus on the name draws the picture of the focus on those blocks, a
-// name that is a block already the picture it is; and blocks and name let go of one another: a block put in focus beside the
-// name takes the name's place, since it was in focus already
+// name that is a block already the picture it is. A focus is the set, so a shift-click does the same however the set was named:
+// on a block inside the focus it narrows to that block, on the block that is all of it it lets go, and on one of the rest it
+// adds, where a package around some of the focus stands for those inside it
 function namingFaults() {
   const out = [], state = focus => ({...blank(), tests: true, focus: new Set(focus)});
   setState(state([])); M.plan();
@@ -959,21 +960,36 @@ function namingFaults() {
   const holds = new Set([...M.byId.values()].filter(n => n.kind !== "external" && !n.library && (n.kind !== "module" || n.touches?.length)).map(n => (n.kind === "module" ? n.id : n.module)));
   const by = (name, m) => (name.endsWith("$") ? m === name.slice(0, -1) : m === name || m.startsWith(name + "."));
   const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5))]);
-  for (const name of names) {
+  const blocksOf = name => {
     const whole = f => {
       const inside = mods.filter(m => by(f.step.slice(5), m)), coded = inside.filter(m => holds.has(m)), ask = coded.length ? coded : inside;
       return ask.length > 0 && ask.every(m => by(name, m));
     };
-    const taken = frames.filter(whole), blocks = taken.filter(f => !taken.some(g => g !== f && g.id === f.parent)).map(f => f.step.slice(5));
+    const taken = frames.filter(whole);
+    return taken.filter(f => !taken.some(g => g !== f && g.id === f.parent)).map(f => f.step.slice(5));
+  };
+  const frameOf = new Map(frames.map(f => [f.step.slice(5), f])), stepOf = new Map(frames.map(f => [f.id, f.step.slice(5)]));
+  const lies = (u, b) => { for (let f = frameOf.get(u); f; f = frameOf.get(stepOf.get(f.parent))) if (f.step.slice(5) === b) return true; return false; };
+  for (const name of names) {
+    const blocks = blocksOf(name);
     if (!blocks.length) continue;
     for (const open of [[], [...blocks, "~rest"]]) {
       const drawn = focus => { setState(withBoxes(state(focus), "open.units", open)); return pictureOf(M.plan()); };
       if (drawn([name]) !== drawn(blocks)) out.push(`the focus on ${name}${open.length ? ", opened," : ""} is not the picture of its blocks ${blocks.join(", ")}`);
     }
-    setState(state([name])); M.plan();
-    M.putInFocus(blocks[0]);
-    const left = [...V.focus].join(", "), want = blocks.length === 1 ? "" : blocks[0];
-    if (left !== want) out.push(`putting ${blocks[0]} in focus beside ${name}, which names ${blocks.join(", ")}, leaves ${left || "nothing"} in focus, not ${want || "nothing"}`);
+    const all = [...frameOf.keys()], one = f => all.filter(f).slice(0, 1);
+    const clicked = [
+      ...blocks, ...one(u => !blocks.includes(u) && blocks.some(b => lies(u, b))),
+      ...one(u => !blocks.some(b => lies(u, b) || lies(b, u))), ...one(u => !blocks.includes(u) && blocks.some(b => lies(b, u))),
+    ];
+    for (const named of [[name], blocks]) for (const key of clicked) {
+      setState(state(named)); M.plan();
+      M.putInFocus(key);
+      const left = [...new Set([...V.focus].flatMap(blocksOf))].sort().join(", ");
+      const inside = blocks.some(b => lies(key, b)), others = blocks.filter(b => !lies(b, key));
+      const want = (blocks.length === 1 && blocks[0] === key ? [] : inside ? [key] : [...new Set([...others, ...blocksOf(key)])]).sort().join(", ");
+      if (left !== want) out.push(`a shift-click on ${key} in the focus on ${blocks.join(", ")}, named ${named.join(", ")}, leaves ${left || "nothing"} in focus, not ${want || "nothing"}`);
+    }
   }
   setState(blank());
   return out;
@@ -1607,10 +1623,13 @@ function viewFaults() {
     for (const kind of kinds) for (const part of [null, ...parts]) bases.push({...blank(), kind, part, tests});
   }
   setState(blank()); M.plan();
-  const F0 = window.atlasPlan.fine, units = [...F0.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
+  const unitsDrawn = () => [...window.atlasPlan.fine.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
+  const units = unitsDrawn();
   for (const tests of [false, true]) for (const U of units.length <= 3 ? [...Array(1 << units.length).keys()].slice(1).map(m => units.filter((_, i) => m & (1 << i))) : [...units.map(u => [u]), ...[...Array(VIEW_SETS).keys()].map(() => drawSet(draw, units)).filter(u => u.length)]) bases.push({...blank(), focus: new Set(U), tests});
   if (units.length) for (const kind of kinds) bases.push({...blank(), kind, focus: new Set([units[0]])});
   for (const n of [...M.byId.values()].filter(n => n.entry)) bases.push({...blank(), route: n.id}, {...blank(), route: n.id, compact: true});
+  // a folder inside one part of several: a focus in the fiber over that part
+  for (const part of parts) { setState({...blank(), part}); M.plan(); for (const u of unitsDrawn().slice(0, 1)) bases.push({...blank(), part, focus: new Set([u])}); }
   const seen = new Map();
   for (const base of bases) {
     setState(base); M.plan();
@@ -1701,9 +1720,25 @@ function drawnBeside(route) {
   setState({...blank(), route});
   return {closed, open, compact, button: M.shapesFold(closed.ranks), config: M.receiverReads(route)};
 }
+// the picture of a view, as what is in it: each box by its id with the box it stands in, a box of types by its name too, and
+// each line and call by its two ends, with how many fine lines it stands for
+function inPicture(view) {
+  setState({...blank(), ...view, focus: new Set(view.focus || []), open: {...blank().open, ...view.open}});
+  const C = M.plan(), out = [];
+  for (const f of C.frames.values()) out.push(`frame ${f.id} in ${f.parent || "the picture"}`);
+  for (const [k, p] of C.places) out.push(`place ${k}${k.startsWith("t:lib:") ? ": " + p.label : ""}`);
+  for (const P of C.pills.values()) {
+    out.push(`box ${P.id} in ${P.parent || "the picture"}`);
+    for (const k of P.D.keys()) out.push(`line ${k} > ${P.id} × ${P.mult?.D.get(k) || 1}`);
+    for (const k of P.C.keys()) out.push(`line ${P.id} > ${k} × ${P.mult?.C.get(k) || 1}`);
+    for (const c of P.calls || []) out.push(`call ${P.id} > ${c}`);
+  }
+  return out;
+}
 if (routes[0] === "--drawn") said(Object.fromEntries(routes.slice(1).map(r => [r, drawnBeside(r)])));
 else if (routes[0] === "--own") said({"@own": {facts: ownArrows(), faults: []}});
 else if (routes[0] === "--views") said({"@views": {facts: [], faults: viewFaults()}});
+else if (routes[0] === "--picture") said(Object.fromEntries(routes.slice(1).map(v => [v, {facts: inPicture(JSON.parse(v)), faults: []}])));
 else if (routes[0] === "--ends") { const {faults, findings} = routeEnds(); said({"@ends": {facts: findings, faults}}); }
 else if (routes[0] === "--gives") said(Object.fromEntries(routes.slice(1).map(r => [r, {facts: givesOf(r), faults: []}])));
 else if (routes[0] === "--kinds") said({"@kinds": {facts: [], faults: kindFaults()}});

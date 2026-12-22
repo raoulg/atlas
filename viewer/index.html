@@ -381,7 +381,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <h2>Keys and clicks</h2>
     <div class="sub">what the page does not show by itself</div>
     <dl>
-      <dt><kbd>shift</kbd>-click a package</dt><dd>add it to the focus, or drop it (Flowchart)</dd>
+      <dt><kbd>shift</kbd>-click a package</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
       <dt>double-click a box</dt><dd>pin its lines; a second box adds its own. In the Type lattice: light its values in the Flowchart</dd>
       <dt>double-click empty space · <kbd>Esc</kbd></dt><dd>let go of the pinned lines</dd>
       <dt><kbd>space</kbd> over a box</dt><dd>its details and code over the picture; <kbd>space</kbd>, <kbd>Esc</kbd> or a click on the picture puts them away</dd>
@@ -829,8 +829,11 @@ const viewData = () => {
   if (Object.keys(open).length) o.open = open;
   return o;
 };
+// a view may name a route the program does not have: a link kept after its function went, an id written by hand. The view
+// stays the one asked for, so there is no picture of it, and the bar says so (`crumbs`)
+const nowhere = () => !!V.route && !byId.has(V.route);
 function setView(o) {
-  V.route = o.route && byId.has(o.route) ? o.route : null;
+  V.route = o.route || null;
   V.kind = o.kind || null;
   V.part = o.part || null;
   V.focus = new Set(o.focus || []);
@@ -841,8 +844,9 @@ function setView(o) {
   for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
   entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
 }
+const linkedView = () => (location.hash.match(/[#&]v=([^&]*)/) || [])[1];
 {
-  const linked = (location.hash.match(/[#&]v=([^&]*)/) || [])[1];
+  const linked = linkedView();
   try { if (linked) setView(JSON.parse(decodeURIComponent(linked))); else if (D.view) setView(D.view); } catch {}
 }
 if (resume?.state) setView(resume.state);
@@ -1567,7 +1571,7 @@ async function renderPlaat(mine) {
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = V.route ? `Route · ${entryTitle(V.route)}` : focused ? `Focus · ${[...V.focus].sort().map(unitLabel).join(", ")}` : (V.part ? `${V.part} by package` : multi ? `${PARTS.length} parts` : `${D.root} by package`) + (V.kind ? ` · the code of its ${KIND_LABEL[V.kind]} routes` : "");
   el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = V.route && compact ? `${short(V.route)} · what it finds at the top, what it leaves at the bottom · a value passed on stands on its line`
     : V.route ? `${short(V.route)} · what it finds on the left, what it leaves on the right · click a pill to open it, a frame's title to close it, double-click a box to pin its lines`
-    : focused ? "what is in focus, the types it takes and gives and the places it touches; the rest of the code on either side · shift-click a package or a class inside it to narrow the focus to it, one of the rest to add it"
+    : focused ? "what is in focus, the types it takes and gives and the places it touches; the rest of the code on either side · shift-click a package or a class inside it to narrow the focus to it, the whole of it to let it go, one of the rest to add it"
     : multi && !V.part ? "each part from what it finds to what it leaves; one part's requests are another's HTTP · click a part to open it"
     : "each package from what its own code finds to what it leaves, joined by the types that cross between packages; a dotted line where one calls another · click a package to open it, shift-click to focus on it, double-click a box to pin its lines";
   if (!pos.size) el("text", {class: "route-sub", x: 20, y: 70}, g).textContent = "No step on this route takes or hands on a place: it calls nothing that does. Pick another route.";
@@ -1975,7 +1979,8 @@ function crumbs() {
   const steps = [[D.root, "the whole program by package", home]];
   if (V.part) steps.push([`only ${V.part}`, "this part alone", () => { V.route = null; V.kind = null; V.focus.clear(); entrySel.value = "part:" + V.part; }]);
   if (V.kind) steps.push([`all ${KIND_LABEL[V.kind]} routes`, "every route of this kind", () => { V.route = null; V.open.steps.clear(); entrySel.value = "kind:" + V.kind; }]);
-  if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
+  if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
+  else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
   const focus = !V.route ? [...V.focus].sort() : [];
   if (focus.length === 1) {
     for (const u of [...(FOCUS.above.get(focus[0]) || [])].reverse()) steps.push([unitLabel(u), `focus on ${unitLabel(u)}`, () => { V.focus = new Set([u]); }]);
@@ -2078,7 +2083,7 @@ function focusPanel() {
   insp.innerHTML = "";
   insp.appendChild(html("div", "eyebrow", "focus"));
   insp.appendChild(html("h1", "name", V.focus.size ? [...V.focus].sort().map(unitLabel).join(", ") : "nothing in focus"));
-  insp.appendChild(html("div", "path", "shift-click a package or a class in the picture: inside the focus it narrows to it, outside it adds it"));
+  insp.appendChild(html("div", "path", "shift-click a package or a class in the picture: inside the focus it narrows to it, the whole focus it lets go of, outside it adds it"));
   const redraw = () => { plaatFit = true; render(); focusPanel(); };
   const inside = html("div", "links");
   for (const u of [...V.focus].sort()) { const b = html("button", "fn", `− ${unitLabel(u)}`); b.title = u; b.onclick = () => { V.focus.delete(u); redraw(); }; inside.appendChild(b); }
@@ -2370,6 +2375,7 @@ async function lightIn(id) {
 async function jumpTo(n) {
   select(n.id);
   if (view !== "plaat") return centre(n.id);
+  if (nowhere()) V.route = null;
   const kept = Object.fromEntries(Object.entries(V.open).map(([k, s]) => [k, new Set(s)]));
   const restore = () => { for (const k of Object.keys(V.open)) V.open[k] = kept[k]; };
   if (n.kind === "module" && V.route) {
@@ -2441,7 +2447,8 @@ async function render() {
   legend();
   const fitted = view === "plaat" && (plaatFit || !prevPos.size), foot = footHeight();
   try {
-    if (view === "plaat") { await renderPlaat(mine); } else if (view === "types") { renderTypes(); fit(); } else { await renderSig(); }
+    if (view === "plaat" && nowhere()) { scene.node().replaceChildren(); scene.node().classList.remove("busy"); PICTURE = {boxes: new Map(), lines: []}; }
+    else if (view === "plaat") { await renderPlaat(mine); } else if (view === "types") { renderTypes(); fit(); } else { await renderSig(); }
   } catch (err) { scene.node().classList.remove("busy"); fault(err); return; }
   if (mine !== renderSeq) return;
   // the path of a focus and the folds of a picture are facts of its plan (`focusBase`, `foldErrors`)
@@ -2793,8 +2800,9 @@ if (D.served) {
   const dl = document.querySelector("#keys dl");
   dl.append(html("dt", null, "alt-click a box or a line"), html("dd", null, "write a note on it for the agent (atlas-code serve); its answer shows once on the ring"));
 }
-// a link to a place (`#v=…&at=…`, the place of a note) points at it once the picture is drawn
-const linkedAt = lessonAt || decodeURIComponent((location.hash.match(/[#&]at=([^&]*)/) || [])[1] || "");
+// a link to a place (`#v=…&at=…`, the place of a note) points at it once the picture is drawn, and so does a page opened on
+// a place that is a box of its view (`atlas-code view <folder>` of types), until its address names another view
+const linkedAt = lessonAt || decodeURIComponent((location.hash.match(/[#&]at=([^&]*)/) || [])[1] || "") || (!resume && !linkedView() && D.at) || "";
 // a link to a file (`#…&file=`, by a node the file defines), else the file the page was opened on (`atlas-code view <file>`),
 // else the one the route starts in
 openedFile = resume?.file || byId.get(decodeURIComponent((location.hash.match(/[#&]file=([^&]*)/) || [])[1] || ""))?.file || D.file;

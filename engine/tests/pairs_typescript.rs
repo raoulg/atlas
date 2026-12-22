@@ -2236,8 +2236,8 @@ fn a_package_of_types_opens_on_its_box() {
     common::a_package_of_types_opens_on_its_box("typescript", "src/model");
 }
 
-/// A folder is pointed at where one box is all of it: of two modules of types side by side in it neither is, and of a
-/// folder of constants the picture has no block. Both open on the overview (`docs/reference/mathematics.md`, the focus).
+/// A folder is pointed at where one box is all of it: of two modules of types side by side in it neither is, and a folder
+/// of constants alone defines nothing a block is made of. Both open on the overview (`docs/reference/mathematics.md`, the focus).
 #[test]
 fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
     use atlas_engine::story::{start, Start};
@@ -2247,6 +2247,7 @@ fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
         ("package.json", "{ \"name\": \"shop\" }\n"),
         ("src/goods.ts", "export interface Item { name: string }\n"),
         ("src/sale.ts", "export interface Receipt { total: number }\n"),
+        ("tsconfig.json", "{ \"include\": [\"src\", \"tools\", \"limits\"] }\n"),
         ("limits/most.ts", "export const MOST = 20;\n"),
         ("tools/bill.ts", "import { Item } from \"../src/goods\";\nimport { Receipt } from \"../src/sale\";\n\nexport function bill(items: Item[]): Receipt {\n  return { total: items.length };\n}\n"),
     ] {
@@ -2254,6 +2255,7 @@ fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
         std::fs::write(dir.join(file), text).unwrap();
     }
     let g = analyze(&dir, &Options::default()).expect("reads the shop");
+    assert!(g.node("shop.tools.bill.bill").is_some() && g.node("shop.limits.most").is_some(), "the code around the types is read");
     let started = |place: &str| {
         let place = std::fs::canonicalize(dir.join(place)).unwrap();
         start(&g, &|f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place)), place.is_file())

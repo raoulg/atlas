@@ -541,19 +541,21 @@ const isRest = u => u.startsWith("~");
 // the focus last planned: the packages of its rest, those of them that share a type with it (the most first), and the
 // packages in it (`focusBase`)
 let FOCUS = {rest: [], around: [], steps: new Set(), above: new Map()};
-// a block put in focus or let go of. A block inside the focus is already in it, so naming it narrows the focus to it: the
-// names whose blocks hold it leave the focus, as do the names of blocks inside it. A name of this block alone lets go of it
+// what a shift-click on a block does to the focus, the set of its blocks whatever names it was given by. The block that is
+// all of it is let go; on a block inside it the focus narrows to that block; one of the rest is added, and a package around
+// some of the focus stands for those inside it
 const putInFocus = key => {
-  if (V.focus.delete(key)) return;
   const within = (a, b) => a === b || !!FOCUS.above.get(a)?.includes(b);
-  let alone = false;
+  const blocks = [...focusBlocks()];
+  if (blocks.length === 1 && blocks[0] === key) { V.focus.clear(); return; }
+  if (blocks.some(b => within(key, b))) { V.focus = new Set([key]); return; }
   for (const name of [...V.focus]) {
-    const blocks = blocksNamed(name);
-    if (!blocks.some(b => within(key, b) || within(b, key))) continue;
+    const named = blocksNamed(name), others = named.filter(b => !within(b, key));
+    if (others.length === named.length) continue;
     V.focus.delete(name);
-    alone ||= blocks.length === 1 && blocks[0] === key;
+    for (const b of others) V.focus.add(b);
   }
-  if (!alone) V.focus.add(key);
+  V.focus.add(key);
 };
 const neighbours = () => FOCUS.around;
 // a unit's routes: its entries, then its doors, what other units call in it
@@ -3072,7 +3074,8 @@ const overviewBase = () => {
   for (const [h, ts] of byHome) {
     if (new Set(ts.values()).size < 2) continue;
     const L = "~" + h;
-    HOME_TITLE.set(L, h ? frames.get(h)?.title || h : D.root);
+    // the home no frame draws is the program, or the part the picture is the fiber over
+    HOME_TITLE.set(L, h ? frames.get(h)?.title || h : V.part || D.root);
     LIBRARIES.set(L, new Set(ts.keys()));
     for (const [t, f] of ts) for (const x of [t, f, kindOf(t)]) HOMED.set(x, L);
   }
