@@ -758,6 +758,16 @@ fn prophecy_the_revelation_says_what_is_left() {
     assert!(revelation(&u).is_empty());
 }
 
+/// A union written in place with a prophecy among its variants leans on the prophecy.
+#[test]
+fn prophecy_a_union_with_a_prophecy_in_it_leans_on_the_prophecy() {
+    common::a_union_with_a_prophecy_in_it_leans_on_the_prophecy(
+        "typescript",
+        "src/index.ts",
+        "\nexport function kept(store: Sink | Store): void {\n  console.log(store);\n}\n",
+    );
+}
+
 /// A vision that is decided is written into the tree as prophecy: what it adds is marked in the
 /// language of its file, with the item it replaces, and the revelation then lists it. What exists
 /// is not touched, and a vision that changes what exists is refused.
@@ -1240,6 +1250,13 @@ fn layers_a_test_file_is_no_layer() {
         let layers: Vec<Finding> = findings(&g).into_iter().filter(|f| f.principle == "layers").collect();
         assert!(!asked(&g, "layers", "money") && layers.iter().all(|f| f.about.iter().all(|a| !in_money(&a.id))), "{side}: {layers:?}");
     }
+}
+
+/// A union written in place in two packages, or in one and named in another, is no dependence of one on the other: the desk
+/// pair (`tests/pairs/sums/desk/typescript`).
+#[test]
+fn layers_a_union_written_in_two_packages_is_no_cycle() {
+    common::a_union_written_in_place_is_used_as_its_variants("typescript");
 }
 
 // ---------- prophecy: what leans, and what a name names ----------

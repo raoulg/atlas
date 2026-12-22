@@ -30,7 +30,8 @@
 //! law (`overview`, `focus`, `kinds`, `views` or `ends`) finds. The test reports each and passes, and fails once it holds or is
 //! gone, so that the mark goes with the fix.
 
-use atlas_engine::{flow, parts, Options};
+use atlas_engine::model::sum;
+use atlas_engine::{flow, parts, EdgeKind, Node, Options};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -283,6 +284,42 @@ fn all_programs() -> (PathBuf, Vec<PathBuf>) {
         all.retain(|p| p.strip_prefix(&tests).is_ok_and(|r| r.starts_with(&only)));
     }
     (tests, all)
+}
+
+/// A sum written in place is its variants (`docs/reference/mathematics.md`, "Coproducts"), so a quotient sends it where it
+/// sends them: it stands in a module, a part or a library exactly when all its variants stand there, and no module holds
+/// it, nor any line of the code. So for each one of every program.
+#[test]
+fn a_sum_written_in_place_stands_where_all_its_variants_do() {
+    fn one<'a>(blocks: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+        let all: BTreeSet<&str> = blocks.collect();
+        (all.len() == 1).then(|| all.into_iter().next()).flatten().filter(|b| !b.is_empty())
+    }
+    let (tests, all) = all_programs();
+    // the sums of the programs, by whether the modules, and by whether the libraries, of their variants are one
+    let mut seen: BTreeSet<(&str, bool)> = BTreeSet::new();
+    for program in &all {
+        let name = program.strip_prefix(&tests).unwrap().display().to_string();
+        let g = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
+        let (nodes, libraries) = (g.index(), flow::of(&g).types.library);
+        for n in g.nodes.iter().filter(|n| sum::is(&n.id)) {
+            let variants: Vec<&Node> = sum::variants(&n.id).map(|v| nodes[v]).collect();
+            assert!(n.file.is_empty() && n.span.is_none(), "{name}: {} is of no line", n.id);
+            assert!(!g.edges.iter().any(|e| e.kind == EdgeKind::Contains && e.dst == n.id), "{name}: no module holds {}", n.id);
+            let module = one(variants.iter().map(|v| v.module.as_str()));
+            assert_eq!(n.module, module.unwrap_or(""), "{name}: the module of {}", n.id);
+            if let Some(part) = one(variants.iter().map(|v| v.part.as_str())) {
+                assert_eq!(n.part, part, "{name}: the part of {}", n.id);
+            }
+            let of = |id: &str| libraries.get(id).map_or("", String::as_str);
+            let library = one(variants.iter().map(|v| of(&v.id)));
+            assert_eq!(of(&n.id), library.unwrap_or(""), "{name}: the library of {}", n.id);
+            seen.extend([("module", module.is_some()), ("library", library.is_some())]);
+        }
+    }
+    if std::env::var("ATLAS_PLANS").is_err() {
+        assert_eq!(seen.len(), 4, "the programs hold sums over one module and several, of one library and of none: {seen:?}");
+    }
 }
 
 /// Every plan written down holds of the plan the viewer builds, and every picture of every route is the image of its

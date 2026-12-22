@@ -1121,6 +1121,16 @@ fn prophecy_the_revelation_says_what_is_left() {
     assert!(revelation(&u).is_empty());
 }
 
+/// A union written in place with a prophecy among its variants leans on the prophecy.
+#[test]
+fn prophecy_a_union_with_a_prophecy_in_it_leans_on_the_prophecy() {
+    common::a_union_with_a_prophecy_in_it_leans_on_the_prophecy(
+        "python",
+        "src/archive/app.py",
+        "\n\ndef kept(store: Sink | Store) -> None:\n    print(store)\n",
+    );
+}
+
 /// A vision that is decided is written into the tree as prophecy: what it adds is marked in the
 /// language of its file, with the item it replaces, and the revelation then lists it. What exists
 /// is not touched, and a vision that changes what exists is refused.
@@ -2006,6 +2016,13 @@ fn layers_a_test_inside_a_package_is_no_layer() {
     let test = |id: &str| s.node(id).is_some_and(|n| n.test || s.node(&n.module).is_some_and(|m| m.test));
     assert!(test("shop.orders.test_lines.boiled") && test("shop.conftest.cooked"));
     assert!(links.iter().all(|id| !test(id)), "{links:?}");
+}
+
+/// A union written in place in two packages, or in one and named in another, is no dependence of one on the other: the desk
+/// pair (`tests/pairs/sums/desk/python`).
+#[test]
+fn layers_a_union_written_in_two_packages_is_no_cycle() {
+    common::a_union_written_in_place_is_used_as_its_variants("python");
 }
 
 // ---------- prophecy: what leans, and what a name names ----------

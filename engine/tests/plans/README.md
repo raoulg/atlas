@@ -41,8 +41,8 @@ stands where the overview puts it (`focus-shapes` holds four ranks of one tensor
 package that takes it, and a class one package makes and another takes). In both, a library with two types or
 more in the plan is a box of its own: open, every box of its types stands in its frame, and the frame at the one home
 of its types; closed, it is one box `L · N types`, the image of the open picture under the quotient that merges its
-boxes, every other box where it was (`library-frame` holds torch tensors in four ranks, a bare `Tensor` and one
-numpy array, a library of one type; `library-frame-rust` two ndarray arrays).
+boxes, every other box where it was (`library-frame` holds torch tensors in four ranks, a bare `Tensor`, a union of
+two of them written in place, one numpy array, a library of one type, and a union over both libraries, which is of neither; `library-frame-rust` two ndarray arrays).
 
 ```bash
 cargo test -p atlas-engine --test plans -- --nocapture                              # every program

@@ -6,14 +6,22 @@
 //! law reads one program twice in one directory and compares the functions both readings hold as the graph's JSON
 //! writes them.
 //!
-//! The program is the package `shop`, with the library `tally` where its environment keeps it (`site-packages`, as
+//! The graph itself is a function of what the modules hold, never of the order they are read in (#391): modules are read in
+//! the order of their names, so a program whose modules trade names is read in another order, and its graph is the first
+//! one's with those names traded. That law is asked of programs `proptest` draws, written in Python and in TypeScript
+//! (`Drawn`).
+//!
+//! The program of the other laws is the package `shop`, with the library `tally` where its environment keeps it (`site-packages`, as
 //! `tests/fixture-lib`): `shop.orders` makes values no name holds and calls into `tally.count`, which calls into
 //! `tally.rows`, a module only the library calls.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-use atlas_engine::{analyze, Graph, Options};
+use atlas_engine::principles::check;
+use atlas_engine::{analyze, model, EdgeKind, Graph, NodeKind, Options};
+use proptest::prelude::*;
 
 const PROJECT: &str =
     "[project]\nname = \"shop\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n\n[tool.ty.environment]\nextra-paths = [\"site-packages\"]\n";
@@ -177,5 +185,207 @@ fn a_library_read_deeper_renames_no_value_of_a_function_it_keeps() {
     assert!(unnamed(standard) > 0, "standard makes values no name holds: {standard:#}");
     for (id, fact) in &was {
         assert_eq!(Some(fact), is.get(id), "{id} is the same function in both readings");
+    }
+}
+
+/// A type as a signature writes it: one type, a union of types in the order it writes them, or a name given to a union.
+#[derive(Clone, Debug)]
+enum Said {
+    One(usize),
+    Union(Vec<usize>),
+    Named(usize),
+}
+
+/// A program of the four modules `MODULES` in the package `flat`: types, names given to unions of them, and functions
+/// whose signatures say them, each in a module. A module imports what it writes of another and nothing else. No two names
+/// are given to one union: which of the two a union written in place is, the code does not say.
+#[derive(Clone, Debug)]
+struct Drawn {
+    types: Vec<usize>,
+    names: Vec<(usize, Vec<usize>)>,
+    functions: Vec<(usize, Vec<Said>, Said)>,
+}
+
+const MODULES: [&str; 4] = ["north", "east", "south", "west"];
+
+/// The languages with a union a signature writes in place.
+const LANGUAGES: [&str; 2] = ["python", "typescript"];
+
+/// A union of two or three of `types` types, written in some order.
+fn union(types: usize) -> impl Strategy<Value = Vec<usize>> {
+    proptest::sample::subsequence((0..types).collect::<Vec<_>>(), 2..=3).prop_shuffle()
+}
+
+fn drawn() -> impl Strategy<Value = Drawn> {
+    let types = proptest::collection::vec(0..MODULES.len(), 3..7);
+    let named = types.prop_flat_map(|types| {
+        let names = proptest::collection::vec((0..MODULES.len(), union(types.len())), 0..3);
+        (Just(types), names)
+    });
+    named.prop_flat_map(|(types, mut names)| {
+        let mut seen = BTreeSet::new();
+        names.retain(|(_, u)| seen.insert(u.iter().copied().collect::<BTreeSet<_>>()));
+        let (n, k) = (types.len(), names.len());
+        let said = move || {
+            let name = if k > 0 { (0..k).prop_map(Said::Named).boxed() } else { (0..n).prop_map(Said::One).boxed() };
+            prop_oneof![2 => (0..n).prop_map(Said::One), 4 => union(n).prop_map(Said::Union), 1 => name]
+        };
+        let functions = proptest::collection::vec((0..MODULES.len(), proptest::collection::vec(said(), 0..3), said()), 1..7);
+        (Just(types), Just(names), functions).prop_map(|(types, names, functions)| Drawn { types, names, functions })
+    })
+}
+
+impl Drawn {
+    /// The modules each module names something of: the module of each type and of each name its text writes.
+    fn names_of(&self, module: usize) -> BTreeSet<(usize, String)> {
+        let mut out = BTreeSet::new();
+        let union = |ts: &[usize]| ts.iter().map(|t| (self.types[*t], format!("T{t}"))).collect::<Vec<_>>();
+        for (_, ts) in self.names.iter().filter(|(m, _)| *m == module) {
+            out.extend(union(ts));
+        }
+        for (_, takes, gives) in self.functions.iter().filter(|(m, _, _)| *m == module) {
+            for said in takes.iter().chain([gives]) {
+                match said {
+                    Said::One(t) => out.extend(union(&[*t])),
+                    Said::Union(ts) => out.extend(union(ts)),
+                    Said::Named(a) => out.extend([(self.names[*a].0, format!("A{a}"))]),
+                }
+            }
+        }
+        out.retain(|(m, _)| *m != module);
+        out
+    }
+
+    /// The text of `module` in `language`, the modules called `called`. What it imports stands in the order of the names it
+    /// imports, so that a module's text keeps its lines whatever the others are called.
+    fn text(&self, language: &str, module: usize, called: &[&str; 4]) -> String {
+        let python = language == "python";
+        let union = |ts: &[usize]| ts.iter().map(|t| format!("T{t}")).collect::<Vec<_>>().join(" | ");
+        let said = |s: &Said| match s {
+            Said::One(t) => format!("T{t}"),
+            Said::Union(ts) => union(ts),
+            Said::Named(a) => format!("A{a}"),
+        };
+        let mut imports: Vec<(String, usize)> = self.names_of(module).into_iter().map(|(m, name)| (name, m)).collect();
+        imports.sort();
+        let mut out = String::new();
+        for (name, m) in imports {
+            out += &match python {
+                true => format!("from flat.{} import {name}\n", called[m]),
+                false => format!("import type {{ {name} }} from \"./{}.js\";\n", called[m]),
+            };
+        }
+        for (t, _) in self.types.iter().enumerate().filter(|(_, m)| **m == module) {
+            out += &if python { format!("class T{t}:\n    pass\n") } else { format!("export class T{t} {{\n  readonly t{t} = {t};\n}}\n") };
+        }
+        for (a, (_, ts)) in self.names.iter().enumerate().filter(|(_, (m, _))| *m == module) {
+            out += &if python { format!("A{a} = {}\n", union(ts)) } else { format!("export type A{a} = {};\n", union(ts)) };
+        }
+        for (f, (_, takes, gives)) in self.functions.iter().enumerate().filter(|(_, (m, _, _))| *m == module) {
+            let params = takes.iter().enumerate().map(|(i, s)| format!("p{i}: {}", said(s))).collect::<Vec<_>>().join(", ");
+            out += &match python {
+                true => format!("def f{f}({params}) -> {}:\n    raise NotImplementedError\n", said(gives)),
+                false => format!("export function f{f}({params}): {} {{\n  throw new Error();\n}}\n", said(gives)),
+            };
+        }
+        out
+    }
+
+    /// What Atlas reads of the program in `language`, the modules called `called`.
+    fn read(&self, language: &str, called: &[&str; 4]) -> Graph {
+        static READ: AtomicUsize = AtomicUsize::new(0);
+        let nth = READ.fetch_add(1, Ordering::Relaxed);
+        let top = std::env::temp_dir().join(format!("atlas-reading-order-drawn-{}-{nth}", std::process::id()));
+        let dir = top.join("flat");
+        match language {
+            "python" => {
+                write(&dir.join("pyproject.toml"), "[project]\nname = \"flat\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n");
+                write(&dir.join("src/flat/__init__.py"), "");
+            }
+            _ => write(
+                &dir.join("package.json"),
+                "{\n  \"name\": \"flat\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
+            ),
+        }
+        for (m, name) in called.iter().enumerate() {
+            let file = if language == "python" { format!("src/flat/{name}.py") } else { format!("src/{name}.ts") };
+            write(&dir.join(file), &self.text(language, m, called));
+        }
+        let g = read(&dir, 0);
+        let _ = std::fs::remove_dir_all(&top);
+        g
+    }
+}
+
+/// What a graph says, in no order: its nodes by id, but for the file each stands in and a module's own name, which say
+/// what the module is called, and a written sum's name as the set of its variants' (the modules' names order those of two
+/// modules); and its edges.
+fn says(g: &Graph) -> (BTreeMap<String, serde_json::Value>, BTreeSet<(String, String, EdgeKind, Option<String>)>) {
+    let node = |n: &model::Node| {
+        let mut n = n.clone();
+        n.file.clear();
+        if n.kind == NodeKind::Module {
+            n.name.clear();
+        }
+        if model::sum::is(&n.id) {
+            let names: BTreeSet<&str> = n.name.split(" | ").collect();
+            n.name = names.into_iter().collect::<Vec<_>>().join(" | ");
+        }
+        (n.id.clone(), serde_json::to_value(&n).unwrap())
+    };
+    (g.nodes.iter().map(node).collect(), g.edges.iter().map(|e| (e.src.clone(), e.dst.clone(), e.kind, e.via.clone())).collect())
+}
+
+/// What each module reaches by naming what others hold, and so on through them.
+fn reaches(p: &Drawn) -> Vec<BTreeSet<usize>> {
+    let direct: Vec<BTreeSet<usize>> = (0..MODULES.len()).map(|m| p.names_of(m).into_iter().map(|(m, _)| m).collect()).collect();
+    let mut out = direct.clone();
+    for _ in 0..MODULES.len() {
+        out = out.iter().map(|r| r.iter().copied().chain(r.iter().flat_map(|m| direct[*m].iter().copied())).collect()).collect();
+    }
+    out
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// The order in which a program's modules are read is no part of its graph: the program whose modules trade names is
+    /// read in another order, and its graph is the first one's with those names traded.
+    #[test]
+    fn a_program_read_in_another_order_is_the_same_graph(p in drawn(), called in Just(MODULES).prop_shuffle()) {
+        for language in LANGUAGES {
+            let (mut one, other) = (p.read(language, &MODULES), p.read(language, &called));
+            one.rename(&|id| {
+                let mut parts: Vec<&str> = id.split('.').collect();
+                if let Some(m) = parts.get(1).and_then(|m| MODULES.iter().position(|x| x == m)) {
+                    parts[1] = called[m];
+                }
+                parts.join(".")
+            });
+            let ((nodes, edges), (others, other_edges)) = (says(&one), says(&other));
+            prop_assert_eq!(nodes, others, "{}", language);
+            prop_assert_eq!(edges, other_edges, "{}", language);
+        }
+    }
+
+    /// Two modules stand in a cycle exactly where each names what the other holds, itself or through modules it names: a
+    /// union written in place names its types, and no module that writes it too or gives it a name.
+    #[test]
+    fn a_cycle_is_one_of_what_the_modules_name(p in drawn()) {
+        let reach = reaches(&p);
+        let cycles: BTreeSet<BTreeSet<String>> = (0..MODULES.len())
+            .map(|a| (0..MODULES.len()).filter(|b| *b == a || (reach[a].contains(b) && reach[*b].contains(&a))).collect::<Vec<_>>())
+            .filter(|c| c.len() > 1)
+            .map(|c| c.into_iter().map(|m| format!("flat.{}", MODULES[m])).collect())
+            .collect();
+        for language in LANGUAGES {
+            let g = p.read(language, &MODULES);
+            let found: BTreeSet<BTreeSet<String>> = check(&g)
+                .into_iter()
+                .filter(|f| f.principle == "layers")
+                .map(|f| f.about("block").into_iter().map(str::to_string).collect())
+                .collect();
+            prop_assert_eq!(&found, &cycles, "{}", language);
+        }
     }
 }
