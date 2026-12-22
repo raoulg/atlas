@@ -159,16 +159,14 @@ fn defined_in(graph: &Graph, place: &Path) -> Option<String> {
 
 impl Opens {
     /// A page of the first of `places` whose reading starts somewhere (`start`) opens there: on a route, or, where no
-    /// `sight` is asked for, on the focus on a module. Where that place is a file the graph defines something in, the
+    /// `sight` is asked for, on the focus on the blocks the place holds. Where that place is a file the graph defines something in, the
     /// page opens on that file, as the graph names it.
     pub(crate) fn at(graph: &Graph, places: &[PathBuf], sight: Option<Sight>, served: Option<String>) -> Opens {
         let started = places.iter().map(|p| (p, start(graph, p))).find(|(_, s)| *s != Start::Overview);
         let file = started.as_ref().and_then(|(place, _)| defined_in(graph, place));
         match started.map_or(Start::Overview, |(_, start)| start) {
             Start::Route(route) => Opens { route: Some(route), sight, file, served },
-            Start::Focus(module) if sight.is_none() => {
-                Opens { route: None, sight: Some(Sight { focus: [module].into(), ..Sight::default() }), file, served }
-            }
+            Start::Focus(view) if sight.is_none() => Opens { route: None, sight: Some(view), file, served },
             _ => Opens { route: None, sight, file, served },
         }
     }

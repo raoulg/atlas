@@ -460,10 +460,11 @@ fn facts(root: &Path, graph: &atlas_engine::model::Graph) -> Facts {
 }
 
 /// Where the reading of each file the graph defines something in starts, and of each folder above one
-/// (`story::start`): what `atlas-code view <path>` opens, by the path from `root`. A folder that opens on the
-/// overview is left out, as the listing's root is.
+/// (`story::Starts`): what `atlas-code view <path>` opens, by the path from `root`: a route by its entry, the focus on
+/// what the place holds as the view that draws it, or a box. A folder that opens on the overview is left out, as the
+/// listing's root is.
 fn starts(root: &Path, graph: &atlas_engine::model::Graph, facts: &Facts) -> Starts {
-    use atlas_engine::story::{start, Start};
+    use atlas_engine::story::{self, Start};
     let mut folders = std::collections::BTreeSet::new();
     for path in facts.keys() {
         let parts: Vec<&str> = path.split('/').collect();
@@ -473,13 +474,14 @@ fn starts(root: &Path, graph: &atlas_engine::model::Graph, facts: &Facts) -> Sta
     // each node's file from the root, once: a place asks it of every node
     let rel: std::collections::HashMap<&str, &Path> =
         graph.nodes.iter().filter_map(|n| Some((n.file.as_str(), Path::new(&n.file).strip_prefix(root).ok()?))).collect();
+    let read = story::Starts::of(graph);
     let mut starts = Starts::new();
     for (path, file) in places {
         let place = Path::new(&path).to_path_buf();
         let inside = |f: &str| rel.get(f).is_some_and(|r| r.starts_with(&place));
-        let opens = match start(graph, &inside, file) {
+        let opens = match read.at(&inside, file) {
             Start::Route(id) => json!({"route": id}),
-            Start::Focus(id) => json!({"focus": id}),
+            Start::Focus(view) => json!({"view": view}),
             Start::Box(id) => json!({"at": id}),
             Start::Overview if file => json!({}),
             Start::Overview => continue,
