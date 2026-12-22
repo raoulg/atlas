@@ -706,7 +706,7 @@ function drawTypeNode(g, n, x, y, W, H, nkids) {
   el("rect", {class: "bg", width: W, height: H}, grp);
   if (!ghost) el("rect", {x: 0, y: 0, width: 4, height: H, fill: hueOf(n)}, grp);
   el("text", {class: "title", x: 12, y: 17}, grp).textContent = n.name;
-  const on = ghost ? "external · " + (n.module || "builtins") : holderOf(n);
+  const on = ghost ? "external · " + (n.module || "builtins") : standsIn(n);
   if (on) el("text", {class: "sub", x: 12, y: 31}, grp).textContent = ghost ? on : short(on);
   if (!ghost && (n.methods || []).length) el("text", {class: "badge", x: W - 8, y: 17, "text-anchor": "end"}, grp).textContent = `${n.methods.length}ƒ`;
   markAsks(grp, [n.id], W - 7, 7);
@@ -2150,7 +2150,7 @@ function select(id, extra) {
   insp.appendChild(html("h1", "name", n.name));
   // in a union: what B did to it, and what it was
   if (DIFF && n.ds) insp.appendChild(html("div", "dwas " + n.ds, n.ds !== "changed" ? `${n.ds} in B` : (DIFF.renamed[id] ? `renamed from ${sumVariants(DIFF.renamed[id]) ? DIFF.names[id] : short(DIFF.renamed[id])} · ` : "") + `was ${DIFF.was[id] || ""}`));
-  const on = n.kind === "external" ? "external: " + id.slice(4) : n.kind === "module" ? short(id) : holderOf(n) && short(holderOf(n));
+  const on = n.kind === "external" ? "external: " + id.slice(4) : n.kind === "module" ? short(id) : standsIn(n) && short(standsIn(n));
   if (on) insp.appendChild(html("div", "path", `${on}${n.kind !== "external" && n.span ? " · line " + n.span[0] + "–" + n.span[1] : ""}`));
   const es = [...(out.get(id) || []), ...(inn.get(id) || [])];
   const outK = k => es.filter(e => e.src === id && e.kind === k).map(e => e.dst), inK = k => es.filter(e => e.dst === id && e.kind === k).map(e => e.src);

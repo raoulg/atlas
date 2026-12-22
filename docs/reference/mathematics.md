@@ -269,7 +269,7 @@ the MCP tool `choices`; `parts::apart`, `parts::versions`, `parts::beyond`, `par
 `model::Dependency`, held by `engine/tests/versions.rs`, `two_versions_of_a_library_are_two_libraries` and
 `a_library_two_parts_read_is_read_over_both_their_reach` (`pairs.rs`) and `a_merge_holds_each_id_once` (`merge.rs`); `Site::fails` and `settle_fails` (`builder.rs`);
 a sum written in place: `model::sum` (`of` its id, `stands` where it stands), `GraphBuilder::written_sum`, `Edge::spelled`, `Graph::uses`,
-`Graph::rename`, `parts::assign`, `inUnit` and `holderOf` (`viewer/plan.js`), held by
+`Graph::rename`, `parts::assign`, `inUnit` and `standsIn` (`viewer/plan.js`), held by
 `a_program_read_in_another_order_is_the_same_graph`, `a_cycle_is_one_of_what_the_modules_name` and
 `a_union_written_in_place_is_the_one_the_program_names_once_or_its_variants` (`reading_order.rs`), the pair `sums/desk`,
 `two_parts_are_named_apart` (`pairs.rs`), `a_sum_only_the_library_writes_is_the_librarys` (`libraries.rs`),

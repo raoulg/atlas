@@ -534,7 +534,7 @@ const entryTitle = id => { const n = byId.get(id); return n.entry ? `${KIND_LABE
 const inUnit = (id, u) => { const vs = sumVariants(id); if (vs) return vs.every(v => inUnit(v, u)); const m = byId.get(id)?.module ?? ""; return u.endsWith("$") ? m === u.slice(0, -1) : m === u || m.startsWith(u + "."); };
 // what a type's box says it stands in: its module; for a sum written in place the smallest package or module of the code that
 // holds all its variants, and null where none does: they stand in two parts, or one is a library's
-const holderOf = n => {
+const standsIn = n => {
   const vs = sumVariants(n.id);
   if (!vs) return n.module;
   const own = vs.map(v => byId.get(v)).filter(v => v && v.kind !== "external" && !v.library), paths = own.map(v => v.module.split("."));
