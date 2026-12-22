@@ -3,6 +3,6 @@
 use crate::core::{settings, Price, CURRENCY, VAT};
 
 pub fn say(price: Price) {
-    println!("open from {}", settings.0);
+    println!("{} from {}, in {}", settings.2, settings.0, settings.3);
     println!("{:.2} {CURRENCY}", price * (1.0 + VAT));
 }
