@@ -184,12 +184,14 @@ impl GraphBuilder {
         self.add_call(src, dst, kind, via, vec![]);
     }
 
-    /// The import by the module `src`, written on `line`, of what `path` names, as a line to where that is written
-    /// (`written`); the first import of a name is the one kept. A star or a glob (`shop.core.*`) names the module.
-    pub fn add_import(&mut self, src: &str, path: &str, line: u32, handed: &dyn Fn(&str, &str) -> Option<String>) {
-        if let Some((dst, name)) = self.written(path, handed) {
-            self.add(src, &dst, EdgeKind::Imports, name, vec![], Some(line));
-        }
+    /// The import `import` by the module `src`, as a line to where what it names is written (`written`); the first import of a
+    /// name is the one kept. Where the module does no more than give it to others (`gives`), it hands it on, but for what has
+    /// that address already: `from . import views` names the module `views` by its own.
+    pub fn add_import(&mut self, src: &str, import: &Import, gives: bool, handed: &dyn Fn(&str, &str) -> Option<String>) {
+        let Some((dst, value)) = self.written(&import.path, handed) else { return };
+        let address = value.as_ref().map_or(dst.clone(), |value| format!("{dst}.{value}"));
+        let hands_on = gives && import.given.as_ref().is_some_and(|given| format!("{src}.{given}") != address);
+        self.add(src, &dst, EdgeKind::Imports, value, vec![], Some((import.line, hands_on)));
     }
 
     /// Where the program writes what `path` names: the module or the definition it is, or, for a name the graph holds no piece
@@ -278,15 +280,23 @@ impl GraphBuilder {
         self.add(src, dst, kind, via, arms, None);
     }
 
-    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, line: Option<u32>) {
+    /// An edge as `add_call` draws it; `import` is, of an import, its line and whether it only hands on. What a module both hands
+    /// on and imports for itself it uses.
+    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, import: Option<(u32, bool)>) {
         if src == dst {
             return;
         }
         let spelled = if sum::is(dst) { Spelled::InPlace } else { Spelled::ByName };
         let dst = self.names_of_sums.get(dst).map_or(dst, String::as_str).to_string();
         let input = via.clone().filter(|_| matches!(kind, EdgeKind::Mutates | EdgeKind::Imports));
+        let (line, hands_on) = import.unzip();
+        let hands_on = hands_on.unwrap_or_default();
         if self.edge_set.insert((src.to_string(), dst.clone(), kind, input)) {
-            self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled, line });
+            self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled, line, hands_on });
+        } else if kind == EdgeKind::Imports {
+            for e in self.edges.iter_mut().filter(|e| e.kind == kind && e.src == src && e.dst == dst && e.via == via) {
+                e.hands_on &= hands_on;
+            }
         } else if self.names_of_sums.values().any(|name| *name == dst) {
             // one type, of which the signature may write one place by its name and another in place
             for e in self.edges.iter_mut().filter(|e| e.src == src && e.dst == dst && e.kind == kind) {
@@ -791,6 +801,7 @@ fn compositions(
                 uses: true,
                 spelled: Spelled::ByName,
                 line: None,
+                hands_on: false,
             });
         }
         nodes.insert(n.id.clone(), n);
@@ -833,6 +844,7 @@ fn compositions(
             uses: true,
             spelled: Spelled::ByName,
             line: None,
+            hands_on: false,
         });
     }
 }
@@ -1359,6 +1371,28 @@ fn settle_fails(nodes: &mut IndexMap<String, Node>, edges: &[Edge]) {
     for (id, i, e) in fails {
         if let Some(s) = nodes.get_mut(&id).and_then(|n| n.sites.get_mut(i)) {
             s.fails = e;
+        }
+    }
+}
+
+/// An import as a module writes it.
+pub struct Import {
+    /// What it names, by its dotted path; a star or a glob names the module (`shop.core.*`).
+    pub path: String,
+    /// The line it is written on.
+    pub line: u32,
+    /// The name others can take it by from the module, where they can: the one the module has it by at its top, `*` for all that
+    /// a star or a glob brings.
+    pub given: Option<String>,
+}
+
+impl Import {
+    /// Whether it brings the name `name`: the one it gives, or, a star or a glob, one that the module it takes every name of `has`
+    /// or is brought in its turn (`theirs`, the stars of a module).
+    pub(crate) fn brings<'m>(&self, name: &str, has: &dyn Fn(&str) -> bool, theirs: &dyn Fn(&str) -> &'m [String]) -> bool {
+        match self.path.strip_suffix(".*") {
+            Some(from) => has(from) || brought(theirs(from), has, theirs).is_some(),
+            None => self.given.as_deref() == Some(name),
         }
     }
 }

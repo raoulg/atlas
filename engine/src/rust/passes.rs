@@ -8,14 +8,14 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
-use super::body::{link_calls, OWN};
+use super::body::{formats, inline_names, link_calls, OWN};
 use super::globals;
 use super::module::{
-    attrs_of, constructs, def_node, doc_of, fn_name, items, path_parts, path_to_id, resolve, signature, takes_self, type_names, visible,
-    Module,
+    attrs_of, constructs, def_node, doc_of, fn_name, items, path_parts, path_to_id, resolve, shadowed, signature, takes_self, type_names,
+    visible, Module,
 };
 use super::paths::{Eval, Evaluated};
-use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder};
+use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder, Import};
 use crate::knowledge;
 use crate::model::{ext, EdgeKind, Entry, EntryKind, Node, NodeKind, Resolved};
 use crate::tree::{named_children, span, text, walk};
@@ -92,6 +92,12 @@ fn exported(m: &Module, item: tree_sitter::Node, src: &[u8]) -> bool {
 /// Visible outside the crate: `pub`, not `pub(crate)`.
 fn is_pub(item: TsNode, src: &[u8]) -> bool {
     named_children(item).iter().any(|c| c.kind() == "visibility_modifier" && text(*c, src) == "pub")
+}
+
+/// Visible outside its own module: `pub`, `pub(crate)`, `pub(super)`, `pub(in ..)`; not `pub(self)`, which says what no word says.
+fn seen_outside(item: TsNode, src: &[u8]) -> bool {
+    let said = named_children(item).into_iter().find(|c| c.kind() == "visibility_modifier");
+    said.is_some_and(|v| !matches!(text(v, src).split_whitespace().collect::<String>().as_str(), "pub(self)" | "pub(inself)"))
 }
 
 /// What a library exports besides its root's own `pub` items: the names its public modules
@@ -330,39 +336,89 @@ fn add_uses(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
     };
     let handed = |module: &str, name: &str| {
         let m = modules.get(module)?;
-        let has = |w: &str| modules.get(w).is_some_and(|w| defines(w, name) || w.bindings.contains_key(name));
+        let has = |w: &str| modules.get(w).is_some_and(|w| defines(w, name) || w.gives(name));
         let globbed = || brought(&m.wildcards, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards)).map(|w| format!("{w}.{name}"));
         m.bindings.get(name).cloned().or_else(globbed).filter(|t| !ext::is(t))
     };
     for m in modules.values() {
-        for (path, line) in &m.uses {
-            store.add_import(&m.id, path, *line, &handed);
+        let read = if m.uses.iter().any(|u| u.given.is_some()) { names_read(m) } else { HashSet::new() };
+        for import in &m.uses {
+            let glob = import.path.ends_with(".*");
+            // no glob brings a name that the module imports by itself or defines
+            let brings = |name: &str| {
+                let has = |w: &str| modules.get(w).is_some_and(|w| defines(w, name) || w.gives(name));
+                !(glob && (m.bindings.contains_key(name) || defines(m, name)))
+                    && import.brings(name, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards))
+            };
+            let gives = import.given.is_some() && !read.iter().any(|n| brings(n));
+            store.add_import(&m.id, import, gives, &handed);
         }
     }
+}
+
+/// The names the code of a module reads, its test code apart: every name in it that starts a path, or stands in the module itself
+/// (`self::LIMIT`), and one a format string writes in its braces; not those of its `use`s, the name an item goes by, nor a local.
+fn names_read(m: &Module) -> HashSet<&str> {
+    let mut read = HashSet::new();
+    let mut todo: Vec<(TsNode, Option<TsNode>)> = vec![(m.tree.root_node(), None)];
+    while let Some((n, def)) = todo.pop() {
+        if n.kind() == "use_declaration" || attrs_of(n, &m.src).iter().any(|a| cfg_test(a)) {
+            continue;
+        }
+        let after = |sep: &str| n.prev_sibling().is_some_and(|p| p.kind() == sep);
+        let own = || n.prev_sibling().and_then(|p| p.prev_sibling()).is_some_and(|p| p.kind() == "self");
+        match n.kind() {
+            "identifier" | "type_identifier" => {
+                let name = text(n, &m.src);
+                let starts = !after(".") && (!after("::") || own());
+                if starts && !read.contains(name) && !shadowed(def, n, &[name.to_string()], &m.src) {
+                    read.insert(name);
+                }
+            }
+            "string_literal" if formats(n, &m.src) => read.extend(inline_names(text(n, &m.src)).into_iter().map(|(name, _)| name)),
+            kind => {
+                // a path and a value built (`Tariff { .. }`) read their name, everything else that has one goes by it
+                let reads = matches!(kind, "scoped_identifier" | "scoped_type_identifier" | "struct_expression");
+                let name = n.child_by_field_name("name").filter(|_| !reads);
+                // a pattern binds its names, and reads the types it takes apart
+                let pattern = match kind {
+                    "closure_parameters" => Some(n),
+                    "parameter" | "let_declaration" | "for_expression" => n.child_by_field_name("pattern"),
+                    _ => None,
+                };
+                read.extend(pattern.map(|p| walk(p, &["type_identifier"])).unwrap_or_default().iter().map(|t| text(*t, &m.src)));
+                let def = if kind == "function_item" { Some(n) } else { def };
+                let left = [name, pattern];
+                todo.extend(named_children(n).into_iter().filter(|c| pattern != Some(n) && !left.contains(&Some(*c))).map(|c| (c, def)));
+            }
+        }
+    }
+    read
 }
 
 pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, module_ids: &HashSet<String>) {
     let mut out = vec![];
     let mut wild = vec![];
-    // for each name and glob: whether test code imports it, which the module around it does not, and the line of its `use`
+    // for each name and glob: whether test code imports it, which the module around it does not, the line of its `use`, and whether
+    // others can take it by the module's name for it
     let (mut tested, mut wild_tested) = (vec![], vec![]);
     for u in walk(m.tree.root_node(), &["use_declaration"]) {
         collect_use(u, &[], &m.src, &mut out, &mut wild);
-        let test = (under_cfg_test(u, &m.src), u.start_position().row as u32 + 1);
+        let test = (under_cfg_test(u, &m.src), u.start_position().row as u32 + 1, seen_outside(u, &m.src));
         tested.resize(out.len(), test);
         wild_tested.resize(wild.len(), test);
     }
     let mut bindings = vec![];
     let mut uses = vec![];
     let is_module = |id: &str| module_ids.contains(id);
-    for ((alias, parts), (test, line)) in out.into_iter().zip(tested) {
+    for ((alias, parts), (test, line, seen)) in out.into_iter().zip(tested) {
         let id = path_to_id(m, &parts, crate_ids, &is_module);
         if !ext::is(&id) && !test {
-            uses.push((id.clone(), line));
+            uses.push(Import { path: id.clone(), line, given: seen.then(|| alias.clone()) });
         }
         bindings.push((alias, id));
     }
-    for (w, (test, line)) in wild.into_iter().zip(wild_tested) {
+    for (w, (test, line, seen)) in wild.into_iter().zip(wild_tested) {
         let id = path_to_id(m, &w, crate_ids, &is_module);
         // a glob over a name the module binds (`use Kind::*` of its own enum) is no library's
         let bound = w.first().map_or(false, |h| m.symbols.contains_key(h) || bindings.iter().any(|(a, _)| a == h));
@@ -372,7 +428,7 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
             }
         } else {
             if !test {
-                uses.push((format!("{id}.*"), line));
+                uses.push(Import { path: format!("{id}.*"), line, given: seen.then(|| "*".to_string()) });
             }
             m.wildcards.push(id);
         }

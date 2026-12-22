@@ -1821,6 +1821,10 @@ pub struct Edge {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub line: Option<u32>,
+    /// For an import: the module only hands on what it names (`mathematics.md`, "Uses"). It gives it a second address, and its
+    /// code does nothing with it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hands_on: bool,
 }
 
 /// How a signature spells a type it takes or gives: by a name (`Result`), in place, as the union of its variants
@@ -2321,7 +2325,8 @@ impl Graph {
     }
 
     /// What the program depends on (`mathematics.md`, "Uses"): the uses between the pieces of its own code (`own_code`) that
-    /// count, each once. An import is the trace of a use: each name it brings counts where no code of the importing module uses what that name names (`Named`).
+    /// count, each once. An import is the trace of a use: each name it brings counts where the module does not only hand it on
+    /// (`Edge::hands_on`) and no code of it uses what that name names (`Named`).
     /// `layers` and the outline both read this, so a link weighs the same in a finding and on a line.
     pub fn dependences(&self, tests: bool) -> Vec<Reliance<'_>> {
         let nodes = self.own_code(true);
@@ -2340,10 +2345,14 @@ impl Graph {
                 _ => named.used.entry(module(src)).or_default().push(u.dst),
             }
         }
+        let handed_on: HashSet<(&str, &str, Option<&str>)> =
+            self.edges.iter().filter(|e| e.hands_on).map(|e| (e.src.as_str(), e.dst.as_str(), e.via.as_deref())).collect();
         let counted = self.own_code(tests);
         uses.iter()
             .filter(|(u, ..)| counted.contains_key(u.src) && counted.contains_key(u.dst))
-            .filter(|(u, src, _)| u.kind != EdgeKind::Imports || !named.is_used(&module(src), u))
+            .filter(|(u, src, _)| {
+                u.kind != EdgeKind::Imports || !handed_on.contains(&(u.src, u.dst, u.via)) && !named.is_used(&module(src), u)
+            })
             .map(|(u, ..)| *u)
             .collect()
     }
@@ -2575,6 +2584,7 @@ mod tests {
             arms: vec![],
             uses: false,
             spelled,
+            hands_on: false,
         };
         let takes = |f: &str, spelled| edge(f, "ui.Outcome", EdgeKind::Takes, spelled);
         let one_of = |v: &str| edge("ui.Outcome", v, EdgeKind::Variant, Spelled::ByName);

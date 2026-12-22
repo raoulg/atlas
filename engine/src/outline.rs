@@ -990,7 +990,7 @@ const PART: &str = "part:";
 /// module beside the module's own code. Each goes by its id, a part by `part:` and its name.
 ///
 /// They are the blocks the flowchart draws (`flow::units`), and beside them the own module of a package (`pkg$`) that holds no
-/// code and in which a use starts or ends: a value it writes, a name it hands on, an import that names no more than the package.
+/// code and in which a use starts or ends: a value it writes, a module it runs, an import that names no more than the package.
 /// The flowchart draws code, and an outline the uses, so the blocks of a level cover every end of every use in their place.
 pub struct Hierarchy<'g> {
     g: &'g Graph,

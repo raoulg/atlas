@@ -33,6 +33,22 @@ pub fn pair(dir: &str) -> Pair {
     Pair { clean: side("clean"), shortcut: side("shortcut") }
 }
 
+/// The `side` of the pair at `dir` with `files` written over its own, read from a copy of its own.
+#[allow(dead_code)]
+pub fn pair_with(dir: &str, side: &str, files: &[(&str, String)]) -> Graph {
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let nth = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let copy = std::env::temp_dir().join(format!("atlas-pair-{}-{nth}", std::process::id())).join(side);
+    copy_tree(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs").join(dir).join(side), &copy);
+    for (file, text) in files {
+        assert!(copy.join(file).is_file(), "{dir}/{side} has a {file}");
+        std::fs::write(copy.join(file), text).expect("writes the file");
+    }
+    let g = analyze(&copy, &Options::default()).expect("reads the copy");
+    let _ = std::fs::remove_dir_all(copy.parent().expect("has a parent"));
+    g
+}
+
 fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("makes the directory");
     for e in std::fs::read_dir(from).expect("reads the directory").flatten() {

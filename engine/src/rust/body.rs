@@ -88,7 +88,7 @@ fn function(c: TsNode) -> Option<TsNode> {
 
 /// Whether a string literal is the format string of a macro that formats: a token of its own
 /// among the macro's tokens (`format!("{key}")`, also inside another macro's tokens).
-fn formats(lit: TsNode, src: &[u8]) -> bool {
+pub(super) fn formats(lit: TsNode, src: &[u8]) -> bool {
     let Some(t) = parent(lit).filter(|t| t.kind() == "token_tree") else { return false };
     let name = match parent(t) {
         Some(m) if m.kind() == "macro_invocation" => m.child_by_field_name("macro").and_then(|x| path_parts(Some(x), src).pop()),
@@ -99,7 +99,7 @@ fn formats(lit: TsNode, src: &[u8]) -> bool {
 
 /// The names a format string writes in its braces, each with its byte offset in the literal:
 /// `key` and `low` of `"{key} {low:.1}"`; `{{` is a brace, `{}` and `{0}` name nothing.
-fn inline_names(s: &str) -> Vec<(&str, usize)> {
+pub(super) fn inline_names(s: &str) -> Vec<(&str, usize)> {
     let b = s.as_bytes();
     let (mut out, mut i) = (vec![], 0);
     while i < b.len() {

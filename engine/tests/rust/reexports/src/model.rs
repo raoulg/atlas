@@ -1,3 +1,7 @@
+mod line;
+
+pub use line::Line;
+
 pub struct Graph {
-    pub lines: usize,
+    pub lines: Vec<Line>,
 }
