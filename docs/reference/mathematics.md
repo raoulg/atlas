@@ -125,7 +125,8 @@ no step of it. Which method that is, is the library's fact (a table); everything
 route. The route is the class's own, the same whether or not a script runs it. A folder opens on the outer one of the
 classes its scripts run: the one no other of them runs or builds in its own code (a module that runs its submodules),
 none where two stand outermost; a folder whose scripts run none opens on the blocks it holds (One fine plan, every
-picture its image). `view`, `serve` and the MCP `view` open a folder alike. Two such classes of one name are
+picture its image). `atlas-code view`, the MCP's `view` and the file tree of `serve` ask one function where a folder starts
+(`page::Places`). Two such classes of one name are
 told apart by the fewest last parts of their modules that differ (`01_kernels.Kernels`, `02_state_and_gates.Kernels`).
 **Where.** `classBlocks`, `blockHolds` and `overviewOpen` in `viewer/plan.js`; `mark_called_classes` in
 `engine/src/python/passes.rs` (from `knowledge::PYTHON_CALL_RUNS`), `story::folder_route` and `page::folder_route`
@@ -1357,9 +1358,13 @@ plan too, the hierarchy below a module taken of the fiber after it, and both way
 A focus, the overview with a set `U` of its blocks singled out (shift-click), is a fiber of `F₀`, not a
 construction of its own. A block of `F₀` is a package, a class or a base class with the classes that keep
 its promise: whatever `F₀` draws as one box can be in focus, and the rule below reads the same for each
-("package" stands for the block). A block inside one in focus is in focus already, so naming it can only
-mean it alone: the focus narrows to it (`putInFocus`). Beside a class in focus, the other blocks of its
+("package" stands for the block). Beside a class in focus, the other blocks of its
 package are blocks of the rest.
+
+A focus is the set `U`, whatever names it was given by, so shift-click asks the set (`putInFocus`). A block inside `U` is
+in focus already, one of several blocks of `U` or a block below one of them, and naming it can only mean it alone: the
+focus narrows to it. The block that is all of `U` is let go, and with it the focus. A block of the rest is added, and so is
+a block around some of `U`, which then stands for those inside it.
 
 A set of the program's modules is named by the coarsest blocks that lie wholly inside it: each module of it that holds code
 lies in exactly one of them, and no coarser choice of blocks covers it and nothing else. Two things that are no block of
@@ -1370,12 +1375,37 @@ lies in exactly one of them, and no coarser choice of blocks covers it and nothi
   children, and its own code (`pkg$`) where it has any; an only child the package around it. The focus on the name is the
   focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a page, a link and an agent that write one
   name get one picture;
-- a folder or a file, the modules written in it. The reading of a folder starts at the focus on its blocks
-  (`story::start`), and at the overview where they are all of the program or where none of them holds a function, since `F₀`
-  is made of functions. The folder is a set of the program's modules, never a program of its own, so the command line reads
-  the project around it (`page::project_around`): its modules go by the names the program gives them, and the rest it
-  exchanges types with is there to draw. A folder that cuts a package names the blocks on its side of the cut. Blocks of
-  test code alone are read with the test code (`V.tests`), without which `F₀` does not hold them.
+- a folder or a file, the modules written in it.
+
+The reading of a folder starts at the view of its blocks (`story::start`), looked for from the coarsest down. A program of
+several parts has the parts for its coarsest blocks, and the fiber over one is a view (`V.part`):
+
+- a folder that is a part, or holds each of its blocks that runs, but for its test code, starts at that fiber, as closed as
+  an overview is;
+- a folder, or a file, with some of the code of one part starts at the focus on its blocks in that fiber. The two fibers are
+  taken one after the other, the part and then the focus, so the rest is the rest of that part;
+- a folder with code of several parts starts at the overview, where each part is a closed box;
+- in a program of one part, that part is the program: no part is named, and its fiber is the overview.
+
+A package that runs nothing, one of types or of constants, stands in the overview as a closed box, and no function of it is
+there for a focus to be the star of. So a folder, or a file, whose blocks run nothing starts at the overview, pointed at the
+box of its block where that is one, and at the overview alone where they are several or none. Blocks of test code alone are
+read with the test code (`V.tests`), without which `F₀` does not hold them.
+
+A folder is a set of the program's modules, never a program of its own, so the command line reads the project around it
+(`page::project_around`): its modules go by the names the program gives them, and the rest it exchanges types with is there
+to draw. A folder that cuts a package names the blocks on its side of the cut. A repository of several projects is read
+whole by `serve`, and one project of it by the command line, which opens the same view without the part its graph is all of.
+Where the part uses no code of another, the two are one picture: the same boxes and lines, by the names the part has alone
+(two parts that hold one name hold it under where each lies, `parts::apart`). A route of another part that it requests is an
+address in the world in both: `HTTP(part)` stands between the parts, on the overview that draws them side by side. Where it
+does use code of another, as a crate uses one of its workspace, the part read alone holds that code as a library: a type of
+the other part stands in the library's box, and in the fiber of the whole at its home among the program's own. The part
+alone lacks who else makes and takes that type, and, of a library both parts read, what only the other makes it read.
+
+A file of a revision, or of a vision, is asked about by its place in the tree: such a reading lies in a directory of its own,
+and a file lies in it where it lies in the repository (`changes::Laid`). So a folder holds what it held at either side of a
+comparison, a module that was deleted from it among the rest.
 
 The plan `F_U` is the star of `U` in `F₀`:
 
