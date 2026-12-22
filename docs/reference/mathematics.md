@@ -1372,8 +1372,10 @@ lies in exactly one of them, and no coarser choice of blocks covers it and nothi
   name get one picture;
 - a folder or a file, the modules written in it. The reading of a folder starts at the focus on its blocks
   (`story::start`), and at the overview where they are all of the program or where none of them holds a function, since `F₀`
-  is made of functions. A folder that cuts a package names the blocks on its side of the cut. Blocks of test code alone are
-  read with the test code (`V.tests`), without which `F₀` does not hold them.
+  is made of functions. The folder is a set of the program's modules, never a program of its own, so the command line reads
+  the project around it (`page::project_around`): its modules go by the names the program gives them, and the rest it
+  exchanges types with is there to draw. A folder that cuts a package names the blocks on its side of the cut. Blocks of
+  test code alone are read with the test code (`V.tests`), without which `F₀` does not hold them.
 
 The plan `F_U` is the star of `U` in `F₀`:
 

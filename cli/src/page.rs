@@ -10,7 +10,10 @@ use anyhow::{Context, Result};
 use atlas_engine::changes::{self, Named};
 use atlas_engine::diff::Diff;
 use atlas_engine::flow::Flow;
+use atlas_engine::language::{languages, Language};
+use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Finding;
+use atlas_engine::repo::Repo;
 use atlas_engine::sight::Sight;
 use atlas_engine::story::Start;
 use atlas_engine::{parts, Graph, Options};
@@ -105,7 +108,7 @@ impl Reading {
         let name = self
             .repos
             .first()
-            .and_then(|r| atlas_engine::repo::Repo::resolved(r))
+            .and_then(|r| Repo::resolved(r))
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| "repo".into());
         let (graph, diff) = atlas_engine::diff::union(&name, since.parts, self.parts);
@@ -142,18 +145,46 @@ pub(crate) struct Opens {
     pub(crate) served: Option<String>,
 }
 
+/// The project a page of the folder `dir` reads, so that the folder is a place in the picture of its program and its
+/// modules go by the names the program gives them: the nearest folder above it, in its git worktree, that holds a
+/// manifest, one of the folder's own language where the folder can be read alone. A folder that holds a project itself,
+/// or lies in none, is read as it is.
+pub(crate) fn project_around(dir: &Path, opts: &Options) -> PathBuf {
+    let Some(place) = Repo::resolved(dir).filter(|p| p.is_dir()) else { return dir.to_path_buf() };
+    let Ok(held) = Repo::read(&place, &[]) else { return dir.to_path_buf() };
+    let alone = parts::roots(&held, opts);
+    let own = |l: &dyn Language| alone.is_empty() || alone.iter().any(|(_, lang)| *lang == l.lang());
+    let manifests: Vec<&str> = languages().iter().filter(|l| own(l.as_ref())).flat_map(|l| l.manifests()).copied().collect();
+    let holds = |d: &Path| manifests.iter().any(|m| Repo::has(d, m));
+    if alone.iter().any(|(d, _)| holds(d)) {
+        return dir.to_path_buf();
+    }
+    let top = worktree_top(&place);
+    place.ancestors().skip(1).take_while(|d| d.starts_with(top)).find(|d| holds(d)).map_or(dir.to_path_buf(), from_here)
+}
+
+/// A folder as a command names it where it is run: from there, where it lies below it.
+pub(crate) fn from_here(dir: &Path) -> PathBuf {
+    let here = std::env::current_dir().ok().and_then(|c| Repo::resolved(&c));
+    match here.as_deref().and_then(|h| dir.strip_prefix(h).ok()) {
+        Some(r) if r.as_os_str().is_empty() => PathBuf::from("."),
+        Some(r) => PathBuf::from(".").join(r),
+        None => dir.to_path_buf(),
+    }
+}
+
 /// Where the reading of `place`, a folder or a file on the disk, starts (`story::start`). `atlas-code view`, `serve`, its
 /// file tree and the MCP `view` tool open alike.
 pub(crate) fn start(graph: &Graph, place: &Path) -> Start {
-    let Some(place) = atlas_engine::repo::Repo::resolved(place) else { return Start::Overview };
-    let inside = |file: &str| atlas_engine::repo::Repo::resolved(Path::new(file)).is_some_and(|f| f.starts_with(&place));
+    let Some(place) = Repo::resolved(place) else { return Start::Overview };
+    let inside = |file: &str| Repo::resolved(Path::new(file)).is_some_and(|f| f.starts_with(&place));
     atlas_engine::story::start(graph, &inside, place.is_file())
 }
 
 /// The file `place` is, by the name the graph's nodes know it by; none for a folder, or a file the graph defines nothing in.
 fn defined_in(graph: &Graph, place: &Path) -> Option<String> {
-    let place = atlas_engine::repo::Repo::resolved(place).filter(|p| p.is_file())?;
-    let is_place = |file: &str| atlas_engine::repo::Repo::resolved(Path::new(file)).is_some_and(|f| f == place);
+    let place = Repo::resolved(place).filter(|p| p.is_file())?;
+    let is_place = |file: &str| Repo::resolved(Path::new(file)).is_some_and(|f| f == place);
     graph.nodes.iter().find(|n| is_place(&n.file)).map(|n| n.file.clone())
 }
 

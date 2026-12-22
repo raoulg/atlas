@@ -522,7 +522,8 @@ fn sight(args: &Value) -> Result<Option<Sight>, String> {
 /// at the top of the git repository it is in.
 fn view(path: Option<&str>, sight: Option<Sight>, out: Option<&str>, opts: &Options) -> Result<String, String> {
     let (repo, clone) = located(path)?;
-    let read = crate::page::reading(&[repo.clone()], opts, None, None).map_err(|e| format!("Could not read {}: {e}", repo.display()))?;
+    let read = crate::page::reading(&[crate::page::project_around(&repo, opts)], opts, None, None)
+        .map_err(|e| format!("Could not read {}: {e}", repo.display()))?;
     let findings = read.findings();
     let (graph, compared) = read.drawn();
     let flow = atlas_engine::flow::of(&graph);

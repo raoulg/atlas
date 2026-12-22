@@ -28,7 +28,7 @@ fn scratch(name: &str) -> PathBuf {
 
 /// The project a page draws: its graph, flow and findings.
 fn page_of(repo: &str) -> Value {
-    let out = scratch(&format!("{}.html", repo.replace('/', "-")));
+    let out = scratch(&format!("{}.html", repo.replace(|c: char| !c.is_alphanumeric(), "-")));
     atlas(&["view", repo, "--no-open", "--out", out.to_str().unwrap()]);
     let html = std::fs::read_to_string(&out).unwrap();
     let _ = std::fs::remove_file(&out);
@@ -131,4 +131,40 @@ fn out_makes_the_folders_it_names() {
     let _ = std::fs::remove_dir_all(&repo);
     assert!(page_made, "the page is written to {}", page.display());
     assert!(graph_made, "the graph is written to {}", graph.display());
+}
+
+/// A folder is a set of the modules of its program, never a program of its own (`docs/reference/mathematics.md`, "One
+/// fine plan, every picture its image", the focus): the page of a folder draws the graph of the project around it, by the
+/// same names. A folder that is a project is that project, whatever holds it, and a package with no project of its own
+/// language around it is read alone.
+#[test]
+fn a_folder_is_read_with_the_project_around_it() {
+    let repo = scratch("around");
+    for (file, text) in [
+        ("package.json", "{ \"name\": \"tools\", \"private\": true }\n"),
+        ("app/__init__.py", "def run() -> int:\n    return 1\n"),
+        ("api/pyproject.toml", "[project]\nname = \"api\"\nversion = \"0\"\n"),
+        ("api/src/api/__init__.py", ""),
+        ("api/src/api/serve.py", "from api.inner.count import count\n\n\ndef serve() -> int:\n    return count(2)\n"),
+        ("api/src/api/inner/__init__.py", ""),
+        ("api/src/api/inner/count.py", "def count(n: int) -> int:\n    return n + 1\n"),
+        ("api/data/names.txt", "one\n"),
+    ] {
+        let at = repo.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let functions = |folder: &str| -> Vec<String> {
+        let page = page_of(repo.join(folder).to_str().unwrap());
+        let nodes = page["nodes"].as_array().unwrap().iter().filter(|n| n["kind"] == "function");
+        nodes.map(|n| n["id"].as_str().unwrap().to_string()).collect()
+    };
+    let project = functions("api");
+    assert_eq!(project, ["api.inner.count.count", "api.serve.serve"], "a project is read as it is");
+    for folder in ["api/src", "api/src/api", "api/src/api/inner", "api/data"] {
+        assert_eq!(functions(folder), project, "{folder} is a place in its project");
+    }
+    assert_eq!(functions("app"), ["app.run"], "a package no project of its language holds is read alone");
+    let _ = std::fs::remove_dir_all(&repo);
 }

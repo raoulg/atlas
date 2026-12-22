@@ -677,6 +677,58 @@ fn a_click_on_a_place_in_the_tree_opens_what_view_opens_for_it() {
     let _ = std::fs::remove_dir_all(&top);
 }
 
+/// A click on any folder of a program opens the view `atlas-code view <folder>` opens (`docs/reference/mathematics.md`,
+/// "One fine plan, every picture its image", the focus): both read the folder as a place in its program and start it at
+/// its coarsest blocks (`story::start`), a package, a package in a package, a folder of packages and one of scripts
+/// alike. A folder without code, and one that holds all of the program, open on the overview: the tree lists no start
+/// for them, and the page names no view.
+#[test]
+fn a_click_on_a_folder_opens_the_view_the_command_line_opens() {
+    let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/pairs/folders");
+    let top = std::env::temp_dir().join(format!("atlas-serve-{}-folders", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    for (language, side) in [("python", "clean"), ("python", "shortcut"), ("typescript", "clean")] {
+        let repo = top.join(language).join(side);
+        for entry in walk(&pairs.join(language)) {
+            let target = top.join(language).join(entry.strip_prefix(pairs.join(language)).unwrap());
+            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+            std::fs::copy(&entry, &target).unwrap();
+        }
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let (mut server, at) = serve(&repo);
+        complete(&at);
+        let (_, body) = send(&at, "GET", "/api/files", None, false);
+        let listed: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
+        let folders: std::collections::BTreeSet<PathBuf> = walk(&repo)
+            .iter()
+            .flat_map(|f| f.strip_prefix(&repo).unwrap().ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>())
+            .filter(|f| !f.as_os_str().is_empty() && !f.starts_with(".atlas"))
+            .collect();
+        assert!(folders.contains(Path::new("data")) && folders.contains(Path::new("src")), "{language}/{side}: {folders:?}");
+        assert_eq!(
+            listed["folders"]["src"]["view"].is_object(),
+            side == "clean",
+            "{language}/{side}: the shortcut's `src` is the whole program"
+        );
+        for folder in folders {
+            let place = folder.components().map(|c| c.as_os_str().to_str().unwrap()).collect::<Vec<_>>().join("/");
+            let out = top.join("page.html");
+            let made = Command::new(env!("CARGO_BIN_EXE_atlas-code"))
+                .args(["view", "--no-open", "--out", out.to_str().unwrap(), repo.join(&folder).to_str().unwrap()])
+                .env("XDG_CACHE_HOME", top.join("cache"))
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{language}/{side}/{place}: {}", String::from_utf8_lossy(&made.stderr));
+            let viewed = project_of(&std::fs::read_to_string(&out).unwrap());
+            let clicked = &listed["folders"][&place];
+            assert_eq!(clicked["view"], viewed["view"], "{language}/{side}/{place}: the click and the command line open one view");
+            assert_eq!(clicked["route"], viewed["open"], "{language}/{side}/{place}: and one route");
+        }
+        server.kill().ok();
+    }
+    let _ = std::fs::remove_dir_all(&top);
+}
+
 /// The files below `dir`, at any depth.
 fn walk(dir: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
