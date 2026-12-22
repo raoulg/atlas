@@ -115,6 +115,7 @@ atlas-code view ../api ../web        # two repositories as parts of one picture
 atlas-code view notebooks/explore.ipynb   # one file, with its project, opened on its route
 atlas-code view src/app/store        # one folder, with its project, opened on the packages it holds
 atlas-code view https://github.com/o/r/tree/main/src/pkg   # one folder of a repository, from its URL
+atlas-code outline src/app           # what each package in it is for, what it offers and what uses what
 atlas-code check                     # where the code and the design principles disagree
 atlas-code revelation                # the sketch code kept in the tree, and what is left to build
 atlas-code changes                   # what your edits did to the routes, their places and the findings
@@ -215,6 +216,18 @@ A command or script shows what you hand it on the command line, as its usage lin
 the keys of `parseArgs`' options or argparse's `add_argument`. The step that parses the command
 line (`Cli::parse()`, `parseArgs(..)`, `parser.parse_args()`) belongs to that entry: the route's
 steps take what it gives straight from the entry, and clicking the entry shows the parse.
+
+## Outline: a program in blocks that say what they are for
+
+`atlas-code outline` answers, for a program you do not know, what each package is for, what it offers
+and what uses what. The blocks stand in the order they use one another, each with the first line its
+author wrote about it, the names others reach it by with how often each is used, how many of its
+functions are used from outside, what starts in it, what it touches of the world and what it uses.
+Packages that use one another round are named, with the link that has the least in it first and where
+it is written. A folder is read with its program, the rest of which is one block around it; `--of
+<name, id or folder>` opens a block, down to the classes of one module. `--json` gives every name with who uses
+it, and `--mermaid` a flowchart a page of documentation can hold. What counts as a use, and what an
+outline is, is in [mathematics.md](mathematics.md).
 
 ## Check: the picture as a list of questions
 
@@ -434,7 +447,8 @@ same either way. `--no-cache` reads everything anew and keeps nothing.
 ## Give your coding agent the same picture
 
 `atlas-code mcp` serves Atlas over the [Model Context Protocol](https://modelcontextprotocol.io).
-The tools are `principles`, `check`, `explain`, `routes`, `route`, `choices` and `changes`;
+The tools are `principles`, `check`, `explain`, `outline`, `routes`, `route`, `choices` and `changes`;
+`outline` says what each block of the program is for and what uses what,
 `route` returns what one entry point does, step by step, `choices` the choices it makes with what
 decides each branch (a table's entry `when <value> is <key>`), and `changes` what the working tree did
 since a commit (or, with `until`, what one commit did against another), so an agent can check its

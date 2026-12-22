@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use atlas_engine::look::Look;
 use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::principles::check;
@@ -425,23 +426,36 @@ fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
 /// The weights of the lines, and the functions of each block another block runs.
 type Quotient = (BTreeMap<(String, String), usize>, BTreeMap<String, BTreeSet<String>>);
 
+/// What building `class` runs: the function that fills in the value, the class's own or the nearest base's. A function on the
+/// class that gives one (`of`, `read`) runs only where it is called.
+fn initializer(g: &Graph, class: &str) -> Option<String> {
+    let mut near = vec![class.to_string()];
+    for _ in 0..g.nodes.len() {
+        let fills = |c: &String| g.nodes.iter().find(|n| n.ctor && !n.on_class && n.cls.as_ref() == Some(c)).map(|n| n.id.clone());
+        if let Some(own) = near.iter().find_map(fills) {
+            return Some(own);
+        }
+        near = g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && near.contains(&e.src)).map(|e| e.dst.clone()).collect();
+    }
+    None
+}
+
 /// The quotient of the uses that count by `block`, worked out apart from the engine.
 fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Quotient {
     let (mut lines, mut runs): Quotient = Default::default();
     let function = |id: &str| g.node(id).is_some_and(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method));
+    let apart = |a: &str, b: &str| block(a).zip(block(b)).filter(|(a, b)| a != b);
     for (src, dst, kind) in counted(g, tests) {
-        let (Some(a), Some(b)) = (block(&src), block(&dst)) else { continue };
-        if a == b {
-            continue;
-        }
-        *lines.entry((a, b.clone())).or_default() += 1;
-        let built: Vec<String> = match kind {
-            EdgeKind::Calls if function(&dst) => vec![dst],
-            EdgeKind::Instantiates => g.nodes.iter().filter(|n| n.ctor && n.cls.as_deref() == Some(&dst)).map(|n| n.id.clone()).collect(),
-            _ => vec![],
+        let run = match kind {
+            EdgeKind::Calls => Some(dst.clone()).filter(|f| function(f)),
+            EdgeKind::Instantiates => initializer(g, &dst),
+            _ => None,
         };
-        for f in built.into_iter().filter(|f| block(f).as_deref() == Some(&b)) {
-            runs.entry(b.clone()).or_default().insert(f);
+        if let Some((f, (_, b))) = run.and_then(|f| Some((f.clone(), apart(&src, &f)?))) {
+            runs.entry(b).or_default().insert(f);
+        }
+        if let Some(line) = apart(&src, &dst) {
+            *lines.entry(line).or_default() += 1;
         }
     }
     (lines, runs)
@@ -572,5 +586,38 @@ fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
             }
         }
         Ok(())
+    });
+}
+
+/// The text and the diagram say the outline and no other: every block, every line with how often, and every cycle. The rest and
+/// the blocks stand in the text in the order the outline gives them.
+#[test]
+fn the_text_and_the_diagram_say_the_outline() {
+    on_every_program(|g, blocks| {
+        let o = Outline::of(g, blocks);
+        let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
+        let mut at = 0;
+        for b in &o.blocks {
+            let head = format!("\n\n{}", b.name);
+            let ends = |i: usize| ["\n", " · "].iter().any(|after| text[i + head.len()..].starts_with(after));
+            let next = text[at..].match_indices(&head).map(|(i, _)| at + i).find(|i| ends(*i));
+            at = next.ok_or(format!("the text does not say `{}` in its place:\n{text}", b.name))?;
+            let said = text[at + 2..].split("\n\n").next().unwrap_or_default();
+            let uses = said.lines().find_map(|l| l.strip_prefix("  uses ")).unwrap_or_default();
+            let said: BTreeSet<&str> = uses.trim().split(", ").filter(|u| !u.is_empty()).collect();
+            let lines: Vec<String> = o.lines.iter().filter(|l| l.from == b.name).map(|l| format!("{} {}", l.to, l.uses)).collect();
+            if said != lines.iter().map(String::as_str).collect() {
+                return Err(format!("`{}` uses {lines:?}, and the text says {said:?}", b.name));
+            }
+        }
+        let count = |what: &str| diagram.lines().filter(|l| l.contains(what)).count();
+        let against = o.cycles.iter().flat_map(|c| &c.links).filter(|l| l.against).count();
+        if (count("[\""), count("-->"), count("linkStyle")) != (o.blocks.len(), o.lines.len(), against) {
+            return Err(format!("the diagram draws another outline:\n{diagram}"));
+        }
+        match o.cycles.iter().find(|c| !text.contains(&c.blocks.join(" ⇄ "))) {
+            Some(c) => Err(format!("the text does not say the cycle {:?}:\n{text}", c.blocks)),
+            None => Ok(()),
+        }
     });
 }

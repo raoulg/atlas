@@ -19,8 +19,9 @@ use std::path::{Component, Path, PathBuf};
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde::Serialize;
 
+use crate::look::{Ink, Look};
 use crate::model::{Graph, NodeKind, Shared};
-use crate::principles::{Aside, Finding, Ink, Look, Principle};
+use crate::principles::{Aside, Finding, Principle};
 
 /// The file of decisions by path, at the top of what is read.
 pub const FILE: &str = ".atlasignore";

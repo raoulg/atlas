@@ -11,6 +11,7 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::look::{Ink, Look};
 use crate::model::{
     Compare, Dir, Edge, EdgeKind, EntryKind, Graph, Held, Leaves, Node, NodeKind, Param, Part, Reliance, Returns, Shared, Signature, Site,
     Touch, World,
@@ -194,73 +195,6 @@ const DOCS: &str = include_str!("../../docs/reference/principles.md");
 pub fn explain(p: Principle) -> Option<&'static str> {
     let marker = format!("Id: `{p}`.");
     DOCS.split("\n## ").skip(1).find(|s| s.contains(&marker)).map(|s| s.trim_end())
-}
-
-/// What a piece of a report is, so that whoever prints it can give each piece its own look.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ink {
-    /// A part's name.
-    Part,
-    /// A number of questions.
-    Count,
-    /// A principle's id.
-    Principle,
-    /// What a principle asks.
-    Asks,
-    /// The reason all of a principle's questions give, said once above them.
-    Why,
-    /// Where a finding stands, `file:line`.
-    At,
-    /// What a finding says, and its question.
-    Text,
-    /// The signatures, edges and touches that show a finding.
-    Evidence,
-    /// The mark before a question.
-    Ask,
-    /// A count drawn as a bar, for the eye; plain text leaves it out.
-    Bar,
-    /// What there is nothing to say about.
-    Quiet,
-}
-
-/// How a report looks: what each piece is wrapped in, and the width its lines wrap at.
-pub struct Look {
-    pub ink: fn(Ink, &str) -> String,
-    pub width: Option<usize>,
-}
-
-impl Look {
-    /// Text without colour, one line per piece: for an agent, a pipe or a file.
-    pub fn plain() -> Look {
-        Look { ink: |ink, s| if ink == Ink::Bar { String::new() } else { s.to_string() }, width: None }
-    }
-
-    pub(crate) fn paint(&self, ink: Ink, s: &str) -> String {
-        (self.ink)(ink, s)
-    }
-
-    /// `text` in `ink`, starting at column `start` and wrapped onto lines that start at column
-    /// `indent`.
-    pub(crate) fn wrapped(&self, ink: Ink, text: &str, start: usize, indent: usize) -> String {
-        let mut lines = vec![];
-        let mut line = String::new();
-        let mut col = start;
-        for word in text.split(' ') {
-            let w = word.chars().count();
-            if !line.is_empty() && self.width.is_some_and(|width| col + 1 + w > width) {
-                lines.push(std::mem::take(&mut line));
-                col = indent;
-            }
-            if !line.is_empty() {
-                line.push(' ');
-                col += 1;
-            }
-            line += word;
-            col += w;
-        }
-        lines.push(line);
-        lines.iter().map(|l| self.paint(ink, l)).collect::<Vec<_>>().join(&format!("\n{}", " ".repeat(indent)))
-    }
 }
 
 fn questions(n: usize) -> String {
@@ -1596,15 +1530,15 @@ fn layers(ix: &Index) -> Vec<Finding> {
                 continue;
             };
             let members: Vec<String> = cycle.blocks.iter().map(|b| last_name(id(*b))).collect();
-            let ask = match cycle.links.as_slice() {
-                [(a, b, uses), rest @ ..] if rest.iter().all(|(_, _, more)| more.len() > uses.len()) => {
-                    let (a, b) = (last_name(id(*a)), last_name(id(*b)));
+            let ask = match cycle.against() {
+                Some((a, b, uses)) => {
+                    let (a, b) = (last_name(id(a)), last_name(id(b)));
                     format!(
                         "The thinnest link is {a} → {b} ({}). Does what it uses belong in {a}, or in a package below both?",
                         example(uses)
                     )
                 }
-                _ => "Which of these links runs against the flow, and where does what it uses belong?".to_string(),
+                None => "Which of these links runs against the flow, and where does what it uses belong?".to_string(),
             };
             let uses = || cycle.links.iter().flat_map(|(_, _, uses)| uses.iter());
             out.push(

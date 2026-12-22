@@ -3,6 +3,7 @@ mod home;
 mod http;
 mod log;
 mod mcp;
+mod outline;
 mod page;
 mod prefs;
 mod serve;
@@ -15,6 +16,8 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use atlas_engine::changes;
+use atlas_engine::look::{Ink, Look};
+use atlas_engine::outline::Outline;
 use atlas_engine::repo::Repo;
 use atlas_engine::sight::Sight;
 use atlas_engine::{parts, principles, remote, Graph, Options};
@@ -120,6 +123,7 @@ fn examples() -> String {
         ("atlas-code view ../api ../web", "two repositories as parts of one picture"),
         ("atlas-code view notebooks/explore.ipynb", "one file, opened on its route"),
         ("atlas-code view https://github.com/o/r/tree/main/src/pkg", "one folder of a repository on GitHub"),
+        ("atlas-code outline", "what each package is for and what uses what"),
         ("atlas-code check", "where code and principles disagree"),
         ("atlas-code revelation", "what is left to build"),
         ("atlas-code changes", "what your edits did to the routes"),
@@ -255,6 +259,26 @@ enum Cmd {
         #[arg(long, value_name = "FILE", hide = true)]
         timings: Option<PathBuf>,
     },
+    /// What each block of a program is for, what it offers and what uses what
+    ///
+    /// The packages of a repository, or of a folder in it, in the order they use one another: each with the names the others
+    /// reach it by, how much of it they run, what starts in it and what it touches of the world. Packages that use one another
+    /// round are named, with the link that runs back.
+    Outline {
+        /// Repository root, a folder or file in it, or a git URL; default: the current directory
+        ///
+        /// A folder of a project is read with the project: its packages, and the rest of the program as one block around them.
+        repo: Option<PathBuf>,
+        /// The blocks inside this one, by its name, its id or its folder (`--of measure`)
+        #[arg(long, value_name = "BLOCK")]
+        of: Option<String>,
+        /// Print the outline as JSON, every name with who uses it and how often.
+        #[arg(long, conflicts_with = "mermaid")]
+        json: bool,
+        /// Print the outline as a Mermaid flowchart, for a page of documentation.
+        #[arg(long)]
+        mermaid: bool,
+    },
     /// Where the code and the design principles disagree, each with a question
     ///
     /// Exit status 0 when there is nothing to ask, 1 when there is, 2 when Atlas could not read the
@@ -305,7 +329,7 @@ enum Cmd {
     },
     /// The picture for your coding agent, over MCP
     ///
-    /// Serves Atlas to a coding agent over MCP (stdio): principles, check, explain, routes, route,
+    /// Serves Atlas to a coding agent over MCP (stdio): principles, check, explain, outline, routes, route,
     /// view, changes, and with `atlas-code serve`, shown, look, notes, answer.
     Mcp,
     /// The history in your browser: pick two commits, see them as one picture
@@ -471,11 +495,10 @@ fn check(repo: &std::path::Path, opts: &Options, json: bool, all: bool) -> Resul
 /// How a report looks here: in a terminal, the logo's colours (principles in petrol, a question's
 /// mark in vermilion) at the terminal's width, up to a hundred columns; elsewhere, or with
 /// `NO_COLOR`, plain text.
-fn look() -> principles::Look {
-    use principles::Ink;
+fn look() -> Look {
     use std::io::IsTerminal;
     let terminal = std::io::stdout().is_terminal();
-    let mut look = principles::Look::plain();
+    let mut look = Look::plain();
     look.width = terminal.then(columns).flatten().map(|c| c.min(100));
     if terminal && std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty()) {
         look.ink = |ink, s| {
@@ -612,6 +635,22 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     (false, true) => print!("{sep}{}", atlas_engine::revelation::seals_report(&g.root, &sealed)),
                     (false, false) => print!("{sep}{}", atlas_engine::revelation::report(&g.root, &stands, &sealed)),
                 }
+            }
+        }
+        Cmd::Outline { repo, of, json, mermaid } => {
+            let repo = match repo {
+                Some(r) => r,
+                None => std::env::current_dir()?,
+            };
+            // a file is a place in its program as a folder is, so it is read with the folder it lies in and not as a script
+            let (place, _clone) = if repo.is_file() { (Repo::real(&repo), None) } else { local(repo, &mut opts)? };
+            let folder = place.parent().filter(|_| place.is_file()).unwrap_or(&place);
+            let g = parts::analyze_repo(&[page::project_around(folder, &opts)?], &opts)?;
+            let o = Outline::of(&g, &outline::asked(&g, &place, of.as_deref()).map_err(anyhow::Error::msg)?);
+            match (json, mermaid) {
+                (true, _) => println!("{}", serde_json::to_string_pretty(&o)?),
+                (_, true) => print!("{}", o.mermaid()),
+                _ => print!("{}", o.text(&look())),
             }
         }
         Cmd::Check { repo, json, all } => {

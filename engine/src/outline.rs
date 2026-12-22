@@ -7,6 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::flow::{self, Units};
+use crate::look::{Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
 use crate::story::Starts;
 
@@ -68,6 +69,7 @@ pub struct Outlined {
 pub struct Name {
     pub name: String,
     pub id: String,
+    pub kind: NodeKind,
     pub uses: usize,
     pub by: Vec<By>,
 }
@@ -78,7 +80,7 @@ pub struct By {
     pub uses: usize,
 }
 
-/// Of the functions a block holds, those another block calls or builds.
+/// Of the functions a block holds, those another block runs, by a call or by building a class.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Openness {
     pub used: usize,
@@ -135,6 +137,9 @@ pub struct Link {
     pub used: String,
     pub file: String,
     pub line: u32,
+    /// It has less in it than every other link of the cycle: the likeliest to run against the flow.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub against: bool,
 }
 
 // ---------- the quotient ----------
@@ -190,6 +195,31 @@ impl<'g> Pieces<'g> {
         Pieces { nodes, frames, at, uses }
     }
 
+    /// The functions the uses run, each beside the piece that runs it: a call its function, and building a class the initializer
+    /// that fills in its value, its own or a base's.
+    fn runs(&self, g: &'g Graph) -> Vec<(usize, &'g str)> {
+        let node = |id: &str| self.nodes.get(id).copied();
+        let mut bases: HashMap<&str, Vec<&str>> = HashMap::new();
+        for e in g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits) {
+            bases.entry(&e.src).or_default().push(&e.dst);
+        }
+        let mut known = HashMap::new();
+        let mut run = |u: &Reliance<'g>| match u.kind {
+            EdgeKind::Calls => node(u.dst),
+            EdgeKind::Instantiates => {
+                let order = model::linearization(u.dst, &|c| bases.get(c).cloned().unwrap_or_default(), &mut known);
+                model::initializer_along(&order, node).and_then(|f| node(&f))
+            }
+            _ => None,
+        };
+        let own = |f: &&Node| is_function(f) && self.at.contains_key(f.id.as_str());
+        self.uses
+            .iter()
+            .flat_map(|((a, _), uses)| uses.iter().map(|u| (*a, u)))
+            .filter_map(|(a, u)| Some((a, run(u).filter(own)?.id.as_str())))
+            .collect()
+    }
+
     /// The quotient of the uses by `blocks`: a piece stands in the block that names the innermost of its frames.
     pub(crate) fn by<'b>(&self, blocks: Vec<&'b Block>) -> Quotient<'b, 'g> {
         let named: HashMap<&str, usize> =
@@ -224,6 +254,14 @@ pub(crate) struct Quotient<'b, 'g> {
 pub(crate) struct Round<'q, 'g> {
     pub(crate) blocks: Vec<usize>,
     pub(crate) links: Vec<(usize, usize, &'q [Reliance<'g>])>,
+}
+
+impl<'q, 'g> Round<'q, 'g> {
+    /// The link likeliest to run against the flow: the one with less in it than every other.
+    pub(crate) fn against(&self) -> Option<(usize, usize, &'q [Reliance<'g>])> {
+        let (thinnest, rest) = self.links.split_first()?;
+        rest.iter().all(|(_, _, uses)| uses.len() > thinnest.2.len()).then_some(*thinnest)
+    }
 }
 
 impl<'g> Quotient<'_, 'g> {
@@ -315,24 +353,22 @@ impl Outline {
         let said = |id: &str| model::said(id, node, &shared);
         let name = |b: usize| q.blocks[b].name.clone();
 
-        // what each use names in the block it crosses into, and the functions it runs there
+        // what each use names in the block it crosses into
         let mut offers: Vec<BTreeMap<&str, BTreeMap<usize, usize>>> = vec![BTreeMap::new(); q.blocks.len()];
-        let mut runs: Vec<BTreeSet<&str>> = vec![BTreeSet::new(); q.blocks.len()];
-        let mut builds: HashMap<&str, Vec<&str>> = HashMap::new();
-        for n in g.nodes.iter().filter(|n| n.ctor) {
-            builds.entry(n.cls.as_deref().unwrap_or("")).or_default().push(&n.id);
-        }
         for ((a, b), uses) in &q.lines {
             for u in uses {
                 let named = node(u.dst).and_then(|n| n.cls.as_deref()).unwrap_or(u.dst);
                 *offers[*b].entry(named).or_default().entry(*a).or_default() += 1;
-                let run = match u.kind {
-                    EdgeKind::Calls => std::slice::from_ref(&u.dst),
-                    EdgeKind::Instantiates => builds.get(u.dst).map_or(&[][..], Vec::as_slice),
-                    _ => &[],
-                };
-                let here = |f: &&str| node(f).is_some_and(is_function) && pieces.at.get(*f).is_some_and(|p| q.home[*p] == Some(*b));
-                runs[*b].extend(run.iter().copied().filter(here));
+            }
+        }
+
+        // the functions of each block that another block runs
+        let mut runs: Vec<BTreeSet<&str>> = vec![BTreeSet::new(); q.blocks.len()];
+        for (a, f) in pieces.runs(g) {
+            if let (Some(a), Some(b)) = (q.home[a], q.home[pieces.at[f]]) {
+                if a != b {
+                    runs[b].insert(f);
+                }
             }
         }
 
@@ -349,6 +385,7 @@ impl Outline {
                 .map(|(id, by)| Name {
                     name: said(id),
                     id: id.to_string(),
+                    kind: node(id).map_or(NodeKind::Module, |n| n.kind),
                     uses: by.values().sum(),
                     by: by.iter().map(|(a, uses)| By { block: name(*a), uses: *uses }).collect(),
                 })
@@ -396,13 +433,23 @@ impl Outline {
             layers: layers.iter().map(|l| l.iter().map(|b| name(*b)).collect()).collect(),
             cycles: rounds
                 .iter()
-                .map(|r| Cycle {
-                    blocks: r.blocks.iter().map(|b| name(*b)).collect(),
-                    links: r
-                        .links
-                        .iter()
-                        .filter_map(|(a, b, uses)| Some(link(g, &node, &said, (name(*a), name(*b)), uses.len(), telling(uses)?)))
-                        .collect(),
+                .map(|r| {
+                    let against = r.against().map(|(a, b, _)| (a, b));
+                    let link = |&(a, b, uses): &(usize, usize, &[Reliance])| {
+                        let u = telling(uses)?;
+                        let (file, line) = written(g, node(u.src)?, u);
+                        Some(Link {
+                            from: name(a),
+                            to: name(b),
+                            uses: uses.len(),
+                            user: said(u.src),
+                            used: said(u.dst),
+                            file,
+                            line,
+                            against: against == Some((a, b)),
+                        })
+                    };
+                    Cycle { blocks: r.blocks.iter().map(|b| name(*b)).collect(), links: r.links.iter().filter_map(link).collect() }
                 })
                 .collect(),
         }
@@ -411,7 +458,7 @@ impl Outline {
 
 impl Quotient<'_, '_> {
     /// The blocks but `border` by their layer: a block stands one below the lowest block that uses it, and the blocks of a
-    /// cycle (`rounds`), which are one in the order, in one layer. In a layer, the blocks as they are given.
+    /// cycle (`rounds`), which are one in the order, side by side in one layer. In a layer, the blocks as they are given.
     fn layers(&self, rounds: &[Round], border: Option<usize>) -> Vec<Vec<usize>> {
         let one = |b: usize| rounds.iter().find(|r| r.blocks.contains(&b)).map_or(b, |r| r.blocks[0]);
         let blocks: Vec<usize> = (0..self.blocks.len()).filter(|b| Some(*b) != border).collect();
@@ -432,7 +479,11 @@ impl Quotient<'_, '_> {
         }
         let mut out: Vec<Vec<usize>> = vec![vec![]; depth.values().max().map_or(0, |d| d + 1)];
         for b in blocks {
-            out[depth[&one(b)]].push(b);
+            match rounds.iter().find(|r| r.blocks.contains(&b)) {
+                Some(_) if out[depth[&one(b)]].contains(&b) => {}
+                Some(r) => out[depth[&one(b)]].extend(&r.blocks),
+                None => out[depth[&b]].push(b),
+            }
         }
         out
     }
@@ -472,29 +523,209 @@ fn touches(held: &[&Node]) -> Vec<Kind> {
     out.into_iter().map(|(_, k)| k).collect()
 }
 
-/// The line of a cycle from `ends.0` to `ends.1`, with `use_` as the one that says most of it: a call where its site stands, an
-/// import where it is written, and a type where the function or class that names it is defined.
-fn link<'n>(
-    g: &Graph,
-    node: &dyn Fn(&str) -> Option<&'n Node>,
-    said: &dyn Fn(&str) -> String,
-    ends: (String, String),
-    uses: usize,
-    u: &Reliance,
-) -> Link {
-    let user = node(u.src);
-    let site = user.and_then(|n| n.sites.iter().find(|s| s.to == u.dst)).map(|s| s.line);
-    let import = || g.edges.iter().find(|e| e.kind == EdgeKind::Imports && e.src == u.src && e.dst == u.dst).and_then(|e| e.line);
-    let line = if u.kind == EdgeKind::Imports { import() } else { site };
-    let file = user.map_or("", |n| n.file.as_str());
-    Link {
-        from: ends.0,
-        to: ends.1,
-        uses,
-        user: said(u.src),
-        used: said(u.dst),
-        file: Path::new(file).strip_prefix(&g.project_root).map_or_else(|_| file.to_string(), crate::tree::path_str),
-        line: line.or_else(|| user.and_then(|n| n.span).map(|s| s.0)).unwrap_or(1),
+/// Where the use `u` of `user` is written, its file from the project's root: a call where its site stands, an import where its
+/// statement does, and a type where the function or class that names it is defined.
+fn written(g: &Graph, user: &Node, u: &Reliance) -> (String, u32) {
+    let import = |e: &&model::Edge| e.kind == EdgeKind::Imports && e.src == u.src && e.dst == u.dst;
+    let line = match u.kind {
+        EdgeKind::Imports => g.edges.iter().find(import).and_then(|e| e.line),
+        _ => user.sites.iter().find(|s| s.to == u.dst).map(|s| s.line),
+    };
+    let file = Path::new(&user.file).strip_prefix(&g.project_root).map_or_else(|_| user.file.clone(), crate::tree::path_str);
+    (file, line.or(user.span.map(|s| s.0)).unwrap_or(1))
+}
+
+// ---------- the answer as text, and as a diagram ----------
+
+/// How many names a block's interface says, the rest of them as a count.
+const NAMES: usize = 5;
+/// Where the words of a line about a block start, after what the line says.
+const WORDS: usize = 11;
+/// How many links of a cycle are said, the thinnest first.
+const LINKS: usize = 4;
+
+impl Outline {
+    /// The outline as text a person reads at a glance: the blocks as they stand above one another, the cycles among them, and
+    /// each block with what it is for, what it offers, how much of it is used from outside, what starts in it, what it touches
+    /// and what it uses.
+    pub fn text(&self, look: &Look) -> String {
+        let title = if self.of.is_empty() { &self.program } else { &self.of };
+        let inner = self.blocks.iter().filter(|b| !b.rest).count();
+        let plural = if inner == 1 { "" } else { "s" };
+        let inside = |l: &&Line| self.blocks.iter().all(|b| !b.rest || (b.name != l.from && b.name != l.to));
+        let order = match (self.lines.iter().any(|l| inside(&l)), self.cycles.is_empty(), self.layers.len()) {
+            (false, ..) if inner > 1 => "None uses another.",
+            (false, ..) => "",
+            (_, true, _) => "Each uses only what stands below it.",
+            (_, _, 1) => "They use one another (⇄), so none stands above another.",
+            _ => "Each uses only what stands below it, but for those that use one another (⇄).",
+        };
+        let mut out = format!("{} · {inner} block{plural}\n", look.paint(Ink::Part, title));
+        out += &format!("{}\n", look.wrapped(Ink::Quiet, format!("{order} A number counts uses.").trim(), 0, 0));
+        if self.layers.len() > 1 || !self.cycles.is_empty() {
+            out += "\n";
+            for layer in &self.layers {
+                out += &format!("  {}\n", look.wrapped(Ink::Text, &self.beside(layer), 2, 4));
+            }
+        }
+        for c in &self.cycles {
+            let link = |l: &Link| format!("{} → {} {}", l.from, l.to, l.uses);
+            let width = c.links.iter().take(LINKS).map(|l| link(l).chars().count()).max().unwrap_or(0);
+            let without = if c.blocks.len() == 2 { "neither can be read without the other" } else { "none can be read without the others" };
+            let round = format!("{} use one another: {without}. The thinnest link first:", listed(&c.blocks));
+            out += &format!("\n{}\n", look.wrapped(Ink::Text, &round, 0, 0));
+            for l in c.links.iter().take(LINKS) {
+                let at = look.paint(Ink::At, &format!("{}:{}", l.file, l.line));
+                let shown = look.paint(if l.against { Ink::Ask } else { Ink::Text }, &format!("{:<width$}", link(l)));
+                out += &format!("  {shown}  {} {at}\n", look.paint(Ink::Evidence, &format!("{} → {},", l.user, l.used)));
+            }
+            if c.links.len() > LINKS {
+                out += &format!("  + {}\n", c.links.len() - LINKS);
+            }
+        }
+        for b in &self.blocks {
+            out += &format!("\n{}", look.paint(Ink::Part, &b.name));
+            let about = if b.rest { few(b.holds.iter().map(|h| last_name(h)).collect(), 12) } else { b.about() };
+            if !about.is_empty() {
+                out += &format!(" · {}", look.wrapped(Ink::Text, &about, b.name.chars().count() + 3, 2));
+            }
+            out += "\n";
+            for (what, words) in self.lines_about(b) {
+                let what = look.paint(Ink::Quiet, &format!("{what:<width$}", width = WORDS - 2));
+                out += &format!("  {what}{}\n", look.wrapped(Ink::Text, &words, WORDS, WORDS));
+            }
+        }
+        out
+    }
+
+    /// The blocks of a layer beside one another, those of a cycle joined.
+    fn beside(&self, layer: &[String]) -> String {
+        let mut said: Vec<String> = vec![];
+        for b in layer {
+            match self.cycles.iter().find(|c| c.blocks.contains(b)) {
+                Some(c) if c.blocks[0] == *b => said.push(c.blocks.join(" ⇄ ")),
+                Some(_) => {}
+                None => said.push(b.clone()),
+            }
+        }
+        said.join(", ")
+    }
+
+    /// What there is to say of a block, line by line; of the rest of the program, what it uses.
+    fn lines_about(&self, b: &Outlined) -> Vec<(&'static str, String)> {
+        let joined = |words: Vec<String>| words.join(", ");
+        let mut uses: Vec<&Line> = self.lines.iter().filter(|l| l.from == b.name).collect();
+        uses.sort_by_key(|l| std::cmp::Reverse(l.uses));
+        let uses = joined(uses.iter().map(|l| format!("{} {}", l.to, l.uses)).collect());
+        let own = || {
+            vec![
+                ("offers", few(b.interface.iter().map(|n| format!("{} {}", n.said(), n.uses)).collect(), NAMES)),
+                ("used", b.open.said()),
+                ("entries", joined(b.entries.iter().map(Ways::said).collect())),
+                ("touches", joined(b.touches.iter().map(Kind::said).collect())),
+            ]
+        };
+        let mut out = if b.rest { vec![] } else { own() };
+        out.push(("uses", uses));
+        out.retain(|(_, words)| !words.is_empty());
+        out
+    }
+
+    /// The outline as a Mermaid flowchart: each block with the names it offers and how much of it is used from outside, each line
+    /// with how often, and a link that runs against the flow in red.
+    pub fn mermaid(&self) -> String {
+        let id = |name: &str| self.blocks.iter().position(|b| b.name == name).unwrap_or_default();
+        let plain = |s: &str| s.replace('#', "#35;").replace('"', "#quot;").replace('<', "#lt;").replace('>', "#gt;");
+        let mut out = "flowchart TD\n".to_string();
+        for (i, b) in self.blocks.iter().enumerate() {
+            let names = if b.rest { b.holds.iter().map(|h| last_name(h)).collect() } else { b.interface.iter().map(Name::said).collect() };
+            let entries = b.entries.iter().map(Ways::said).collect::<Vec<_>>().join(", ");
+            let used = Some(b.open.said()).filter(|said| !said.is_empty()).map_or(String::new(), |said| format!("used: {said}"));
+            let about = if b.rest { vec![few(names, NAMES)] } else { vec![few(names, NAMES), used, entries] };
+            let about: String = about.iter().filter(|l| !l.is_empty()).map(|l| format!("<br/>{}", plain(l))).collect();
+            out += &format!("  b{i}[\"<b>{}</b>{about}\"]\n", plain(&b.name));
+        }
+        for l in &self.lines {
+            out += &format!("  b{} -->|{}| b{}\n", id(&l.from), l.uses, id(&l.to));
+        }
+        for l in self.cycles.iter().flat_map(|c| &c.links).filter(|l| l.against) {
+            let at = self.lines.iter().position(|x| x.from == l.from && x.to == l.to).unwrap_or_default();
+            out += &format!("  linkStyle {at} stroke:#c8381c,stroke-width:3px,color:#c8381c\n");
+        }
+        for (i, _) in self.blocks.iter().enumerate().filter(|(_, b)| b.rest) {
+            out += &format!("  style b{i} stroke-dasharray:5 5\n");
+        }
+        out
+    }
+}
+
+/// The first `most` of `names`, and how many more there are; one more is said as itself.
+fn few(names: Vec<String>, most: usize) -> String {
+    match names.len().saturating_sub(most) {
+        0 | 1 => names.join(", "),
+        more => format!("{}, + {more}", names[..most].join(", ")),
+    }
+}
+
+/// `a, b and c`.
+fn listed(names: &[String]) -> String {
+    match names {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
+impl Outlined {
+    /// What its author wrote it is for; `…` where the line stops in the middle of a sentence, which a line as long as its file is
+    /// wide does.
+    fn about(&self) -> String {
+        const WIDE: usize = 60;
+        let ends = self.doc.ends_with(['.', '!', '?']) || self.doc.chars().count() < WIDE;
+        format!("{}{}", self.doc, if ends { "" } else { " …" })
+    }
+}
+
+impl Name {
+    /// The name, and that it is a module where it is one: what is used of it has no name in the graph.
+    fn said(&self) -> String {
+        format!("{}{}", self.name, if self.kind == NodeKind::Module { " (module)" } else { "" })
+    }
+}
+
+impl Openness {
+    fn said(&self) -> String {
+        match self.of {
+            0 => String::new(),
+            of => format!("{} of {of} function{} from outside", self.used, if of == 1 { "" } else { "s" }),
+        }
+    }
+}
+
+impl Ways {
+    /// How many entries of the kind there are, in words.
+    fn said(&self) -> String {
+        let n = self.labels.len();
+        let (one, many) = match self.kind {
+            EntryKind::Make => ("make target", "make targets"),
+            EntryKind::Cli => ("command", "commands"),
+            EntryKind::Script => ("script", "scripts"),
+            EntryKind::Route => ("route", "routes"),
+            EntryKind::Mcp => ("MCP tool", "MCP tools"),
+            EntryKind::Notebook => ("notebook", "notebooks"),
+            _ => ("exported name", "exported names"),
+        };
+        format!("{n} {}", if n == 1 { one } else { many })
+    }
+}
+
+impl Kind {
+    /// The kind, with the place where it is one: `Process(gh)`.
+    fn said(&self) -> String {
+        match self.places.as_slice() {
+            [one] if one.starts_with(&self.kind) => one.clone(),
+            [one] => format!("{}({one})", self.kind),
+            _ => self.kind.clone(),
+        }
     }
 }
 
@@ -643,7 +874,9 @@ impl<'g> Hierarchy<'g> {
         let tests = !ids.iter().any(|id| self.counts(id, false));
         held.retain(|b| b.holds.iter().any(|id| self.counts(id, tests)));
         let mut rest: Vec<String> = vec![];
+        // a unit apart from the blocks: none of them stands in it, and it stands in none
         let untouched = |u: &str| !ids.iter().any(|id| stands_in(id, u));
+        let inside = |u: &str| ids.iter().any(|id| stands_in(u, id));
         for (part, tops) in &self.units.tops {
             let block = self.part(part);
             if self.units.tops.len() > 1 && block.holds.iter().all(|h| untouched(h)) {
@@ -652,9 +885,12 @@ impl<'g> Hierarchy<'g> {
             }
             let mut open: Vec<&String> = tops.iter().rev().collect();
             while let Some(u) = open.pop() {
+                if inside(u) {
+                    continue;
+                }
                 if untouched(u) {
                     rest.push(u.clone());
-                } else if !ids.contains(u) {
+                } else {
                     open.extend(self.units.kids.get(u).into_iter().flatten().rev());
                 }
             }
@@ -681,7 +917,11 @@ impl<'g> Hierarchy<'g> {
             return Ok(name.to_string());
         }
         let ends = format!(".{name}");
-        let by_name: Vec<&str> = units.iter().copied().filter(|id| last_name(id) == name || id.ends_with(&ends)).collect();
+        let mut by_name: Vec<&str> = units.iter().copied().filter(|id| last_name(id) == name || id.ends_with(&ends)).collect();
+        // test code stands outside an outline that does not ask for it, so its blocks give way to the program's
+        if by_name.iter().any(|id| self.counts(id, false)) {
+            by_name.retain(|id| self.counts(id, false));
+        }
         match by_name.as_slice() {
             [one] => Ok(one.to_string()),
             [] => {

@@ -60,6 +60,7 @@ fn a_client_initializes_lists_and_calls() {
             "seals",
             "unseal",
             "explain",
+            "outline",
             "routes",
             "route",
             "choices",
