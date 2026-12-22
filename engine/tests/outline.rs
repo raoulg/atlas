@@ -164,6 +164,44 @@ fn a_block_is_opened_by_its_name_its_id_or_its_folder() {
     assert_eq!(h.folder(&|_| true), h.top());
 }
 
+/// A name opens the block of the program that goes by it, also where a test goes by the same name: test code stands outside an
+/// outline that does not ask for it. Two blocks of the program under one name are refused, each named by its id.
+#[test]
+fn a_name_means_the_program_before_its_tests() {
+    let (mut beside, mut twice) = (0, 0);
+    for (program, g) in graphs() {
+        let h = Hierarchy::of(g);
+        let test = |id: &str| {
+            let own = |n: &&Node| n.kind == NodeKind::Module && !n.library;
+            g.nodes.iter().filter(own).filter(|n| format!("{}.", n.id).starts_with(&format!("{id}."))).all(|n| n.test)
+        };
+        let mut by_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for id in h.levels().iter().flat_map(|l| &l.blocks).flat_map(|b| &b.holds).filter(|id| !id.ends_with('$')) {
+            by_name.entry(id.rsplit('.').next().unwrap_or(id).to_string()).or_default().insert(id.clone());
+        }
+        // a name that is an id, of a part, a package or a module, means that one
+        let id = |name: &String| {
+            g.node(name).is_some() || h.levels().iter().any(|l| l.of == *name || l.blocks.iter().any(|b| b.holds.contains(name)))
+        };
+        for (name, ids) in by_name.iter().filter(|(name, _)| !id(name)) {
+            let own: Vec<&String> = ids.iter().filter(|id| !test(id)).collect();
+            match own.as_slice() {
+                [] => {}
+                [one] => {
+                    assert_eq!(h.inside(name), h.inside(one), "{program}: `{name}` of {ids:?}");
+                    beside += usize::from(ids.len() > 1);
+                }
+                several => {
+                    let said = h.inside(name).expect_err("several blocks go by the name");
+                    assert!(several.iter().all(|id| said.contains(&format!("`{id}`"))), "{program}: {said}");
+                    twice += 1;
+                }
+            }
+        }
+    }
+    assert!(beside > 0 && twice > 0, "the pairs hold a name of the program and of a test, and one of two blocks: {beside}, {twice}");
+}
+
 /// A block no program holds is refused by its name, with the names there are.
 #[test]
 fn an_unknown_block_is_refused_by_name() {
