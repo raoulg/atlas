@@ -62,7 +62,7 @@ beside it draws what flows there. [How to read it](docs/reference/guide.md#readi
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/outline-dark.png">
-    <img src="docs/img/outline-light.png" width="100%" alt="The outline Atlas opens on for the sunspots program: cli on top, series and plot below it, download and settings at the bottom, each with what it is for, the names it offers and how much of it is used from outside">
+    <img src="docs/img/outline-light.png" width="100%" alt="The outline Atlas opens on for the sunspots program: the package itself and cli on top, series and plot below it, download and settings at the bottom, each with what it is for, the names it offers and how much of it is used from outside">
   </picture>
 </p>
 

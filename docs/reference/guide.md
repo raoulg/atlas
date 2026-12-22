@@ -16,7 +16,7 @@ This is the outline of a small program, which downloads the monthly sunspot coun
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../img/outline-dark.png">
-  <img src="../img/outline-light.png" alt="The outline of the sunspots program: cli on top, series and plot below it, download and settings at the bottom, each with what it is for, the names it offers, how much of it is used from outside and what it touches of the world">
+  <img src="../img/outline-light.png" alt="The outline of the sunspots program: the package itself and cli on top, series and plot below it, download and settings at the bottom, each with what it is for, the names it offers, how much of it is used from outside and what it touches of the world">
 </picture>
 
 Read it from top to bottom:
@@ -24,6 +24,8 @@ Read it from top to bottom:
 - **A box is a block**: a package, a module, or a part of a repository of several. It says what it is for, in the first
   sentence its author wrote about it, or `no purpose written` where there is none, and the names the others reach it by, the most
   used first. `cli` offers none: nothing in the program uses it, and a person starts it, `1 command`.
+- **`sunspots itself` is what a package writes in its own module** (`__init__.py`, `mod.rs`, `lib.rs`, `index.ts`), beside the
+  modules in it. This one hands the names of the others on, so it uses each of them.
 - **A line runs from a block to one it uses**, thicker for more uses, and always down, so what you read first is on top and what
   everything rests on at the bottom. Point at a line for the names it uses; click it for the use that says most of it, with its code.
 - **The bar says how much of a block the others see**: `2 / 4` on `plot` says that 2 of its 4 functions are run from outside. What

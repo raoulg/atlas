@@ -1250,27 +1250,47 @@
  "outline": {
   "nodes": [
    [
+    "unit:sunspots$",
+    "sunspots itselfSunspots: SILSO's monthly mean sunspot number,downloaded, smoothed and drawn."
+   ],
+   [
     "unit:sunspots.cli",
     "cliAtlas follows no use of it \u00b7 0 of 1 function used from outside0 / 1The command line: a run names the source and thefiles, and hands them down.1 command"
    ],
    [
     "unit:sunspots.download",
-    "downloadused 3 times \u00b7 1 of 1 function used from outside1 / 1A file from the web, kept as it came: SILSO's, at `RAW`unless the caller names another.RAW \u00b7 downloadRAW 2\ndownload 1Web\nWeb(www.sidc.be)Web 2File(data/raw/sunspots.csv)data/raw/sunspots.csv"
+    "downloadused 4 times \u00b7 1 of 1 function used from outside1 / 1A file from the web, kept as it came: SILSO's, at `RAW`unless the caller names another.download \u00b7 RAWdownload 2\nRAW 2Web\nWeb(www.sidc.be)Web 2File(data/raw/sunspots.csv)data/raw/sunspots.csv"
    ],
    [
     "unit:sunspots.plot",
-    "\u25b8plotused 2 times \u00b7 2 of 4 functions used from outside2 / 4Figures of a sunspot series: each kind of plot draws afigure, and every plot saves one.Plot \u00b7 TrendPlot 1\nTrend 1File(figures/sunspots.png)figures/sunspots.png"
+    "\u25b8plotused 4 times \u00b7 2 of 4 functions used from outside2 / 4Figures of a sunspot series: each kind of plot draws afigure, and every plot saves one.Plot \u00b7 TrendPlot 2\nTrend 2File(figures/sunspots.png)figures/sunspots.png"
    ],
    [
     "unit:sunspots.series",
-    "seriesused 2 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 1\nsmooth 1File(data/raw/sunspots.csv)data/raw/sunspots.csv"
+    "seriesused 4 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 2\nsmooth 2File(data/raw/sunspots.csv)data/raw/sunspots.csv"
    ],
    [
     "unit:sunspots.settings",
-    "\u25b8settingsused 3 times \u00b7 it holds no functions3 usesThe choices of a run that are not places: how far tosmooth and how the figure looks.SettingsSettings 3"
+    "\u25b8settingsused 4 times \u00b7 it holds no functions4 usesThe choices of a run that are not places: how far tosmooth and how the figure looks.SettingsSettings 4"
    ]
   ],
   "edges": [
+   [
+    "unit:sunspots$",
+    "unit:sunspots.download"
+   ],
+   [
+    "unit:sunspots$",
+    "unit:sunspots.plot"
+   ],
+   [
+    "unit:sunspots$",
+    "unit:sunspots.series"
+   ],
+   [
+    "unit:sunspots$",
+    "unit:sunspots.settings"
+   ],
    [
     "unit:sunspots.cli",
     "unit:sunspots.download"
