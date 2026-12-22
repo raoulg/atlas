@@ -25,7 +25,9 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, putInFocus};`)(D, window);
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, putInFocus, united, testCode,
+  restOfFocus: () => FOCUS.rest,
+  usesOfReading: s => { SIDE = s; try { return usesOf(); } finally { SIDE = null; } }};`)(D, window);
 const {V} = M;
 
 const SIDES = {in: "left", out: "right", mid: "between", both: "both"};
@@ -1685,11 +1687,100 @@ function ownArrows() {
   return facts.sort();
 }
 
+// Two readings drawn as one picture are drawn through one map (mathematics.md, "Yoneda: what changed"; #497). `D` is the union
+// of two readings of a program. In the overview and in a focus on each package, with the packages, classes and bases closed
+// and opened, and the libraries, the homes and the families closed and opened, the picture's marks are those of the direct
+// arrows, read here off the union's edges: every type and every function stands in one box, whichever reading holds it; a box
+// of types is in the readings where a function that is drawn makes or takes one of its types; a line from or to it is in the
+// readings where a function of its other box does, and counts how many do in each; and a type's box stands in the smallest
+// frame drawn that holds every function of either reading that makes or takes a type of its library's box or its family. Beside
+// a focus, each function of either reading that shares a kind of type with it lies in one package of the rest
+const READINGS = ["a", "b"];
+function comparisonFaults() {
+  const out = [], uses = Object.fromEntries(READINGS.map(s => [s, M.usesOfReading(s)])), test = f => M.testCode(M.byId.get(f));
+  // the arrows of each reading between the code's functions and its types of data, the tests' left out
+  const arrows = Object.fromEntries(READINGS.map(s => [s, Object.fromEntries([["D", uses[s].takes], ["C", uses[s].makes]].map(([way, by]) => [way, [...by].filter(([t]) => M.isData(t)).flatMap(([t, fs]) => [...fs].filter(f => M.byId.has(f) && !test(f)).map(f => [f, t]))]))]));
+  // a class stands under the first base of the code's it names; the block of a base in a package holds the functions of the
+  // classes there that stand under it, its own block (`~own`) those of itself and of the classes under it that no other
+  // stands under, and the block of what names no base every function of no class and of a class that stands under none and
+  // that none stands under
+  const code = new Set([...M.byId.values()].filter(n => !n.library && ["function", "method"].includes(n.kind)).map(n => n.id)), clsOf = f => M.byId.get(f).cls, base = new Map();
+  for (const e of D.edges) if (e.kind === "inherits" && !base.has(e.src) && M.byId.get(e.dst)?.kind === "class" && !M.byId.get(e.dst).library) base.set(e.src, e.dst);
+  const under = c => (base.has(c) ? [base.get(c), ...under(base.get(c))] : []);
+  const inBlock = step => {
+    if (step.startsWith("cls:")) return f => code.has(f) && clsOf(f) === step.slice(4);
+    const [b, at] = step.slice(4).split("@"), own = at.endsWith("~own"), u = own ? at.slice(0, -4) : at;
+    const named = new Set([...code].filter(f => M.inUnit(f, u)).flatMap(f => under(clsOf(f)))), mine = b === "~none" ? c => !base.has(c) && !named.has(c) : own ? c => c === b || (base.get(c) === b && !named.has(c)) : c => c === b || under(c).includes(b);
+    return f => code.has(f) && M.inUnit(f, u) && mine(clsOf(f));
+  };
+  const holds = step => step.startsWith("unit:") ? f => M.inUnit(f, step.slice(5)) : step.startsWith("part:") ? f => M.partOf(M.byId.get(f)) === step.slice(5) : /^(cls|fam):/.test(step) ? inBlock(step) : f => f === step;
+  const all = [...new Set(READINGS.flatMap(s => ["D", "C"].flatMap(w => arrows[s][w].map(([, t]) => t))))];
+  const plain = id => id.split("@" + M.OUT)[0], said = xs => [...xs].sort().join(" and ") || "none";
+  const ask = (name, S) => {
+    setState(S);
+    const C = M.united(), units = [...S.focus], inFocus = f => !units.length || units.some(u => M.inUnit(f, u));
+    // a focus draws the types of the kinds its own functions make or take
+    const kinds = Object.fromEntries(READINGS.map(s => [s, new Set(["D", "C"].flatMap(w => arrows[s][w]).filter(([f]) => inFocus(f)).map(([, t]) => M.kindOf(t)))]));
+    const beyond = units.length ? READINGS.flatMap(s => ["D", "C"].flatMap(w => arrows[s][w]).filter(([f, t]) => !inFocus(f) && kinds[s].has(M.kindOf(t))).map(([f]) => f)) : [];
+    for (const f of new Set(beyond)) { const n = M.restOfFocus().filter(u => M.inUnit(f, u)).length; if (n !== 1) out.push(`${name}: ${f} lies in ${n} packages of the rest`); }
+    const boxes = [...C.places.values()].filter(p => p.type && p.id.startsWith("t:")).map(p => [p, new Set(M.typesIn(p))]);
+    const standsIn = new Map();
+    for (const [p, ts] of boxes) for (const t of ts) { if (!standsIn.has(t)) standsIn.set(t, new Set()); standsIn.get(t).add(plain(p.id)); }
+    for (const [t, ids] of standsIn) if (ids.size > 1) out.push(`${name}: the type ${t} stands in ${said(ids)}`);
+    const pills = [...C.pills.values()], own = pills.filter(P => !P.steps[0].startsWith("unit:~"));
+    for (const Q of own.filter(P => P.steps[0].includes(":"))) for (const P of own) if (P !== Q && !P.steps[0].includes(":") && holds(Q.steps[0])(P.steps[0])) out.push(`${name}: ${P.steps[0]} stands by itself and in ${Q.id}`);
+    for (const [p, ts] of boxes) {
+      const right = p.id !== plain(p.id), way = right ? "C" : "D";
+      // in a focus a box on the left is what its functions take, on the right what they give
+      const drawn = s => (units.length ? [way] : ["D", "C"]).some(w => arrows[s][w].some(([f, t]) => ts.has(t) && inFocus(f)));
+      const want = said(READINGS.filter(drawn)), got = said(p.sides);
+      if (want !== got) out.push(`${name}: ${p.id} is in ${got}, its types have arrows in ${want}`);
+      for (const P of pills) {
+        const rest = P.steps[0].startsWith("unit:~"), within = rest ? f => !inFocus(f) : holds(P.steps[0]);
+        for (const w of !units.length ? ["D", "C"] : !rest ? [way] : P.steps[0] === (right ? "unit:~out" : "unit:~in") ? [right ? "D" : "C"] : []) {
+          const lines = READINGS.map(s => (drawn(s) ? arrows[s][w].filter(([f, t]) => ts.has(t) && within(f) && (!units.length || kinds[s].has(M.kindOf(t)))).length : 0));
+          const sides = P[w + "s"].get(p.id), have = READINGS.map(s => (sides?.has(s) ? P[(s === "a" && P.sides.has("b") ? "a" : "") + w + "n"]?.get(p.id) || 0 : 0));
+          if (`${lines}` !== `${have}`) out.push(`${name}: the line ${w === "D" ? `${p.id} > ${P.id}` : `${P.id} > ${p.id}`} counts ${have.join(" and ")}, the arrows are ${lines.join(" and ")}`);
+        }
+      }
+    }
+    // where a box stands: the frames of the code that are drawn, by the functions they hold
+    const frames = [...C.frames.values()].filter(f => /^(part|unit|cls|fam):/.test(f.step || "") && !f.step.startsWith("unit:~")), above = f => { let n = 0; for (let g = f; g; g = C.frames.get(g.parent)) n++; return n; };
+    const makers = types => new Set(READINGS.flatMap(s => ["D", "C"].flatMap(w => arrows[s][w])).filter(([, t]) => types.has(t)).map(([f]) => f));
+    // the types a box shares its home with: its library's, where that holds two or more, and those of its families
+    const together = ts => {
+      const mine = all.filter(t => ts.includes(t)), families = new Set(mine.map(M.familyOf)), L = libraryOf(mine[0]), mates = L ? all.filter(t => libraryOf(t) === L) : [];
+      return new Set([...mine, ...(mates.length > 1 ? mates : []), ...all.filter(t => families.has(M.familyOf(t)))]);
+    };
+    for (const [p, ts] of boxes) {
+      // a type of an opened family stands in the family's frame, and the frame at the home of its types
+      const family = M.frameOf(p.type), id = family ? "t:" + family : p.id, fs = [...makers(together(family ? [family, ...M.kindsOf(family)] : [...ts]))];
+      const at = frames.filter(F => fs.every(holds(F.step))).sort((x, y) => above(y) - above(x))[0]?.id || null, got = C.home([id], false) || null;
+      if (at !== got) out.push(`${name}: ${id} stands in ${got || "the picture"}, the functions that make or take it in ${at || "the picture"}`);
+    }
+  };
+  const modules = [...M.byId.values()].filter(n => n.kind === "module" && !n.library && !test(n.id)).map(n => n.id);
+  const packages = [...new Set(modules.flatMap(m => m.split(".").map((_, i, w) => w.slice(0, i + 1).join("."))))].sort(), blocks = [...packages, ...packages.map(p => p + "$")];
+  const classes = [...M.byId.values()].filter(n => n.kind === "class" && !n.library).map(n => n.id), bases = [...classes, "~none"].flatMap(b => blocks.flatMap(u => [`${b}@${u}`, `${b}@${u}~own`]));
+  const libraries = [...new Set([...Object.values(LIBRARY), "~", ...blocks.map(u => "~n:unit:" + u), ...classes.map(c => "~n:cls:" + c), ...bases.map(b => "~n:fam:" + b)])], families = [...new Set([...M.byId.keys()].flatMap(t => [M.familyOf(t), M.kindOf(t)]))];
+  const opened = [["closed", {}], ["packages open", {units: blocks}], ["classes open", {units: blocks, classes, bases}], ["by base class", {units: blocks, bases, flat: blocks}]];
+  const types = [["", {}], [", libraries open", {libraries}], [", libraries and families open", {libraries, families}]];
+  for (const u of [null, ...packages]) for (const [a, x] of opened) for (const [b, y] of types) {
+    const S = blank();
+    if (u) S.focus.add(u);
+    for (const [k, v] of Object.entries({...x, ...y})) S.open[k] = new Set(v);
+    ask(`${u ? `focus on ${u}` : "the overview"}, ${a}${b}`, S);
+  }
+  setState(blank());
+  return out;
+}
+
 // with no route named, every route of the program but its tests; `--own` the own arrows of the overview's fine plan;
 // `--overview` asks the overview, with the test code and without;
 // `--focus` every focus, with the test code and without; `--kinds` the routes of each kind; `--views` every view state; `--ends`
 // whether every route ends at a place, and which end at 1; `--gives ROUTE...` what each route closed gives its caller;
-// `--drawn ROUTE...` what the page draws of each route beside its plan (`drawnBeside`)
+// `--drawn ROUTE...` what the page draws of each route beside its plan (`drawnBeside`); `--compared` the union of two readings
+// (`comparisonFaults`)
 // the answer is written whole before the process ends: a pipe takes some 64 KB at a time
 const said = answer => process.stdout.write(JSON.stringify(answer), () => process.exit(0));
 // what the page draws of a route beside its plan, closed and with its shapes open: the titles of its choices, the labels
@@ -1743,6 +1834,7 @@ else if (routes[0] === "--ends") { const {faults, findings} = routeEnds(); said(
 else if (routes[0] === "--gives") said(Object.fromEntries(routes.slice(1).map(r => [r, {facts: givesOf(r), faults: []}])));
 else if (routes[0] === "--kinds") said({"@kinds": {facts: [], faults: kindFaults()}});
 else if (routes[0] === "--focus") said({"@focus": {facts: [], faults: [...focusFaults(true), ...focusFaults(false)]}});
+else if (routes[0] === "--compared") said({"@compared": {facts: [], faults: comparisonFaults()}});
 else if (routes[0] === "--names") said({"@names": {facts: [], faults: namingFaults()}});
 else if (routes[0] === "--overview") {
   const fiber = testFaults();

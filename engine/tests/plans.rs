@@ -30,7 +30,7 @@
 //! law (`overview`, `focus`, `kinds`, `views` or `ends`) finds. The test reports each and passes, and fails once it holds or is
 //! gone, so that the mark goes with the fix.
 
-use atlas_engine::{flow, parts, Options};
+use atlas_engine::{diff, flow, parts, Options};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -114,18 +114,39 @@ fn subject(fact: &str) -> Option<String> {
     (matches!(w[0], "home" | "side") && w.len() > 2).then(|| w[..w.len() - 1].join(" "))
 }
 
-/// The page's data of a program: its graph and its flow.
-fn data(program: &Path) -> String {
-    let graph = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
-    let mut data = serde_json::to_value(&graph).expect("the graph is data");
-    data["flow"] = serde_json::to_value(flow::of(&graph)).expect("the flow is data");
-    let data = data.to_string();
-    // `ATLAS_PLANS_DATA=dir` keeps each program's data there, for `node plans.mjs ../viewer/plan.js DATA ROUTE` by hand
+/// A graph as the page is handed it, with its flow.
+fn page(graph: &atlas_engine::Graph) -> serde_json::Value {
+    let mut data = serde_json::to_value(graph).expect("the graph is data");
+    data["flow"] = serde_json::to_value(flow::of(graph)).expect("the flow is data");
+    data
+}
+
+/// `ATLAS_PLANS_DATA=dir` keeps each program's data there, for `node plans.mjs ../viewer/plan.js DATA ROUTE` by hand.
+fn keep(program: &Path, data: &str) {
     if let Ok(keep) = std::env::var("ATLAS_PLANS_DATA") {
         let name = program.to_string_lossy().replace(['/', '\\', ':'], "_");
         let short = name.rsplit_once("tests_").map_or(name.as_str(), |(_, s)| s);
-        std::fs::write(Path::new(&keep).join(format!("{short}.json")), &data).expect("keeps the data");
+        std::fs::write(Path::new(&keep).join(format!("{short}.json")), data).expect("keeps the data");
     }
+}
+
+/// The page's data of two readings of a program: their union, and how its things stand to them.
+fn compared(before: &Path, after: &Path) -> String {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let read = |p: &Path| parts::analyze_parts(&[p.to_path_buf()], &Options::default()).expect("reads the program");
+    let (graph, diff) = diff::union("compared", read(before), read(after));
+    let mut data = page(&graph);
+    data["diff"] = serde_json::to_value(&diff).expect("how the union stands to its readings is data");
+    let data = data.to_string();
+    keep(&before.with_file_name(format!("{}-to-{}", name(before), name(after))), &data);
+    data
+}
+
+/// The page's data of a program: its graph and its flow.
+fn data(program: &Path) -> String {
+    let graph = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
+    let data = page(&graph).to_string();
+    keep(program, &data);
     data
 }
 
@@ -423,6 +444,43 @@ fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
 fn a_name_in_focus_is_the_blocks_of_its_code() {
     let fails = views_hold("names");
     assert!(fails.is_empty(), "{} faults of the names in focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// Two readings of a program are drawn through one map (mathematics.md, "Yoneda: what changed"; #497): a comparison is one
+/// graph, the union of the two readings, and the marks of its picture are those of the direct arrows, never of how a reading
+/// folded. In the overview and in a focus on each package, closed and opened (`comparisonFaults`), a type stands in one box
+/// whichever reading holds it, at the home it has in the union, and a box and a line are in the readings whose arrows they
+/// stand for. The two readings are `plans/two-readings`, where a library's one type becomes two, a type goes, the users of a
+/// type move, a folder that is only made gets a file, a class gains a method and a base a class, and every program of the
+/// pairs written well and with the shortcut; each both ways, so that what comes in one goes in the other.
+#[test]
+fn two_readings_are_drawn_through_one_map() {
+    let (tests, all) = all_programs();
+    let mut asked_of = vec![];
+    for program in &all {
+        let folder = program.parent().unwrap();
+        let other = |a: &str, b: &str| (program.file_name().unwrap() == a && folder.join(b).is_dir()).then(|| folder.join(b));
+        if let Some(b) = other("before", "after").or_else(|| other("clean", "shortcut")) {
+            asked_of.extend([(program.clone(), b.clone()), (b, program.clone())]);
+        }
+    }
+    assert!(!asked_of.is_empty(), "no program has two readings");
+    let (next, fails) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                while let Some((a, b)) = asked_of.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let name = |p: &Path| p.strip_prefix(&tests).unwrap().display().to_string();
+                    let said = asked(b, &compared(a, b), None, &["--compared"]);
+                    let found = said.into_values().flat_map(|(_, x)| x).map(|x| format!("{} to {}: {x}", name(a), name(b)));
+                    fails.lock().unwrap().extend(found);
+                }
+            });
+        }
+    });
+    let mut fails = fails.into_inner().unwrap();
+    fails.sort();
+    assert!(fails.is_empty(), "{} faults of the comparisons:\n{}", fails.len(), fails.join("\n"));
 }
 
 /// The files below a directory.

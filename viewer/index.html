@@ -869,21 +869,6 @@ const KIND_NAME = {cmd: "start", file: "file", db: "database", web: "web", scree
 const placeKind = id => id.startsWith("e:") ? "cmd" : placeGlyph.get(id) || (/^w:(File|Disk)/.test(id) ? "file" : /^w:(DuckDB|SQLite|GraphDB|SQL)\b/.test(id) ? "db" : id.startsWith("w:Web") ? "web" : id.startsWith("w:Screen") ? "screen" : /^w:(LLM|Model)\b/.test(id) ? "model" : id.startsWith("w:open") ? "proc" : null);
 const glyphSvg = kind => `<svg class="glyph" width="13" height="13" viewBox="0 0 14 14" style="color:var(--k-${kind})">${GLYPH[kind]}</svg>`;
 function glyphAt(parent, kind, x, y) { const g = el("g", {class: "glyph", transform: `translate(${x},${y})`, style: `color:var(--k-${kind})`}, parent); g.innerHTML = GLYPH[kind]; return g; }
-// two orders of ids as one: what both hold keeps its order, and between two such, what only the
-// first holds comes before what only the second holds, as a diff interleaves lines
-const interleave = (xs, ys) => {
-  const inY = new Set(ys), out = [], done = new Set();
-  const put = x => { if (!done.has(x)) { done.add(x); out.push(x); } };
-  let j = 0;
-  for (const x of xs) { if (inY.has(x)) while (j < ys.length) { const y = ys[j++]; if (y === x) break; put(y); } put(x); }
-  while (j < ys.length) put(ys[j++]);
-  return out;
-};
-// whether B renamed a node, or the class it is a member of: its label then reads `old → new`
-const renamed = id => !!DIFF && !!id && (!!DIFF.renamed[id] || !!DIFF.renamed[byId.get(id)?.cls]);
-// a label a union reads otherwise in A and in B: `old → new` for a rename, else as B reads it; the
-// switch shows each reading's own
-const unionLabel = (a, b, rename) => a === b ? {label: b} : {labels: {a, b}, label: rename ? `${a} → ${b}` : b};
 // how a thing of a union's picture stands to the two readings: drawn from one only, it was added or
 // removed; drawn from both, it is changed when its own arrow differs
 const standing = (sides, changed) => !sides || !sides.size ? null : sides.size === 1 ? (sides.has("b") ? "added" : "removed") : changed ? "changed" : null;
@@ -983,61 +968,8 @@ async function renderPlaat(mine) {
   const g = scene.node(), DUR = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 380;
   dirFold = {to: new Map(), n: new Map()};
   FIBER = null;
-  // two readings as one picture: each planned by itself, then the union of the two, every place,
-  // pill, frame and line knowing the readings that hold it. A thing named otherwise in A reads
-  // `old → new`
-  const unite = () => {
-    const [A, B] = ["a", "b"].map(s => {
-      SIDE = s;
-      try { const p = plan(); p.info = new Map(treeInfo); p.parses = routeParses; return p; } finally { SIDE = null; }
-    });
-    treeInfo.clear();
-    for (const p of [A, B]) for (const [k, v] of p.info) treeInfo.set(k, v);
-    routeParses = A.parses || B.parses;
-    FIBER = A.fiber && B.fiber ? new Set([...A.fiber, ...B.fiber]) : null;
-    const sidesOf = (a, b) => new Set([...(a ? ["a"] : []), ...(b ? ["b"] : [])]);
-    const places = new Map(), pills = new Map(), frames = new Map();
-    for (const id of interleave([...A.places.keys()], [...B.places.keys()])) {
-      const a = A.places.get(id), b = B.places.get(id), p = {...(b || a), sides: sidesOf(a, b)};
-      if (a && b) Object.assign(p, unionLabel(a.label, b.label, renamed(p.type)));
-      places.set(id, p);
-    }
-    for (const id of interleave([...A.pills.keys()], [...B.pills.keys()])) {
-      const a = A.pills.get(id), b = B.pills.get(id), P = {...(b || a), sides: sidesOf(a, b), D: new Map(), C: new Map(), Ds: new Map(), Cs: new Map(), goes: new Map(), fine: [a?.fine, b?.fine].join(" | ")};
-      // a line has a count in each reading: the one drawn is B's, and A's is what it was
-      if (a && b) for (const n of ["Dn", "Cn", "Dr", "Cr"]) if (a[n]) P["a" + n] = a[n];
-      for (const [s, q] of [["a", a], ["b", b]]) {
-        if (!q) continue;
-        for (const [m, ms, from] of [[P.D, P.Ds, q.D], [P.C, P.Cs, q.C]]) from.forEach((r, k) => { m.set(k, m.has(k) ? m.get(k) && r : r); if (!ms.has(k)) ms.set(k, new Set()); ms.get(k).add(s); });
-        if (q.backTo) P.backTo = q.backTo;
-        // a call is in each reading that draws it
-        if (q.calls) { P.calls ||= new Set(); P.Ks ||= new Map(); for (const b of q.calls) { P.calls.add(b); if (!P.Ks.has(b)) P.Ks.set(b, new Set()); P.Ks.get(b).add(s); } }
-        joinGoes(P.goes, q.goes);
-      }
-      pills.set(id, P);
-    }
-    for (const id of interleave([...A.frames.keys()], [...B.frames.keys()])) {
-      const a = A.frames.get(id), b = B.frames.get(id), F = {...(b || a), sides: sidesOf(a, b)};
-      if (a && b) { const u = unionLabel(a.title, b.title, !!F.step && renamed(stepOf(F.step))); Object.assign(F, {labels: u.labels, title: u.label}); }
-      frames.set(id, F);
-    }
-    // a step open in one reading and closed in the other is one box, the open one: its lines end at its frame, as the closed box's did
-    for (const id of frames.keys()) pills.delete(id);
-    const roles = new Map(A.roles);
-    for (const [k, r] of B.roles) { const q = roles.get(k); roles.set(k, q ? Object.fromEntries(Object.keys(r).map(f => [f, q[f] || r[f]])) : r); }
-    // where a box stands and what the storage quotient holds, from the readings that have them
-    const oracle = A.oracle || B.oracle ? [...(A.oracle || []), ...(B.oracle || [])] : null;
-    const home = A.home && B.home ? (ids, world) => B.home(ids, world) || A.home(ids, world) : null;
-    let fine = null;
-    if (A.fine && B.fine) {
-      const ways = new Map(), fp = new Map([...A.fine.places, ...B.fine.places]);
-      for (const f of [A.fine, B.fine]) for (const [k, w] of f.ways) ways.set(k, new Set([...(ways.get(k) || []), ...w]));
-      fine = {places: fp, pills: new Map([...A.fine.pills, ...B.fine.pills]), ways};
-    }
-    return {places, pills, frames, roles, home, fine, oracle, calling: A.calling || B.calling};
-  };
   // the union's siblings that draw alike are one pill and its places are ordered on the disk, as each plan's are (`quotients`)
-  const {places, pills, frames, roles, home, fine, oracle, calling: planCalls, meets, errors: counted, carried} = DIFF ? quotients(unite()) : plan();
+  const {places, pills, frames, roles, home, fine, oracle, calling: planCalls, meets, errors: counted, carried} = DIFF ? quotients(united()) : plan();
   // a route drawn compact (`compactOf`): what its frames share on their titles, a value passed on on its line, top to bottom
   const compact = !!carried;
   // the least size of a frame, width by height: ELK's layered reads a frame's minimum in the direction it lays out, so a
@@ -1182,7 +1114,7 @@ async function renderPlaat(mine) {
   // family, is not inside a package, and a finding the picture marks with a dot is not inside one
   // either. Edges are not counted: they show at the border, or once the box is opened.
   const alone = new Set(), inFamily = new Set();
-  for (const p of places.values()) if (p.type && keep.has(p.id)) { alone.add(p.type); if (closedFamily(p)) for (const m of members.get(p.type) || []) inFamily.add(m); }
+  for (const p of places.values()) if (p.type && keep.has(p.id)) { alone.add(p.type); for (const m of closedFamily(p) ? members.get(p.type) || [] : DIFF && libOfBox(p.type) ? typesIn(p) : []) inFamily.add(m); }
   const notAlone = id => !alone.has(id) && !inFamily.has(id);
   // the nodes whose findings the picture marks with a dot, as the boxes below mark them
   const dotted = new Set();
@@ -1232,6 +1164,8 @@ async function renderPlaat(mine) {
     for (const m of (members.get(t) || []).filter(m => !alone.has(m))) { markNode(I, m); if (!dotted.has(m)) I.asks.push(...(ASKS.get(m) || [])); }
     return I;
   };
+  // a closed library or home holds its types: in a union, what each of them is to the two readings
+  const insideLibrary = p => { const I = marks(); for (const t of typesIn(p)) markNode(I, t); return I; };
   const standsFor = p => p.members ? p.members.filter(id => id !== p.id).map(id => ({id, label: COARSE.get(p.id)?.get(id)?.label || id})) : p.folded ? [...dirFold.to].filter(([, d]) => d === p.folded).map(([f]) => ({id: "w:File:" + f, label: `File(${pathWords(f)})`}))
     : [];
   const insidePlace = p => {
@@ -1249,6 +1183,7 @@ async function renderPlaat(mine) {
   for (const p of places.values()) {
     if (!keep.has(p.id)) continue;
     if (closedFamily(p)) p.inside = insideFamily(p.type);
+    else if (DIFF && libOfBox(p.type)) p.inside = insideLibrary(p);
     else if (p.kind === "world" && (p.folded || standsFor(p).length)) { p.inside = insidePlace(p); p.standsFor = true; }
   }
 

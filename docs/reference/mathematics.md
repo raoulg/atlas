@@ -845,6 +845,15 @@ those that cross its border. It is changed when they differ; what changes inside
 reaching the border is counted beside it, not marked on it. A bundle is one line with its count
 (rule 3), so a line both readings draw is changed when its count differs (`×2 → ×3`), and so are
 the boxes at its ends.
+A comparison is one graph, the union of the two readings, and a quotient is one map on its objects.
+In the overview and in a focus, which box a type or a function stands in is therefore decided once,
+on the union, and each reading is drawn through that one map: the libraries and the homes that fold,
+the block of a class or a base a function stands in, and a type's home, the smallest package that
+holds every function of the union that makes or takes it. A type both readings hold with the same
+direct arrows then stands in one box and carries no mark, and a mark says that an arrow came or went,
+never that a reading by itself would fold otherwise. A box says in each reading what that reading
+holds of it: a library of which A holds one type and B two is one box, `mill · 1 type` in A and
+`mill · 2 types` in B, changed where its lines are, with the type that came counted inside it.
 A step of a body is the same in both when it makes the same call on values of the same types,
 in the same order. Which step made a value is the arrow of that step, not of the one it goes to,
 so a change before a step leaves it the same step: `raw = load(p)` becoming `raw = fetch(p)`
@@ -860,9 +869,11 @@ the union shares with the fewest of its last modules that no other of that name 
 beside `billing.model.Frame`), a sum written in place by its variants. `route`'s text and a finding say the same names.
 One name said of two constructs points at neither.
 **Where.** `atlas-code history`, `atlas-code changes A..B`, a vision beside the working tree (`atlas
-mcp`'s `vision`); `diff::union`, `diff::reading`, `changes::between`; `design.md` §4, L5. Held by `engine/tests/arrows.rs`:
-on two readings of the same nodes, the marks are those of the direct arrows, and a node renamed is one node; and by
-`engine/tests/one_name.rs`: the list names each construct as the page's model draws it.
+mcp`'s `vision`); `diff::union`, `diff::reading`, `changes::between`; `plan.js` (`united`, `MAP`); `design.md` §4, L5. Held by
+`engine/tests/arrows.rs`: on two readings of the same nodes, the marks are those of the direct arrows, and a node renamed is
+one node; by `engine/tests/plans.rs`: the pictures of two readings are drawn through one map (`plans/two-readings`, and every
+pair written well and with the shortcut); and by `engine/tests/one_name.rs`: the list names each construct as the page's
+model draws it.
 
 ### Partial morphisms: a prophecy
 **What.** A partial map is defined on part of its domain; a graph with some objects and arrows

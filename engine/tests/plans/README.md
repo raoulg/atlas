@@ -42,7 +42,9 @@ package that takes it, and a class one package makes and another takes). In both
 more in the plan is a box of its own: open, every box of its types stands in its frame, and the frame at the one home
 of its types; closed, it is one box `L · N types`, the image of the open picture under the quotient that merges its
 boxes, every other box where it was (`library-frame` holds torch tensors in four ranks, a bare `Tensor` and one
-numpy array, a library of one type; `library-frame-rust` two ndarray arrays).
+numpy array, a library of one type; `library-frame-rust` two ndarray arrays). Two readings of a program, `before` and
+`after` or a pair's `clean` and `shortcut`, are drawn as one picture through one map, that of their union, in the overview
+and in a focus on each package, and the marks are those of the direct arrows (`two-readings`).
 
 ```bash
 cargo test -p atlas-engine --test plans -- --nocapture                              # every program
@@ -173,3 +175,4 @@ smallest that showed one law:
 | `returned-shape` | what a body returns as a call gives it is compared as its language reads the type, any shape of the same array; every other value its steps make keeps its shape: a lookup's result, named under another shape (`annotated`), named anew in an arm (`rebound`) or handed on through a library's operation (`cast`), or handed straight into the returned call (`narrowed`), is no part of what the body gives back, nor is what a function the body defines returns (`hooked`), and the cut plans keep the law of refinement (#456) |
 | `siblings-call` | siblings are one box only where they draw the same lines, calls among them: in the overview, `total` and `report` call `price` and `tax` and are called by `main`, and are one box, as `price` and `tax` are; `stamp` takes and shows what they do but calls nothing, `discount` takes what `price` takes but `main` calls it, and each stands on its own; every call ends at the box its callee joined (#412) |
 | `runs-on-its-fields` | a method reaches the instance it runs on only through `self`: every line its body draws from the encoder, its own code reading a field and a call on another, is its running on it, said on the step closed and on its frame opened, and opening it draws no line from the encoder the closed step did not (#461, #482) |
+| `two-readings` | two readings are drawn through one map, `before` and `after`: the library `mill` has one type in one and two in the other, `Draft` goes, the users of `Idea` and `Page` move, a drawer's folder is only made in one and written in in the other, a class gains a method and a base a class; what both hold stands in one box and only what changed is marked (#497) |
