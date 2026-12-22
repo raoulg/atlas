@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use indexmap::IndexMap;
 
-use crate::model::{Atom, Both, Edge, EdgeKind, Graph, Node, NodeKind, Site, Touch};
+use crate::model::{Atom, Both, Edge, EdgeKind, Graph, Node, NodeKind, Site, Spelled, Touch};
 
 pub trait View {
     fn apply(&self, g: &Graph) -> Graph;
@@ -78,7 +78,16 @@ impl<F: Fn(&Node) -> Option<Node>> View for Quotient<F> {
             nodes: classes.into_values().collect(),
             edges: agg
                 .into_iter()
-                .map(|((src, dst, kind), w)| Edge { src, dst, kind, via: None, weight: Some(w), arms: vec![], uses: false })
+                .map(|((src, dst, kind), w)| Edge {
+                    src,
+                    dst,
+                    kind,
+                    via: None,
+                    weight: Some(w),
+                    arms: vec![],
+                    uses: false,
+                    spelled: Spelled::ByName,
+                })
                 .collect(),
             libraries: g.libraries.clone(),
             files: BTreeMap::new(),
@@ -499,6 +508,7 @@ impl View for Reached {
                         weight: None,
                         arms: vec![],
                         uses: false,
+                        spelled: Spelled::ByName,
                     });
                 }
             }
@@ -566,10 +576,11 @@ pub fn reach_from(g: &Graph, entry: &str) -> impl View {
     Fiber(move |n: &Node| seen.contains(&n.id))
 }
 
-/// One node per module; symbols fold into the module that contains them.
+/// One node per module; symbols fold into the module that contains them. What stands in no module of the code has no node: a
+/// name past it, and a sum written in place of types of two modules (`mathematics.md`, "Coproducts").
 pub fn by_module() -> impl View {
     Quotient(|n: &Node| {
-        if n.kind == NodeKind::External {
+        if n.kind == NodeKind::External || n.module.is_empty() {
             return None;
         }
         Some(Node {

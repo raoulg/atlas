@@ -139,6 +139,29 @@ fn a_decision_on_its_own_line_answers_the_line_below() {
     }
 }
 
+/// A sum written in place has no line of its own (`docs/reference/mathematics.md`, "Coproducts"), so its finding stands at
+/// the function that gives it back, and a decision on that line answers it, as one answers a finding on any other. The fits
+/// pair (`pairs/sums/fits/{python,typescript}`) hands `Fit | Failed` on unopened.
+#[test]
+fn a_decision_answers_a_union_where_it_is_given_back() {
+    for (language, comment) in COMMENT.into_iter().filter(|(l, _)| *l != "rust") {
+        let from = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/sums/fits").join(language).join("shortcut");
+        let dir = std::env::temp_dir().join(format!("atlas-aside-union-{language}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy(&from, &dir);
+        let parts = read(&dir);
+        let sums = |fs: Vec<Finding>| -> Vec<Finding> { fs.into_iter().filter(|f| f.principle == "sums").collect() };
+        let before = sums(found(&parts));
+        let [union] = before.as_slice() else { panic!("{language}: one sum is handed on: {before:#?}") };
+        let gives = parts[0].node(union.about("returned_by")[0]).expect("a function gives it back");
+        assert!(Path::new(&gives.file).ends_with(&union.file) && gives.span.is_some_and(|s| s.0 == union.line), "{language}: {union:?}");
+        write(&dir.join(&union.file), union.line, &format!("{comment} atlas: ignore[sums] in place, by design"), false);
+        let after = sums(found(&read(&dir)));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(after.len() == 1 && after[0].aside.is_some(), "{language}: {after:?}");
+    }
+}
+
 /// An entry of `.atlasignore` answers the findings of the principles it names in the files its
 /// pattern matches; an entry that matches nothing, gives no reason or names no principle answers
 /// nothing and is asked about, each once.

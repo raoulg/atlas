@@ -454,19 +454,6 @@ const el = (tag, attrs={}, parent) => { const e = document.createElementNS(NS, t
 const html = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const chipW = name => 14 + name.length * 6.4;
 
-// aggregated module edges
-const agg = new Map();
-for (const e of D.edges) {
-  if (e.kind === "contains") continue;
-  const a = byId.get(e.src), b = byId.get(e.dst);
-  if (!a || !b || a.kind === "external" || b.kind === "external") continue;
-  const ma = modOf(a), mb = modOf(b);
-  if (ma === mb) continue;
-  const k = ma + "|" + mb;
-  if (!agg.has(k)) agg.set(k, {src: ma, dst: mb, counts: {calls:0, types:0, imports:0, inherits:0}, items: []});
-  const g = agg.get(k); g.counts[KG[e.kind]]++; g.items.push(e);
-}
-
 { const count = k => OWN.filter(n => n.kind === k).length;
   document.getElementById("stats").textContent = `${modules.length} modules · ${count("class")} classes · ${count("function")} functions · ${D.edges.filter(e => e.kind !== "contains" && !byId.get(e.src)?.library).length} edges`; }
 
@@ -719,7 +706,8 @@ function drawTypeNode(g, n, x, y, W, H, nkids) {
   el("rect", {class: "bg", width: W, height: H}, grp);
   if (!ghost) el("rect", {x: 0, y: 0, width: 4, height: H, fill: hueOf(n)}, grp);
   el("text", {class: "title", x: 12, y: 17}, grp).textContent = n.name;
-  el("text", {class: "sub", x: 12, y: 31}, grp).textContent = ghost ? "external · " + (n.module || "builtins") : short(n.module);
+  const on = ghost ? "external · " + (n.module || "builtins") : standsIn(n);
+  if (on) el("text", {class: "sub", x: 12, y: 31}, grp).textContent = ghost ? on : short(on);
   if (!ghost && (n.methods || []).length) el("text", {class: "badge", x: W - 8, y: 17, "text-anchor": "end"}, grp).textContent = `${n.methods.length}ƒ`;
   markAsks(grp, [n.id], W - 7, 7);
   if (n.ds) {
@@ -2162,7 +2150,8 @@ function select(id, extra) {
   insp.appendChild(html("h1", "name", n.name));
   // in a union: what B did to it, and what it was
   if (DIFF && n.ds) insp.appendChild(html("div", "dwas " + n.ds, n.ds !== "changed" ? `${n.ds} in B` : (DIFF.renamed[id] ? `renamed from ${sumVariants(DIFF.renamed[id]) ? DIFF.names[id] : short(DIFF.renamed[id])} · ` : "") + `was ${DIFF.was[id] || ""}`));
-  insp.appendChild(html("div", "path", n.kind === "external" ? "external: " + id.slice(4) : `${short(n.kind === "module" ? n.id : n.module)}${n.span ? " · line " + n.span[0] + "–" + n.span[1] : ""}`));
+  const on = n.kind === "external" ? "external: " + id.slice(4) : n.kind === "module" ? short(id) : standsIn(n) && short(standsIn(n));
+  if (on) insp.appendChild(html("div", "path", `${on}${n.kind !== "external" && n.span ? " · line " + n.span[0] + "–" + n.span[1] : ""}`));
   const es = [...(out.get(id) || []), ...(inn.get(id) || [])];
   const outK = k => es.filter(e => e.src === id && e.kind === k).map(e => e.dst), inK = k => es.filter(e => e.dst === id && e.kind === k).map(e => e.src);
   if (n.kind === "function" || n.kind === "method") {
@@ -2191,11 +2180,10 @@ function select(id, extra) {
   }
   if (extra) { if (extra.producers.length) insp.appendChild(section("produced by (returns it, takes none)", extra.producers.length, linkList(extra.producers))); if (extra.consumers.length) insp.appendChild(section("consumed by (takes it, returns nothing typed)", extra.consumers.length, linkList(extra.consumers))); }
   if (n.kind === "module") {
-    const syms = (symsOf.get(id) || []).sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "class" ? -1 : 1);
-    insp.appendChild(section("symbols", syms.length, linkList(syms.map(s => s.id))));
-    const oa = [...agg.values()].filter(a => a.src === id), ia = [...agg.values()].filter(a => a.dst === id);
-    if (oa.length) insp.appendChild(section("talks to", oa.length, aggList(oa, "dst")));
-    if (ia.length) insp.appendChild(section("used by", ia.length, aggList(ia, "src")));
+    const {defines, to, by} = moduleSays(id);
+    insp.appendChild(section("symbols", defines.length, linkList(defines)));
+    if (to.length) insp.appendChild(section("talks to", to.length, usesList(to, "dst")));
+    if (by.length) insp.appendChild(section("used by", by.length, usesList(by, "src")));
   } else {
     const groups = [["inherits", outK("inherits")], ["subclasses", inK("inherits")], ["methods", outK("contains")], ["takes", outK("takes")], ["returns", outK("returns")], ["has", outK("has")], ["one of", outK("variant")], ["calls", outK("calls")], ["instantiates", outK("instantiates")], ["called by", inK("calls")], ["instantiated by", inK("instantiates")], ["taken by", inK("takes")], ["returned by", inK("returns")], ["field of", inK("has")], ["variant of", inK("variant")]];
     for (const [t, ids] of groups) if (ids.length) insp.appendChild(section(t, ids.length, linkList(ids)));
@@ -2217,12 +2205,11 @@ function showFile(file) {
   insp.appendChild(section("code", null, c));
   insp.scrollTop = 0;
 }
-function aggList(list, side) {
+function usesList(list, side) {
   const d = html("div", "links");
-  for (const a of list.sort((x, y) => sumc(y) - sumc(x))) { const m = byId.get(a[side]); const b = html("button", null, `${short(m.id)} · ${sumc(a)}`); const i = html("i"); i.style.background = hueOf(m); b.prepend(i); b.onclick = () => selectEdge(a); d.appendChild(b); }
+  for (const a of list) { const m = byId.get(a[side]); const b = html("button", null, `${short(m.id)} · ${a.items.length}`); const i = html("i"); i.style.background = hueOf(m); b.prepend(i); b.onclick = () => selectEdge(a); d.appendChild(b); }
   return d;
 }
-const sumc = a => Object.values(a.counts).reduce((s, v) => s + v, 0);
 function selectEdge(a) {
   const ma = byId.get(a.src), mb = byId.get(a.dst);
   insp.innerHTML = "";
@@ -2296,8 +2283,8 @@ function legend() {
   L.appendChild(help);
 }
 const dl = document.getElementById("symbols");
-// a composition is a step a field runs, no symbol the code defines
-for (const n of OWN) if (n.kind !== "external" && n.kind !== "method" && n.kind !== "composition") { const o = document.createElement("option"); o.value = short(n.id); dl.appendChild(o); }
+// a composition is a step a field runs and a sum written in place its variants, no symbols the code defines
+for (const n of OWN) if (n.kind !== "external" && n.kind !== "method" && n.kind !== "composition" && !sumVariants(n.id)) { const o = document.createElement("option"); o.value = short(n.id); dl.appendChild(o); }
 // how long the picture takes to come to rest after a render: its boxes move, then fade in
 const SETTLED = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
 // the picture moved so that the box drawn as `id` stands in the middle
@@ -2316,7 +2303,7 @@ const treeNodes = () => {
   routeTree().forEach(t => walk(t, null));
   return out;
 };
-const inModule = (n, u) => { const m = modOf(n) || ""; return u.endsWith("$") ? m === u.slice(0, -1) : m === u || m.startsWith(u + "."); };
+const inModule = (n, u) => { if (n.kind !== "module") return inUnit(n.id, u); const m = n.id; return u.endsWith("$") ? m === u.slice(0, -1) : m === u || m.startsWith(u + "."); };
 // the boxes a symbol may be drawn as, nearest first: itself (an open step is a frame around its
 // body, a closed one a pill named by its function), then each frame around it; a step that hands
 // nothing on has no pill, and stands in the frame of the step that calls it

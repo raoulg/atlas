@@ -13,7 +13,7 @@ use atlas_engine::flow::Flow;
 use atlas_engine::principles::Finding;
 use atlas_engine::sight::Sight;
 use atlas_engine::story::Start;
-use atlas_engine::{parts, Graph, Options};
+use atlas_engine::{parts, Graph, ModuleUses, Options};
 use serde::Serialize;
 
 /// The viewer, baked into the binary, with its model and its fonts: the layout of the graph it is handed.
@@ -174,14 +174,15 @@ impl Opens {
     }
 }
 
-/// One project as the viewer is handed it: the graph, the flow its routes are read from, the
-/// findings at the nodes they are about, how its things stand to two readings when it is their
+/// One project as the viewer is handed it: the graph, the flow its routes are read from, what its
+/// modules use of one another, the findings at the nodes they are about, how its things stand to two readings when it is their
 /// union, and where the page opens.
 #[derive(Serialize)]
 struct Project<'a> {
     #[serde(flatten)]
     graph: &'a Graph,
     flow: &'a Flow,
+    uses: Vec<ModuleUses>,
     findings: &'a [Finding],
     #[serde(skip_serializing_if = "Option::is_none")]
     diff: Option<Marked<'a>>,
@@ -259,6 +260,7 @@ fn payload(graph: &Graph, flow: &Flow, findings: &Findings, compared: Option<&Co
     let project = Project {
         graph,
         flow,
+        uses: graph.between_modules(),
         findings: &findings.found,
         diff: compared.zip(findings.changed).map(|(compared, findings)| Marked { compared, findings }),
         open: opens.route.as_deref(),

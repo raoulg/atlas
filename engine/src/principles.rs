@@ -12,8 +12,8 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::model::{
-    Compare, Dir, Edge, EdgeKind, EntryKind, Graph, Held, Leaves, Node, NodeKind, Param, Part, Returns, Shared, Signature, Site, Touch,
-    World,
+    Compare, Dir, Edge, EdgeKind, EntryKind, Graph, Held, Leaves, Node, NodeKind, Param, Part, Reliance, Returns, Shared, Signature, Site,
+    Touch, World,
 };
 use crate::shapes::Array;
 
@@ -744,7 +744,8 @@ fn doors(ix: &Index) -> Vec<Finding> {
 /// no repeated choice: a coproduct is taken apart by a copairing, and that has to stand
 /// somewhere. A library's sum arises where a call gives it, outside every module of the program,
 /// so a public function that takes one has been handed it unopened, whatever module it is in;
-/// the finding stands at the first that takes it, where the program has code to change.
+/// the finding stands at the first that takes it, where the program has code to change. A sum written
+/// in place has no line of its own: it is asked about where the program's code gives it back.
 fn sums(ix: &Index) -> Vec<Finding> {
     let mut out = vec![];
     for s in ix.g.nodes.iter().filter(|n| !ix.targets(&n.id, EdgeKind::Variant).is_empty()) {
@@ -776,8 +777,8 @@ fn sums(ix: &Index) -> Vec<Finding> {
         // a union written in place says its variants in its name
         let sum = if crate::model::sum::is(&s.id) { named.clone() } else { format!("{named} ({})", variants.join(" | ")) };
         let variant_ids = ix.targets(&s.id, EdgeKind::Variant);
-        out.push(
-            ix.finding(
+        let mut finding = ix
+            .finding(
                 Principle::Sums,
                 if library { consumers[0] } else { s },
                 format!("{sum} is handed on unopened: {} take it", list(&taken_by)),
@@ -787,8 +788,15 @@ fn sums(ix: &Index) -> Vec<Finding> {
             .with("sum", [s.id.clone()])
             .with("variant", variant_ids.iter().map(|v| v.to_string()))
             .with("returned_by", producers.iter().filter(|p| !p.private).map(|p| p.id.clone()))
-            .with("taken_by", consumers.iter().map(|c| c.id.clone())),
-        );
+            .with("taken_by", consumers.iter().map(|c| c.id.clone()));
+        if crate::model::sum::is(&s.id) {
+            let place = |n: &&Node| (n.file.clone(), n.span);
+            let gives = producers.iter().copied().filter(|p| !p.library).min_by_key(place);
+            if let Some(at) = gives.or_else(|| consumers.iter().copied().min_by_key(place)) {
+                (finding.file, finding.line) = (ix.file(at), at.span.map_or(1, |s| s.0));
+            }
+        }
+        out.push(finding);
     }
     out
 }
@@ -1521,8 +1529,8 @@ fn prophecy(ix: &Index) -> Vec<Finding> {
         out.push(finding);
     }
     let mut by: BTreeMap<&str, Vec<(&Node, EdgeKind)>> = BTreeMap::new();
-    for e in ix.g.edges.iter().filter(|e| DEPENDS.contains(&e.kind)) {
-        let (Some(from), Some(to)) = (ix.node(&e.src), ix.node(&e.dst)) else { continue };
+    for e in ix.g.uses().iter().filter(|e| DEPENDS.contains(&e.kind)) {
+        let (Some(from), Some(to)) = (ix.node(e.src), ix.node(e.dst)) else { continue };
         if ix.prophetic(to) && !ix.prophetic(from) && !from.library && !ix.test(from) {
             // a member of a prophecy is leaned on as the prophecy it belongs to
             let root = to.cls.as_deref().and_then(|c| ix.node(c)).filter(|c| c.prophecy.is_some()).unwrap_or(to);
@@ -1563,17 +1571,18 @@ fn prophecy(ix: &Index) -> Vec<Finding> {
 /// top of each part, and the packages under each package, with the package's own module (`pkg$`,
 /// its code in none of them) a block beside them. A block depends on another when its code calls,
 /// builds, imports, extends or requests what the other holds, or takes, returns or holds one of its
-/// types; test code is a way in from outside, not a layer.
+/// types (`Graph::uses`: a sum written in place is its variants); test code is a way in from outside, not a layer.
 fn layers(ix: &Index) -> Vec<Finding> {
     // the module a node's code stands in, for code that is a layer
     let module = |id: &str| -> Option<&str> {
         let n = ix.node(id).filter(|n| !n.library && n.kind != NodeKind::External && !ix.test(n))?;
         Some(if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() })
     };
-    // module -> module it depends on: the edges that make it so
-    let mut between: BTreeMap<(&str, &str), Vec<&Edge>> = BTreeMap::new();
-    for e in ix.g.edges.iter().filter(|e| e.kind == EdgeKind::Imports || DEPENDS.contains(&e.kind)) {
-        if let (Some(a), Some(b)) = (module(&e.src), module(&e.dst)) {
+    // module -> module it depends on: the uses that make it so
+    let uses = ix.g.uses();
+    let mut between: BTreeMap<(&str, &str), Vec<&Reliance>> = BTreeMap::new();
+    for e in uses.iter().filter(|e| e.kind == EdgeKind::Imports || DEPENDS.contains(&e.kind)) {
+        if let (Some(a), Some(b)) = (module(e.src), module(e.dst)) {
             if a != b {
                 between.entry((a, b)).or_default().push(e);
             }
@@ -1598,8 +1607,8 @@ fn layers(ix: &Index) -> Vec<Finding> {
                 false => blocks.iter().find(|b| holds_module(b, m)),
             }
         };
-        // block -> block it depends on -> the edges that make it so
-        let mut deps: BTreeMap<String, BTreeMap<String, Vec<&Edge>>> = BTreeMap::new();
+        // block -> block it depends on -> the uses that make it so
+        let mut deps: BTreeMap<String, BTreeMap<String, Vec<&Reliance>>> = BTreeMap::new();
         for ((a, b), es) in &between {
             let (Some(x), Some(y)) = (block(a), block(b)) else { continue };
             if x != y {
@@ -1617,7 +1626,7 @@ fn layers(ix: &Index) -> Vec<Finding> {
         let anchor = |p: &str| ix.node(p).filter(|n| !n.file.is_empty());
         for cycle in strongly_connected(&deps) {
             // the links inside the cycle, the thinnest first: the likeliest to run against the flow
-            let mut links: Vec<(&str, &str, &Vec<&Edge>)> = vec![];
+            let mut links: Vec<(&str, &str, &Vec<&Reliance>)> = vec![];
             for a in &cycle {
                 for (b, es) in deps.get(a.as_str()).into_iter().flatten().filter(|(b, _)| cycle.contains(b)) {
                     links.push((a.as_str(), b.as_str(), es));
@@ -1625,14 +1634,14 @@ fn layers(ix: &Index) -> Vec<Finding> {
             }
             links.sort_by_key(|(a, b, es)| (es.len(), *a, *b));
             // a call says more than a type, and a type more than an import
-            let example = |es: &Vec<&Edge>| {
-                let says = |e: &&&Edge| match e.kind {
+            let example = |es: &Vec<&Reliance>| {
+                let says = |e: &&&Reliance| match e.kind {
                     EdgeKind::Imports => 2,
                     EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
                     _ => 0,
                 };
                 let e = es.iter().min_by_key(says).unwrap_or(&es[0]);
-                format!("`{}` → `{}`", ix.label(&e.src), ix.label(&e.dst))
+                format!("`{}` → `{}`", ix.label(e.src), ix.label(e.dst))
             };
             let mut evidence: Vec<String> = links
                 .iter()
@@ -1670,8 +1679,8 @@ fn layers(ix: &Index) -> Vec<Finding> {
                 )
                 // the blocks of the cycle (`pkg$` a package's own module), and what each link runs from and to
                 .with("block", cycle.iter().cloned())
-                .with("from", links.iter().flat_map(|(_, _, es)| es.iter().map(|e| e.src.clone())))
-                .with("to", links.iter().flat_map(|(_, _, es)| es.iter().map(|e| e.dst.clone()))),
+                .with("from", links.iter().flat_map(|(_, _, es)| es.iter().map(|e| e.src.to_string())))
+                .with("to", links.iter().flat_map(|(_, _, es)| es.iter().map(|e| e.dst.to_string()))),
             );
         }
     }

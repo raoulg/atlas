@@ -189,7 +189,9 @@ for (const t of (D.make || [])) byId.set(t.id, {id: t.id, kind: "make", name: t.
 const ROOT = D.root + ".";
 // a repository of several parts (a crate, a package, an app), each read in its own language
 const PARTS = D.parts || [], multi = PARTS.length > 1;
-const partOf = n => n.part || (PARTS[0] || {}).id || D.root;
+// the part a node belongs to: what names none belongs to the first, but for a sum written in place, which stands in the part
+// all its variants stand in and in none where there is no such part
+const partOf = n => n.part || (n.id && sumVariants(n.id) ? null : (PARTS[0] || {}).id || D.root);
 const langOf = n => (PARTS.find(p => p.id === partOf(n)) || {}).language || D.language;
 const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // what the picture shows, as data: a view. Its fibers keep the part of the code the reader looks at
@@ -208,11 +210,27 @@ const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"ca
 // a library read as code is drawn where a route steps into it, not as code of the project
 const OWN = D.nodes.filter(n => !n.library);
 const modules = OWN.filter(n => n.kind === "module");
-const symsOf = new Map();  // module id -> [class/function nodes]
-for (const n of OWN) if (n.kind === "class" || n.kind === "function") { if (!symsOf.has(n.module)) symsOf.set(n.module, []); symsOf.get(n.module).push(n); }
+// module id -> [class/function nodes]; a sum written in place is what its variants are, and no module defines it
+const symsOf = new Map();
+for (const n of OWN) if ((n.kind === "class" || n.kind === "function") && !sumVariants(n.id)) { if (!symsOf.has(n.module)) symsOf.set(n.module, []); symsOf.get(n.module).push(n); }
 const out = new Map(), inn = new Map();
 for (const e of D.edges) { if (!out.has(e.src)) out.set(e.src, []); out.get(e.src).push(e); if (!inn.has(e.dst)) inn.set(e.dst, []); inn.get(e.dst).push(e); }
 const modOf = n => n.kind === "module" ? n.id : n.module;
+// what each module uses of another, as the engine says it (`Graph::between_modules`): who uses what, each by its kind. The
+// lines of the graph do not say it by themselves: a signature that writes a sum in place uses its variants, and no module
+// that names that sum
+const USES = (D.uses || []).map(({from, to, by}) => {
+  const items = by.flatMap(([kind, us]) => us.map(([a, b]) => ({kind, src: D.nodes[a].id, dst: D.nodes[b].id}))), counts = {calls: 0, types: 0, imports: 0, inherits: 0};
+  for (const u of items) counts[KG[u.kind]]++;
+  return {src: D.nodes[from].id, dst: D.nodes[to].id, counts, items};
+});
+// what the panel of a module says of it: the classes and then the functions it defines, by name, and the modules it uses
+// something of and those that use something of it, the most uses first
+const moduleSays = id => {
+  const most = side => USES.filter(u => u[side] === id).sort((x, y) => y.items.length - x.items.length);
+  const defines = (symsOf.get(id) || []).slice().sort((a, b) => a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === "class" ? -1 : 1);
+  return {defines: defines.map(n => n.id), to: most("src"), by: most("dst")};
+};
 // test code, as the readers hold it: a test, code a reader marks as test code (a Rust `#[cfg(test)]` item, a crate's
 // `tests/`), or code in a test module (pytest's `test_*.py`, a `*.test.ts`). The same predicate as the principles'
 const testCode = n => !!n && (!!n.test || n.entry?.kind === "test" || !!byId.get(modOf(n))?.test);
@@ -222,7 +240,7 @@ const testCode = n => !!n && (!!n.test || n.entry?.kind === "test" || !!byId.get
 let HUES = null, shownUnits = new Set();
 const unitCache = new Map();
 function unitOfNode(n) {
-  if (!n || n.kind === "external" || n.kind === "make" || !n.module) return null;
+  if (!n || n.kind === "external" || n.kind === "make" || !(n.module || sumVariants(n.id))) return null;
   if (!unitCache.has(n.id)) unitCache.set(n.id, topUnits(partOf(n)).find(u => inUnit(n.id, u)) ?? null);
   return unitCache.get(n.id);
 }
@@ -511,8 +529,20 @@ const entryTitle = id => { const n = byId.get(id); return n.entry ? `${KIND_LABE
 // ---------- layers: the code quotiented by module path, one level at a time ----------
 // a unit is a module path: a package with everything under it, or a package's own module by itself
 // (`app.serve$`). A part's top level is the children of its own package, and each tree beside it
-// (scripts, notebooks) as one; a level with a single child is passed through
-const inUnit = (id, u) => { const m = byId.get(id)?.module ?? ""; return u.endsWith("$") ? m === u.slice(0, -1) : m === u || m.startsWith(u + "."); };
+// (scripts, notebooks) as one; a level with a single child is passed through. A sum written in place stands in a unit exactly
+// where all its variants do
+const inUnit = (id, u) => { const vs = sumVariants(id); if (vs) return vs.every(v => inUnit(v, u)); const m = byId.get(id)?.module ?? ""; return u.endsWith("$") ? m === u.slice(0, -1) : m === u || m.startsWith(u + "."); };
+// what a type's box says it stands in: its module; for a sum written in place the smallest package or module of the code that
+// holds all its variants, and null where none does: they stand in two parts, or one is a library's
+const standsIn = n => {
+  const vs = sumVariants(n.id);
+  if (!vs) return n.module;
+  const own = vs.map(v => byId.get(v)).filter(v => v && v.kind !== "external" && !v.library), paths = own.map(v => v.module.split("."));
+  if (own.length < vs.length) return null;
+  let k = 0;
+  while (k < paths[0].length && paths.every(p => p[k] === paths[0][k])) k++;
+  return paths[0].slice(0, k).join(".") || null;
+};
 // the units of each level, as the engine reads them
 const UNITS = (D.flow || {}).units || {tops: [], kids: {}};
 const unitsBelow = u => UNITS.kids[u] || [];

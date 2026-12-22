@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use atlas_engine::parts::analyze_repo;
-use atlas_engine::{Atom, EdgeKind, Graph, Options, World};
+use atlas_engine::{model, Atom, EdgeKind, Graph, Options, World};
 
 fn pair(name: &str) -> Graph {
     analyze_repo(&[PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs").join(name)], &Options::default()).unwrap()
@@ -21,6 +21,8 @@ fn pair(name: &str) -> Graph {
 /// stay in the picture: the shortcut is the clean program with a directory where the code gives no
 /// name, its code, calls and places alike. So in Python, Rust and TypeScript, whose package is named
 /// by its `package.json`, as a Python package by its manifest and a Rust crate by its `Cargo.toml`.
+/// Both services write `Line | Unread` in place, each of its own types: two sums, each in the part of its variants
+/// (`mathematics.md`, "Coproducts").
 #[test]
 fn two_parts_are_named_apart() {
     for language in ["python", "rust", "typescript"] {
@@ -35,7 +37,12 @@ fn two_parts_are_named_apart() {
             out.sort();
             out
         };
-        assert_eq!(named(&shortcut, &|id| id.replacen("/app", "", 1)), named(&clean, &|id| id.to_string()), "{language}");
+        assert_eq!(named(&shortcut, &|id| id.replace("/app", "")), named(&clean, &|id| id.to_string()), "{language}");
+        for g in [&clean, &shortcut].into_iter().filter(|_| language != "rust") {
+            let sums: Vec<&str> = g.nodes.iter().filter(|n| model::sum::is(&n.id)).map(|n| n.part.as_str()).collect();
+            assert_eq!(BTreeSet::from_iter(sums.iter().copied()), BTreeSet::from_iter(parts(g).iter().map(String::as_str)), "{language}");
+            assert_eq!(sums.len(), 2, "{language}: {sums:?}");
+        }
     }
 }
 

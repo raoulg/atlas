@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::model::{Edge, EdgeKind, Graph, NodeKind};
+use crate::model::{sum, Edge, EdgeKind, Graph, Node, NodeKind};
 
 /// What one field of a type holds that other types hold too: inside the type, as a reference.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -55,8 +55,12 @@ pub struct Families {
 
 /// The library whose values a type is, by the name of its top package: a type past the code or a library's class, of the
 /// package its module is in (`torch` for `torch.nn.Module`), a shaped array of its array type's (`torch` for
-/// `Float[Tensor, batch dim]` whose `Tensor` is `torch.Tensor`); none for a type of the code's.
-pub fn library_of(n: &crate::model::Node) -> Option<String> {
+/// `Float[Tensor, batch dim]` whose `Tensor` is `torch.Tensor`), and a sum written in place where all its variants are of
+/// that library (`sum::stands`); none for a type of the code's. `nodes` are the graph's by id.
+pub fn library_of(n: &Node, nodes: &IndexMap<&str, &Node>) -> Option<String> {
+    if sum::is(&n.id) {
+        return sum::stands(sum::variants(&n.id).map(|v| nodes.get(v).and_then(|v| library_of(v, nodes))));
+    }
     let from = |path: &str| path.split(['.', ':']).next().filter(|p| !p.is_empty()).map(str::to_string);
     match n.kind {
         NodeKind::External if !n.array.is_empty() => from(&n.array),
@@ -222,8 +226,9 @@ pub fn families(g: &Graph) -> Families {
             by.push(e.src.clone());
         }
     }
+    let nodes = g.index();
     for n in &g.nodes {
-        let Some(lib) = library_of(n) else { continue };
+        let Some(lib) = library_of(n, &nodes) else { continue };
         if let Some(f) = ix.ranks.get(n.id.as_str()) {
             out.library.entry(f.clone()).or_insert_with(|| lib.clone());
         }

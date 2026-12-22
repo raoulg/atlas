@@ -17,7 +17,7 @@ mod views;
 use std::collections::BTreeSet;
 
 use atlas_engine::view::{by_module, Fiber, View};
-use atlas_engine::{Edge, EdgeKind, Graph, Node, NodeKind};
+use atlas_engine::{Edge, EdgeKind, Graph, Node, NodeKind, Spelled};
 use proptest::prelude::*;
 use views::{facts, then};
 
@@ -31,20 +31,25 @@ fn calls(src: &str, dst: &str) -> Edge {
 }
 
 fn edge(src: &str, dst: &str, kind: EdgeKind) -> Edge {
-    Edge { src: src.into(), dst: dst.into(), kind, via: None, weight: None, arms: vec![], uses: false }
+    Edge { src: src.into(), dst: dst.into(), kind, via: None, weight: None, arms: vec![], uses: false, spelled: Spelled::ByName }
 }
 
 const MODULES: [&str; 4] = ["a.x", "a.y", "b.z", "b.w"];
 
-/// A graph of up to twelve functions in the four modules of `MODULES`, some private, with up to
-/// thirty calls and constructions between them, loops and repeats included.
+/// A graph of up to twelve functions in the four modules of `MODULES`, some private, and of nodes that stand in none, as a
+/// sum of types of two modules does, with up to thirty calls and constructions between them, loops and repeats included.
 fn graphs() -> impl Strategy<Value = Graph> {
     (1usize..12, any::<u64>()).prop_flat_map(|(n, _)| {
-        (proptest::collection::vec((0..MODULES.len(), any::<bool>()), n), proptest::collection::vec((0..n, 0..n, any::<bool>()), 0..30))
+        (proptest::collection::vec((0..=MODULES.len(), any::<bool>()), n), proptest::collection::vec((0..n, 0..n, any::<bool>()), 0..30))
             .prop_map(|(nodes, lines)| {
-                let ids: Vec<String> = nodes.iter().enumerate().map(|(i, (m, _))| format!("{}.f{i}", MODULES[*m])).collect();
+                let id = |(i, (m, _)): (usize, &(usize, bool))| MODULES.get(*m).map_or(format!("(f{i})"), |m| format!("{m}.f{i}"));
+                let ids: Vec<String> = nodes.iter().enumerate().map(id).collect();
+                let node = |((m, private), id): (&(usize, bool), &String)| match m {
+                    m if *m < MODULES.len() => function(id, *private),
+                    _ => Node { id: id.clone(), kind: NodeKind::Class, name: id.clone(), private: *private, ..Default::default() },
+                };
                 let mut g = Graph {
-                    nodes: nodes.iter().zip(&ids).map(|((_, private), id)| function(id, *private)).collect(),
+                    nodes: nodes.iter().zip(&ids).map(node).collect(),
                     edges: lines
                         .iter()
                         .map(|(a, b, builds)| edge(&ids[*a], &ids[*b], if *builds { EdgeKind::Instantiates } else { EdgeKind::Calls }))

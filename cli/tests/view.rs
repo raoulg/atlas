@@ -65,8 +65,9 @@ fn a_page_holds_what_check_finds() {
         for f in &findings {
             assert!(nodes.contains(&f["node"].as_str().unwrap()), "{repo}: {} is a node of the picture", f["node"]);
         }
+        // what the page holds beside the graph: what Atlas derives from it, and where the page opens
         let g = page.as_object_mut().unwrap();
-        for k in ["flow", "findings", "open", "view"] {
+        for k in ["flow", "uses", "findings", "open", "view"] {
             g.remove(k);
         }
         assert!(Value::Object(g.clone()) == analyzed(repo), "{repo}: the page draws the graph `atlas-code analyze` reads");

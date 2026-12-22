@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -79,6 +79,15 @@ pub mod sum {
     /// any other id.
     pub fn variants(id: &str) -> impl Iterator<Item = &str> {
         is(id).then(|| id[1..id.len() - 1].split(" | ")).into_iter().flatten()
+    }
+
+    /// Where a sum written in place stands in a quotient of the program into blocks (its modules, its parts, the libraries):
+    /// in the block its variants stand in, all of them, and in none where two of them stand apart or one stands in none.
+    /// `blocks` gives each variant's.
+    pub fn stands<T: PartialEq>(blocks: impl IntoIterator<Item = Option<T>>) -> Option<T> {
+        let mut blocks = blocks.into_iter();
+        let one = blocks.next()??;
+        blocks.all(|b| b.as_ref() == Some(&one)).then_some(one)
     }
 }
 
@@ -721,7 +730,7 @@ pub fn type_name(id: &str) -> &str {
 }
 
 /// A node's own name: the name its reader gave it, which the view draws (`bare` in `viewer/plan.js`), or for an id the
-/// reading holds no node of, the type's own name the id says (`type_name`). A sum is named as the code writes it
+/// reading holds no node of, the type's own name the id says (`type_name`). A sum written in place is named by its variants
 /// (`Fit | Failed`), a shaped array with its shape (`Float[Tensor, ... dim]`). What Atlas says a node by, wherever it
 /// says it, is this name with what the view adds to it (`said`).
 pub fn name_of<'a>(node: Option<&'a Node>, id: &'a str) -> &'a str {
@@ -776,8 +785,8 @@ impl Shared {
 
 /// A type as Atlas says it, in the view (`typeLabel` in `viewer/plan.js`) and in words: its own name (`name_of`); where
 /// another type goes by that name too (`shared`), with as much of its module before it as tells it apart (`Shared`):
-/// `orders.model.Frame` beside `billing.model.Frame`, `dense.Rows` beside `sparse.Rows`. A sum written in place has no
-/// module (`sum`): where its name is shared, it is said as its variants, each as Atlas says it (`orders.model.Frame |
+/// `orders.model.Frame` beside `billing.model.Frame`, `dense.Rows` beside `sparse.Rows`. A sum written in place is a name no
+/// module defines (`sum`): where its name is shared, it is said as its variants, each as Atlas says it (`orders.model.Frame |
 /// Missing`). `node` gives the nodes of its reading by id.
 pub fn type_label<'n>(id: &str, node: impl Fn(&str) -> Option<&'n Node>, shared: &Shared) -> String {
     label(id, &node, shared)
@@ -1764,6 +1773,71 @@ pub struct Edge {
     /// method on it), rather than only calling it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uses: bool,
+    /// For a type a signature takes or gives: how it spells it.
+    #[serde(default, skip_serializing_if = "Spelled::is_by_name")]
+    #[ts(as = "Option<Spelled>", optional)]
+    pub spelled: Spelled,
+}
+
+/// How a signature spells a type it takes or gives: by a name (`Result`), in place, as the union of its variants
+/// (`Fit | Failed`), or once each way (`fn(Result) -> Fit | Failed` writes what it takes by name and what it gives in place;
+/// `fn(Result, Fit | Failed)` takes one type it writes both ways). A union is one type however it is written
+/// (`mathematics.md`, "Coproducts"), and what the code names is what it uses (`Graph::uses`): only the reader knows which.
+#[derive(Serialize, Deserialize, TS, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Spelled {
+    #[default]
+    ByName,
+    InPlace,
+    Both,
+}
+
+impl Spelled {
+    fn is_by_name(&self) -> bool {
+        *self == Spelled::ByName
+    }
+
+    /// Whether it is written by a name, there or somewhere else in the signature.
+    pub fn by_name(self) -> bool {
+        self != Spelled::InPlace
+    }
+
+    /// Whether it is written in place, there or somewhere else in the signature.
+    pub fn in_place(self) -> bool {
+        self != Spelled::ByName
+    }
+
+    /// Written this way at one place of a signature and that way at another.
+    pub fn and(self, other: Spelled) -> Spelled {
+        if self == other {
+            self
+        } else {
+            Spelled::Both
+        }
+    }
+}
+
+/// One piece of the code using another (`Graph::uses`): what uses, what it uses and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Reliance<'g> {
+    pub src: &'g str,
+    pub dst: &'g str,
+    pub kind: EdgeKind,
+    /// The attribute or field that holds the type, the parameter it changes (`Edge::via`).
+    pub via: Option<&'g str>,
+}
+
+/// What one module uses of another (`Graph::between_modules`), each node by its place among the graph's nodes, so that the page
+/// that is handed it is handed no name twice.
+#[derive(Serialize, TS, Clone, Debug, PartialEq, Eq)]
+#[ts(export)]
+pub struct ModuleUses {
+    /// The module that uses, and the one it uses.
+    pub from: usize,
+    pub to: usize,
+    /// By the kind of each use, who uses and what it uses.
+    pub by: Vec<(EdgeKind, Vec<(usize, usize)>)>,
 }
 
 /// Where a body compares one value with its cases: `args.mode == "train"`,
@@ -2116,6 +2190,48 @@ impl Graph {
         seen
     }
 
+    /// What each piece of the code uses of another, in the order of the edges, each use once: every edge but a module's or a
+    /// class's to what it holds. A sum written in place is its variants (`mathematics.md`, "Coproducts"), so a signature that
+    /// writes one uses them (`Edge::spelled`), whether the program names that sum elsewhere or not, and the sum itself uses
+    /// nothing.
+    pub fn uses(&self) -> Vec<Reliance<'_>> {
+        let mut variants: HashMap<&str, Vec<&str>> = HashMap::new();
+        for e in self.edges.iter().filter(|e| e.kind == EdgeKind::Variant) {
+            variants.entry(e.src.as_str()).or_default().push(e.dst.as_str());
+        }
+        let mut out: IndexSet<Reliance> = IndexSet::new();
+        for e in self.edges.iter().filter(|e| e.kind != EdgeKind::Contains && !sum::is(&e.src)) {
+            let whole = Reliance { src: &e.src, dst: &e.dst, kind: e.kind, via: e.via.as_deref() };
+            if e.spelled.by_name() {
+                out.insert(whole);
+            }
+            if e.spelled.in_place() {
+                out.extend(variants.get(whole.dst).into_iter().flatten().map(|dst| Reliance { dst, ..whole }));
+            }
+        }
+        out.into_iter().collect()
+    }
+
+    /// What each module uses of each other one (`uses`), in the order of the first use: what a module does, a definition in it
+    /// does, and what stands in no module of the graph (a name past the code) no module uses. The page says of a module what
+    /// this says of it.
+    pub fn between_modules(&self) -> Vec<ModuleUses> {
+        let at: HashMap<&str, usize> = self.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
+        let module = |i: usize| match self.nodes[i].kind {
+            NodeKind::Module => Some(i),
+            _ => at.get(self.nodes[i].module.as_str()).copied().filter(|m| self.nodes[*m].kind == NodeKind::Module),
+        };
+        let mut out: IndexMap<(usize, usize), IndexMap<EdgeKind, Vec<(usize, usize)>>> = IndexMap::new();
+        for u in self.uses() {
+            let (Some(&a), Some(&b)) = (at.get(u.src), at.get(u.dst)) else { continue };
+            let (Some(from), Some(to)) = (module(a), module(b)) else { continue };
+            if from != to {
+                out.entry((from, to)).or_default().entry(u.kind).or_default().push((a, b));
+            }
+        }
+        out.into_iter().map(|((from, to), by)| ModuleUses { from, to, by: by.into_iter().collect() }).collect()
+    }
+
     /// Nodes by id, in insertion order.
     pub fn index(&self) -> IndexMap<&str, &Node> {
         self.nodes.iter().map(|n| (n.id.as_str(), n)).collect()
@@ -2126,8 +2242,15 @@ impl Graph {
     /// replace, what its calls reach and the types they hand and give, the values its own code uses,
     /// binds and sets and the error it hands on, a value named by its step, whose calls make its touches
     /// whole and whose code decides where they go), an edge's ends, a make target's own with its
-    /// Makefile, its part and what it runs, the root of each library, the parts and the root.
+    /// Makefile, its part and what it runs, the root of each library, the parts and the root. A sum
+    /// written in place is its variants, so its id is the sum of theirs, each mapped.
     pub fn rename(&mut self, to: &dyn Fn(&str) -> String) {
+        let to = &|id: &str| -> String {
+            match sum::is(id) {
+                true => sum::of(&sum::variants(id).map(to).collect::<Vec<_>>()),
+                false => to(id),
+            }
+        };
         let m = |s: &mut String| {
             if !s.is_empty() {
                 *s = to(s)
@@ -2299,6 +2422,38 @@ mod tests {
             assert_eq!(type_name(id), name, "{id}");
             assert_eq!(resolve_held(&[written.to_string()], &|_| Some(id.to_string())), [name], "{id}");
         }
+    }
+
+    /// A signature that names a sum uses the sum, one that writes it in place uses its variants, and one that does both uses
+    /// all of them, though each takes one type (`mathematics.md`, "Coproducts").
+    #[test]
+    fn a_signature_uses_what_it_writes_of_a_sum() {
+        let edge = |src: &str, dst: &str, kind, spelled| Edge {
+            src: src.into(),
+            dst: dst.into(),
+            kind,
+            via: None,
+            weight: None,
+            arms: vec![],
+            uses: false,
+            spelled,
+        };
+        let takes = |f: &str, spelled| edge(f, "ui.Outcome", EdgeKind::Takes, spelled);
+        let one_of = |v: &str| edge("ui.Outcome", v, EdgeKind::Variant, Spelled::ByName);
+        let g = Graph {
+            edges: vec![
+                takes("app.names", Spelled::ByName),
+                takes("app.writes", Spelled::InPlace),
+                takes("app.both", Spelled::ByName.and(Spelled::InPlace)),
+                one_of("app.Paid"),
+                one_of("app.Refused"),
+            ],
+            ..Default::default()
+        };
+        let of = |f: &str| g.uses().into_iter().filter(|u| u.src == f).map(|u| u.dst.to_string()).collect::<Vec<_>>();
+        assert_eq!(of("app.names"), ["ui.Outcome"]);
+        assert_eq!(of("app.writes"), ["app.Paid", "app.Refused"]);
+        assert_eq!(of("app.both"), ["ui.Outcome", "app.Paid", "app.Refused"]);
     }
 
     /// The method resolution order of `class` in a hierarchy written as `(class, [bases])`.

@@ -14,3 +14,7 @@ def pool(x: Float[Tensor, "b s d"]) -> Float[Tensor, "b d"]:
 
 def norm(t: Tensor) -> Tensor:
     return t
+
+
+def scale(x: Float[Tensor, "b d"] | Tensor) -> float:
+    return 1.0

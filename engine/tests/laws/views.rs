@@ -24,7 +24,7 @@ pub fn then(first: impl View + 'static, second: impl View + 'static) -> Compose 
 /// One node per top-level package: a coarser quotient than `by_module`.
 pub fn by_package() -> impl View {
     Quotient(|n: &Node| {
-        if n.kind == NodeKind::External {
+        if n.kind == NodeKind::External || n.module.is_empty() {
             return None;
         }
         let package = n.module.split('.').next().unwrap_or(&n.module).to_string();
@@ -34,12 +34,12 @@ pub fn by_package() -> impl View {
 
 /// The lines of a quotient by `by_module`, counted on the fine graph: for each pair of different
 /// modules and each kind, the fine lines between them whose two ends satisfy `keep`. What
-/// `by_module` sends nowhere (an external node, an end the graph does not hold) is no end.
+/// `by_module` sends nowhere (an external node, a node that stands in no module, an end the graph does not hold) is no end.
 pub fn crossing(g: &Graph, keep: impl Fn(&Node) -> bool) -> BTreeMap<(String, String, String), u32> {
     let mut out = BTreeMap::new();
     for e in &g.edges {
         let (Some(a), Some(b)) = (g.node(&e.src), g.node(&e.dst)) else { continue };
-        if a.kind == NodeKind::External || b.kind == NodeKind::External {
+        if [a, b].iter().any(|n| n.kind == NodeKind::External || n.module.is_empty()) {
             continue;
         }
         if a.module != b.module && keep(a) && keep(b) {

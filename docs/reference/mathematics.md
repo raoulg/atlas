@@ -191,8 +191,30 @@ in `engine/tests/plans.mjs`, read from the graph and never from a plan.
 case for each.
 **In Atlas.** A sum type (`Result`, an enum, a union) is taken apart where it arises, and a
 choice between alternatives is made once, in a place with a name. A union written in place in a
-signature is the coproduct a named one is, one object however and wherever it is written. The
-copairing has to stand somewhere: one function that takes the sum apart is where it stands, and
+signature is the coproduct a named one is, one object however and wherever it is written. Where the
+program gives its types one name (`Found = Frame | Missing`), it is the object of that name. Where
+the program gives them no name, or two, the code does not say which it is, so it is an object of its
+own beside those, and has no name; the name a library gives them is the library's. A module defines
+what it names, so no module defines such a union: it is its variants. It depends on nothing but
+them. Code uses what it writes, the name or the types, and only the reader sees which, so the line
+from a function to the type says it (`Edge::spelled`): `find() -> Frame | Missing` uses `Frame` and
+`Missing`, as `f(a: Frame, b: Missing)` does, also where the two are imported under other names, and
+nothing of a module that writes the same union elsewhere, or gives it a name `find` does not write.
+A quotient sends a sum to what it sends the variants to, so a written sum stands in a block (a
+module, a package, a part, a library) exactly when all its variants stand there, and a union over
+two blocks stands in neither. Each quotient is asked of the variants, never of the block a finer one
+gives the sum: a union over two modules of one package stands in no module, and in that package. A
+library is no block of the repository, so a union with one of its types among the variants stands in
+no package and no part. What draws or reads a block asks none of a sum that stands in none: a
+function has a part for its language and an entry for its place among the ways in, and a sum has no
+code and no entry; the overview puts a type where it is made and taken ("The types of one home"),
+which says nothing of where it is defined. So the box of a written sum says the smallest package or
+module that holds it, and nothing where none does, and takes the hue of the overview's package it
+stands in, and no package's hue where it stands in none. It goes by its variants' names, each as
+Atlas says a type (`billing.Frame | orders.Frame` where two go by one name), in the order the code
+declares them: by their modules' names, in a module by their lines, and what lies past the code
+last. Which module is read first is no part of any of this. The copairing has to stand somewhere:
+one function that takes the sum apart is where it stands, and
 `sums` asks only when two or more take it. `1 + T`, a value that may be absent (`T | None`,
 `Option<T>`), is not asked by `sums`: its consumers ask whether it is there, not which outcome it
 is. By naturality, `h ∘ [f, g] = [h ∘ f, h ∘ g]`: arms that each make their value by the same step
@@ -244,6 +266,12 @@ of its members alone, and where the code does not say which member runs, it may 
 the MCP tool `choices`; `parts::apart`, `parts::versions`, `parts::beyond`, `parts::merge`, `Language::library_code`, `Graph::rename`, `Graph::libraries` and
 `model::Dependency`, held by `engine/tests/versions.rs`, `two_versions_of_a_library_are_two_libraries` and
 `a_library_two_parts_read_is_read_over_both_their_reach` (`pairs.rs`) and `a_merge_holds_each_id_once` (`merge.rs`); `Site::fails` and `settle_fails` (`builder.rs`);
+a sum written in place: `model::sum` (`of` its id, `stands` where it stands), `GraphBuilder::written_sum`, `Edge::spelled`, `Graph::uses`,
+`Graph::rename`, `parts::assign`, `inUnit` and `standsIn` (`viewer/plan.js`), held by
+`a_program_read_in_another_order_is_the_same_graph`, `a_cycle_is_one_of_what_the_modules_name` and
+`a_union_written_in_place_is_the_one_the_program_names_once_or_its_variants` (`reading_order.rs`), the pair `sums/desk`,
+`two_parts_are_named_apart` (`pairs.rs`), `a_sum_only_the_library_writes_is_the_librarys` (`libraries.rs`),
+`a_sum_written_in_place_stands_where_all_its_variants_do` and `a_module_says_what_the_graph_says_of_it` (`plans.rs`);
 a declared method: `Node::declared`, set by each reader, held by the pair `abstract` (`pairs.rs`, `a_declared_method_*`).
 
 ### Lenses
@@ -1786,8 +1814,11 @@ own arrow.
 back to one that depends on it. The blocks are the quotient the picture draws (`flow::units`): the
 packages below one package and that package's own module beside them, and the top-level packages
 of a part. A dependence is what the code calls, builds, imports and extends and the types it takes,
-gives and holds. A test is a way in from outside, not a layer.
-**Where.** Principle `layers`; `Index::test` (`principles.rs`).
+gives and holds; a sum written in place is its variants, so what writes it depends on them
+(Coproducts). What the page says one module uses of another is this same relation, each module with
+what it holds as one block. A test is a way in from outside, not a layer.
+**Where.** Principle `layers`; `Graph::uses`; `Graph::between_modules`, which the page's module panel reads (`moduleSays` in
+`viewer/plan.js`); `Index::test` (`principles.rs`).
 
 ### Layered drawing
 **What.** A graph without cycles can be drawn in layers, every edge pointing one way.

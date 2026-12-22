@@ -17,7 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use atlas_engine::diff::Status;
 use atlas_engine::flow::arrows;
 use atlas_engine::view::{reach_from, reached, View};
-use atlas_engine::{Dir, Edge, EdgeKind, Graph, Node, NodeKind, Site, Touch, World};
+use atlas_engine::{Dir, Edge, EdgeKind, Graph, Node, NodeKind, Site, Spelled, Touch, World};
 use proptest::prelude::*;
 
 const PLACES: [&str; 2] = ["data/a.txt", "data/b.txt"];
@@ -119,7 +119,16 @@ fn laid(id: &str, items: &[Item], program: &[Vec<Item>], inline: bool) -> Node {
 }
 
 fn calls(src: &str, dst: &str) -> Edge {
-    Edge { src: src.into(), dst: dst.into(), kind: EdgeKind::Calls, via: None, weight: None, arms: vec![], uses: false }
+    Edge {
+        src: src.into(),
+        dst: dst.into(),
+        kind: EdgeKind::Calls,
+        via: None,
+        weight: None,
+        arms: vec![],
+        uses: false,
+        spelled: Spelled::ByName,
+    }
 }
 
 /// The program as a graph of its functions, each calling the others.

@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use atlas_engine::decide::{prophetize, Prophetized};
+use atlas_engine::principles::{check, Finding};
 use atlas_engine::revelation::{revelation, Stand};
-use atlas_engine::{analyze, flow, Both, Graph, Options};
+use atlas_engine::{analyze, flow, Both, EdgeKind, Graph, Options};
 
 /// Callers each of whom makes a path whole alone, the disjunction `a ∨ b` as `Touch::by` holds it.
 #[allow(dead_code)]
@@ -1280,4 +1281,60 @@ pub fn a_path_through_helpers_is_the_path_in_place(language: &str) {
     for helpers in [1, 2, 5, 13, 34] {
         assert_eq!(written(Some(helpers)), in_place, "{language}: the report through {helpers} helpers is the report written in place");
     }
+}
+
+/// A sum written in place is its variants (`docs/reference/mathematics.md`, "Coproducts"): what writes it uses them, and
+/// nothing of a module that writes the same union elsewhere or gives it a name (#391). The desk pair
+/// (`sums/desk/{python,typescript}`) is a shop of three packages. `orders.find` gives `Order | Missing` and the desk's
+/// `found` takes it; `billing.pay` gives `Paid | Refused`, which the desk names `Outcome` and `told` takes by that name.
+/// On the clean side the desk uses the orders and the billing, and neither uses the desk. The shortcut keeps `Missing`
+/// with the desk's words, so what `find` gives is made of a type of the desk's: orders and desk are a cycle through that
+/// type, and billing is in none.
+#[allow(dead_code)]
+pub fn a_union_written_in_place_is_used_as_its_variants(language: &str) {
+    let p = pair(&format!("sums/desk/{language}"));
+    let sum = |missing: &str| atlas_engine::model::sum::of(&["shop.orders.model.Order".to_string(), missing.to_string()]);
+    let (clean, shortcut) = (sum("shop.orders.model.Missing"), sum("shop.desk.words.Missing"));
+    let outcome = "shop.desk.counter.Outcome";
+    for (g, side, order) in [(&p.clean, "clean", &clean), (&p.shortcut, "shortcut", &shortcut)] {
+        let edge = |src: &str, dst: &str, kind: EdgeKind| g.edges.iter().any(|e| e.src == src && e.dst == dst && e.kind == kind);
+        for (makes, takes, one) in [("orders.model.find", "found", order.as_str()), ("billing.payment.pay", "told", outcome)] {
+            assert!(edge(&format!("shop.{makes}"), one, EdgeKind::Returns), "{language}/{side}: {makes} gives {one}");
+            assert!(edge(&format!("shop.desk.counter.{takes}"), one, EdgeKind::Takes), "{language}/{side}: {takes} takes {one}");
+        }
+    }
+    let cycles = |g: &Graph| -> Vec<Finding> { check(g).into_iter().filter(|f| f.principle == "layers").collect() };
+    let none = cycles(&p.clean);
+    assert!(
+        none.is_empty(),
+        "{language}/clean: no package uses one that uses it: {:?}",
+        none.iter().map(|f| &f.evidence).collect::<Vec<_>>()
+    );
+    let real = cycles(&p.shortcut);
+    let [cycle] = real.as_slice() else { panic!("{language}/shortcut: one cycle: {real:#?}") };
+    assert_eq!(cycle.about("block"), ["shop.desk", "shop.orders"], "{language}/shortcut");
+    let (from, to) = (cycle.about("from"), cycle.about("to"));
+    assert!(from.contains(&"shop.orders.model.find") && to.contains(&"shop.desk.words.Missing"), "{language}/shortcut: {from:?} to {to:?}");
+}
+
+/// Code that writes a union in place uses its variants, so built code that writes one with a prophecy in it leans on the
+/// prophecy (#391), as code that names the prophecy alone does: `check` asks about that function, which has a line in the
+/// code, and the revelation lists it. The addition is written to the clean side of the archive (`prophecy/{language}`),
+/// where nothing leans on the `Store` to come.
+#[allow(dead_code)]
+pub fn a_union_with_a_prophecy_in_it_leans_on_the_prophecy(language: &str, file: &str, addition: &str) {
+    let copy = clean_copy(language, "union");
+    let now = std::fs::read_to_string(copy.join(file)).expect("reads the file");
+    std::fs::write(copy.join(file), format!("{now}{addition}")).expect("writes the file");
+    let g = analyze(&copy, &Options::default()).expect("reads");
+    let _ = std::fs::remove_dir_all(copy.parent().expect("has a parent"));
+    let kept = &g.nodes.iter().find(|n| n.name == "kept").expect("the function is in the graph").id;
+    let store = &g.nodes.iter().find(|n| n.name == "Store").expect("the Store is in the graph").id;
+    let asked: Vec<Finding> = check(&g).into_iter().filter(|f| f.principle == "prophecy").collect();
+    let [leans] = asked.as_slice() else { panic!("{language}: one function leans: {asked:#?}") };
+    assert_eq!((&leans.node, leans.about("leans_on")), (kept, vec![store.as_str()]), "{language}");
+    assert!(leans.file.ends_with(file) && leans.line > 1, "{language}: {}:{}", leans.file, leans.line);
+    let stands = revelation(&g);
+    let store = stands.iter().find(|s| s.id == *store).expect("the Store is a prophecy");
+    assert_eq!(store.leaned_on_by, [kept.clone()], "{language}");
 }
