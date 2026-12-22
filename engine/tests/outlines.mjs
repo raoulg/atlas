@@ -1,12 +1,14 @@
 // The outline the page draws, as data: `node outlines.mjs PLAN_JS ASKED_JSON` reads a list of programs, each the page's data
 // and the views it is asked for, and prints for each view what the model says of it (`outlineOf` in `viewer/plan.js`): every
-// block by what it holds, the lines, and the order in each frame. `engine/tests/outlines.rs` compares it with `Outline::of`.
+// block by what it holds, the lines, and the order in each frame. Of a program that names `places` it prints the kind of each
+// (`worldKindOf`). `engine/tests/outlines.rs` compares both with the engine's.
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, outlineOf, putInFocus, plan};";
-const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views}) => {
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, outlineOf, worldKindOf};";
+const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views, places}) => {
   const M = new Function("D", "window", model)(data, {});
+  if (places) return places.map(M.worldKindOf);
   return views.map(view => {
     Object.assign(M.V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests});
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set((view.open || {})[k] || []);

@@ -3836,13 +3836,14 @@ const restCard = (b, side, w, size) => {
   const text = packed(named.map(n => cutTo(n, inner - 50, t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
   return {w, h: 40, title: LABEL.rest, rest: true, rows: [{kind: "title", y: 8, h: 24, text: LABEL.rest, opens: 0}, {kind: "name", y: 12, h: 16, x, text}]};
 };
-// what holds of the order of a picture, in words: that each block uses only what stands below it, but for those it names
+// what holds of the order of a picture, in words: that each block uses only what stands below it, but for those of a cycle. It
+// names two cycles at most; the links that run against the order show every one
 const orderSaid = O => {
-  const listed = names => (names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more` : [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and "));
+  const listed = names => (names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and "));
   const rounds = [...O.frames.values()].flatMap(F => F.cycles.map(c => ({names: listed(c.blocks.map(k => F.names.get((O.blocks.get(k) || O.frames.get(k)).id))), all: c.blocks.length === F.held.length && !F.key})));
   if (!O.lines.length) return O.blocks.size > 1 ? "none uses another" : "";
   if (!rounds.length) return "each uses only what stands below it";
-  const said = `${rounds.slice(0, 2).map(c => c.names).join(" use one another, and so do ")} use one another${rounds.length > 2 ? `, and ${rounds.length - 2} more such groups` : ""}`.replace(/(use one another, and so do .*) use one another/, "$1");
+  const said = `${rounds[0].names} use one another${rounds[1] ? `, and so do ${rounds[1].names}` : ""}`;
   return rounds.length === 1 && rounds[0].all ? `${said}, so none stands above another` : `${said}; else each uses only what stands below it`;
 };
 // How thick a line of `uses` is drawn, on one scale for the picture: `most` is the thickest line of the place with every block

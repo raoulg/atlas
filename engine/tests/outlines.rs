@@ -428,3 +428,34 @@ fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     assert!(faults.is_empty(), "{} faults in {} pictures:\n{shown}", faults.len(), answer["laid"]);
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
 }
+
+/// The page asks the kind of a place of places it makes itself (a directory files fold into), so it reads it from the id
+/// (`worldKindOf`); the engine says it of its own (`Place::kind`). They are one function, and a kind is drawn with one glyph:
+/// what a block touches and what the flowchart draws are told in the same words and signs.
+#[test]
+fn a_place_is_of_one_kind_and_a_kind_has_one_glyph() {
+    let mut places: BTreeMap<String, (String, &str)> = BTreeMap::new();
+    for (_, g) in graphs() {
+        for touch in g.nodes.iter().flat_map(|n| &n.touches) {
+            let place = touch.drawn().place;
+            for p in std::iter::successors(Some(&place), |p| p.coarse.as_deref()) {
+                places.insert(p.id.clone(), (p.kind().to_string(), p.glyph));
+            }
+        }
+    }
+    let kinds: BTreeSet<&str> = places.values().map(|(kind, _)| kind.as_str()).collect();
+    assert!(kinds.len() > 6, "the programs touch few kinds of places: {kinds:?}");
+    let ids: Vec<&String> = places.keys().collect();
+    let said = node("outlines.mjs", &[], &[json!({"data": page(&graphs()[0].1), "places": ids})]);
+    let differ: Vec<String> = (places.iter().zip(said[0].as_array().expect("a kind for each")))
+        .filter(|((_, (kind, _)), said)| said.as_str() != Some(kind))
+        .map(|((id, (kind, _)), said)| format!("{id}: the engine says {kind}, the page {said}"))
+        .collect();
+    assert!(differ.is_empty(), "{} places of two kinds:\n{}", differ.len(), differ.join("\n"));
+    let mut glyphs: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for (kind, glyph) in places.values() {
+        glyphs.entry(kind).or_default().insert(glyph);
+    }
+    glyphs.retain(|_, g| g.len() > 1);
+    assert!(glyphs.is_empty(), "kinds of more than one glyph: {glyphs:?}");
+}

@@ -102,6 +102,9 @@ svg#canvas:active{cursor:grabbing}
 #hint{position:absolute;right:14px;bottom:14px;font-size:11px;color:var(--ink-3)}
 #hint button{all:unset;pointer-events:auto;cursor:pointer;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
 #hint button:hover{color:var(--ink)}
+/* where the legend and the hint do not fit beside one another, the hint is its button, and the legend leaves it room */
+main{container:picture / inline-size}
+@container picture (max-width:1150px){ #hint{font-size:0} #hint kbd{display:none} #hint button{font-size:11px} #legend{max-width:min(760px,calc(100% - 100px))} }
 /* every key and click, on a card over the picture */
 #keys{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in oklab, var(--bg) 55%, transparent);z-index:40}
 #keys[hidden]{display:none}
@@ -1983,7 +1986,7 @@ async function renderOutline(mine) {
   OUTLINE = {...O, cards, links};
   const said = k => cards.get(k).title;
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = `Outline · ${outlineTitle(O)}`;
-  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = [orderSaid(O), `${[...O.blocks.values()].some(b => b.opens) ? "click a block to open it, " : ""}shift-click it for its flowchart`].filter(Boolean).join(" · ");
+  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = [orderSaid(O), [...O.blocks.values()].some(b => b.opens) && "click a block to open it"].filter(Boolean).join(" · ");
   const fg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
   const within = (x, f) => { for (let p = parentOf.get(x); p && p !== "root"; p = parentOf.get(p)) if (p === f) return true; return false; };
   // pointing at a block or at the title of an opened one lights its lines and what is at their other ends
