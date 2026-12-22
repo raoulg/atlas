@@ -561,20 +561,24 @@ const topUnits = part => (UNITS.tops.find(([p]) => p === part) || [null, []])[1]
 // the blocks of `F₀` that a name in focus names: the coarsest ones that hold its code and no other. A block names itself; a
 // package the hierarchy passes through names the blocks it is made of: a part's own package its children and its own code
 // (`pkg$`), the only child of a package the package around it. A name the code does not have names nothing
-const blocksNamed = name => {
-  if (/^(cls|fam):/.test(name)) return [name];
+const blocksOfCode = name => {
   const lies = u => u === name || u === name + "$" || u.startsWith(name + "."), around = u => name.startsWith(u + ".") || name === u + "$";
   const blocks = u => {
     if (lies(u) || !around(u)) return lies(u) ? [u] : [];
     const kids = unitsBelow(u), found = kids.flatMap(blocks);
     return kids.length && kids.every((k, i) => found[i] === k) ? [u] : found;
   };
-  const found = [...new Set(UNITS.tops.flatMap(([, us]) => us.flatMap(blocks)))];
-  // a part goes by its manifest's name, which its code need not
-  return found.length ? found : UNITS.tops.find(([part]) => part === name)?.[1] || [];
+  return [...new Set(UNITS.tops.flatMap(([, us]) => us.flatMap(blocks)))];
+};
+// the part a name in focus names: `part:shop`, or `shop` where no code goes by the name its manifest gives the part
+const partNamed = name => { const part = name.replace(/^part:/, ""); return UNITS.tops.some(([p]) => p === part) && (part !== name || !blocksOfCode(name).length) ? part : null; };
+const blocksNamed = name => {
+  if (/^(cls|fam):/.test(name)) return [name];
+  const part = partNamed(name);
+  return part === null ? blocksOfCode(name) : topUnits(part);
 };
 const focusBlocks = () => new Set([...V.focus].flatMap(blocksNamed));
-const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
+const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (u.startsWith("part:")) return u.slice(5); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
 const partOfUnit = u => { const m = [...byId.values()].find(n => n.kind === "module" && inUnit(n.id, u)); return m ? partOf(m) : partOf({}); };
 // the rest of the code around a focus is one block (`~rest`), drawn on both sides of the focus: as `~in` it hands data to
 // the focus, as `~out` it takes data from it; opened, each side holds the packages of the rest (`~in:app.serve`)
@@ -3636,10 +3640,9 @@ const outsideOf = (ids, tests) => {
 };
 // the blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program
 const outlinePlace = () => {
-  const isPart = n => CUT.parts[`part:${n}`];
-  // a name that is a part's is the part, but inside that part, where it is the module of that name
-  const named = [...new Set([...V.focus].flatMap(n => (isPart(n) && V.part !== n ? [`part:${n}`] : blocksNamed(n).map(b => b.replace(/^cls:/, "")))))].filter(b => CUT.known.has(b));
-  const asked = named.length ? named : isPart(V.part) ? [`part:${V.part}`] : null;
+  const partId = n => { const id = `part:${partNamed(n)}`; return CUT.parts[id] ? id : null; };
+  const named = [...new Set([...V.focus].flatMap(n => partId(n) || blocksNamed(n).map(b => b.replace(/^cls:/, ""))))].filter(b => CUT.known.has(b)).sort((a, b) => byText(codeOf(a).join(), codeOf(b).join()));
+  const asked = named.length ? named : CUT.parts[`part:${V.part}`] ? [`part:${V.part}`] : null;
   const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
   return {...level, asked, rest: outsideOf(level.blocks, level.tests)};
 };
@@ -3702,6 +3705,8 @@ const outlineOf = (isOpen = outlineOpen) => {
     for (const t of p.touches || []) { if (!b.touches.has(t.kind)) b.touches.set(t.kind, {kind: t.kind, glyph: t.glyph, times: 0, places: new Set()}); const k = b.touches.get(t.kind); k.times += t.times; if (tests || !t.test) k.places.add(t.place); }
   });
   const lines = new Map(), add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
+  // a name with how often it is used, and how much the use of it that says most says
+  const tell = (m, k, uses, says) => { const n = m.get(k); if (n) { n.uses += uses; n.says = Math.min(n.says, says); } else m.set(k, {uses, says}); };
   for (const u of CUT.uses) {
     const a = home[u.from], b = home[u.to];
     if (!a || !b || a === b) continue;
@@ -3709,13 +3714,13 @@ const outlineOf = (isOpen = outlineOpen) => {
     if (!lines.has(key)) lines.set(key, {from: a.key, to: b.key, uses: 0, names: new Map(), telling: u.telling});
     const L = lines.get(key);
     if (u.telling[0] < L.telling[0]) L.telling = u.telling;
-    for (const [as, n] of u.names) {
+    for (const [as, n, says] of u.names) {
       // a method is offered by its class where the block holds the class, and by itself where another does
       const {class: c} = CUT.names[as], name = c && home[c[1]] === b ? c[0] : as;
       L.uses += n;
-      add(L.names, name, n);
+      tell(L.names, name, n, says);
       if (!b.offers.has(name)) b.offers.set(name, new Map());
-      add(b.offers.get(name), a.key, n);
+      tell(b.offers.get(name), a.key, n, says);
       // the packages of the rest that take part on each side: above, those that use the blocks; below, those the blocks use
       if (a.rest) add(a.above, a.holds.find(h => CUT.pieces[u.from].frames.includes(h)), n);
       if (b.rest) add(b.below, b.holds.find(h => CUT.pieces[u.to].frames.includes(h)), n);
@@ -3724,9 +3729,10 @@ const outlineOf = (isOpen = outlineOpen) => {
   for (const [from, to, functions] of CUT.runs) { const a = home[from], b = home[to]; if (a && b && a !== b) for (const f of functions) b.runs.add(f); }
   // a constant or an alias is no piece of the graph: it goes by the module that writes it, and has no kind
   const name = i => { const {said, at: n, value} = CUT.names[i], node = D.nodes[n]; return {name: said, id: value ? `${node.id}.${said}` : node.id, kind: value ? undefined : node.kind}; };
-  const ranked = (x, y) => y.uses - x.uses || byText(x.name, y.name) || byText(x.id, y.id);
+  // the order names stand in, as `Quotient::ranked` gives it: by how often they are used, by how much their uses say, by name
+  const ranked = names => names.sort((x, y) => y.uses - x.uses || x.says - y.says || byText(x.name, y.name) || byText(x.id, y.id)).map(({says, ...n}) => n);
   for (const b of all) {
-    b.interface = [...b.offers].map(([i, by]) => ({...name(i), uses: [...by.values()].reduce((s, n) => s + n, 0), by: [...by].map(([block, uses]) => ({block, uses}))})).sort(ranked);
+    b.interface = ranked([...b.offers].map(([i, by]) => ({...name(i), uses: [...by.values()].reduce((s, n) => s + n.uses, 0), says: Math.min(...[...by.values()].map(n => n.says)), by: [...by].map(([block, {uses}]) => ({block, uses}))})));
     b.open = {used: b.runs.size, of: b.functions, functions: [...b.runs].map(i => D.nodes[i].id).sort(byText)};
     const ways = new Map();
     for (const [, kind, label] of b.entries.sort((x, y) => x[0] - y[0])) { if (!ways.has(kind)) ways.set(kind, []); ways.get(kind).push(label); }
@@ -3765,7 +3771,7 @@ const outlineOf = (isOpen = outlineOpen) => {
   for (const L of lines.values()) { const [a, b] = [L.from, L.to].map(k => (k === REST ? k : inFrame(k, ""))); if (a !== b) add(closed, `${a}>${b}`, L.uses); }
   const most = Math.max(1, ...closed.values());
   for (const L of lines.values()) {
-    L.names = [...L.names].map(([i, uses]) => ({...name(i), uses})).sort(ranked);
+    L.names = ranked([...L.names].map(([i, used]) => ({...name(i), ...used})));
     const [, by, of, line] = L.telling, [user, used] = [by, of].map(name);
     L.telling = {user: user.name, used: used.name, src: user.id, dst: used.id, line};
   }

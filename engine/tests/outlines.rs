@@ -185,47 +185,10 @@ impl Opened {
     }
 }
 
-/// What stands in the block `id`. A module may go by the name of its part, and that name is the part's: what stands in the module
-/// is its level where it is a package, else its classes beside its own code.
-fn within(h: &Hierarchy, g: &Graph, id: &str) -> Result<Blocks, String> {
-    if let Some(part) = id.strip_prefix("part:") {
-        return h.inside(part);
-    }
-    if !parts(g).contains(id) {
-        return h.inside(id);
-    }
-    let class = |n: &&atlas_engine::Node| {
-        n.kind == atlas_engine::NodeKind::Class && !n.library && n.module == id && n.id.rsplit_once('.').is_some_and(|(up, _)| up == id)
-    };
-    // a package's level is the last that goes by the name, after the part's own
-    let package = h.levels().into_iter().skip(1 + g.parts.len()).find(|l| l.of() == id);
-    if let Some(level) = package {
-        return Ok(level);
-    }
-    let held = g.nodes.iter().filter(class).map(|n| n.id.clone()).chain([format!("{id}$")]);
-    Ok(Blocks::new(id, held.map(|id| Block { name: id.clone(), holds: vec![id] }).collect(), vec![], false))
-}
-
-/// A level of one block that is no test code is passed through: the outline of what stands in it, with the same rest around it.
-fn through(h: &Hierarchy, g: &Graph, level: Blocks) -> Blocks {
-    match level.blocks() {
-        [one] if !level.tests() => {
-            match within(h, g, &if level.of().is_empty() { format!("part:{}", one.name) } else { one.holds[0].clone() }) {
-                Ok(inside) if inside.blocks().iter().any(|b| b.holds != one.holds && b.holds != [format!("{}$", one.holds[0])]) => {
-                    let rest = level.rest().map_or(vec![], |r| r.holds.clone());
-                    through(h, g, Blocks::new(inside.of(), Place::of(inside.clone(), false).blocks, rest, inside.tests()))
-                }
-                _ => level,
-            }
-        }
-        _ => level,
-    }
-}
-
 /// What stands in the block `id`.
-fn inside(h: &Hierarchy, g: &Graph, id: &str) -> Place {
-    let level = within(h, g, id).unwrap_or_else(|e| panic!("{id}: {e}"));
-    itself(Place::of(through(h, g, level), false), id)
+fn inside(h: &Hierarchy, id: &str) -> Place {
+    let level = h.inside(id).unwrap_or_else(|e| panic!("{id}: {e}"));
+    itself(Place::of(level, false), id)
 }
 
 /// A block `id` that holds nothing but its own code is the one block of its place.
@@ -252,16 +215,15 @@ fn places(g: &Graph) -> Vec<(Value, Place)> {
     let mut out = vec![(json!({}), Place::of(top, are_parts))];
     for (i, level) in h.levels().into_iter().enumerate() {
         for b in Place::of(level, several && i == 0).blocks {
-            // a block of no code, a Makefile's targets, stands in no outline; a module that goes by the name of a part is asked for
-            // by no name, since the name is the part's
+            // a block of no code, a Makefile's targets, stands in no outline
             let code = |id: &String| {
                 g.nodes.iter().any(|n| !n.library && (n.module == id.trim_end_matches('$') || n.module.starts_with(&format!("{id}."))))
             };
-            if !b.holds.iter().any(code) || parts(g).contains(b.name.as_str()) {
+            if !b.holds.iter().any(code) {
                 continue;
             }
             let view = b.name.strip_prefix("part:").map_or_else(|| json!({"focus": [b.name]}), |part| json!({"part": part}));
-            out.push((view, inside(&h, g, &b.name)));
+            out.push((view, inside(&h, &b.name)));
         }
     }
     out
@@ -341,7 +303,7 @@ fn the_outline_the_page_draws_is_the_engines() {
                 let opens = answer["opens"].as_array().expect("what opens").iter().map(|id| id.as_str().expect("an id"));
                 for id in opens.take(if round == 0 { usize::MAX } else { 1 }) {
                     let mut o = o.clone();
-                    o.open.insert(id.to_string(), inside(&h, g, id).blocks);
+                    o.open.insert(id.to_string(), inside(&h, id).blocks);
                     on.push((place.clone(), o));
                     opened += 1;
                 }
@@ -370,8 +332,8 @@ fn folders(g: &Graph) -> BTreeSet<PathBuf> {
 }
 
 /// A folder is one place, whichever way it is asked about: the outline a page opens on for it (`Starts::outline`) is the one
-/// `atlas-code outline` tells of it, of the same blocks with the same rest around them. Going on to the flowchart keeps the place: where the folder is a focus there, its outline is of those
-/// blocks, in the same part.
+/// `atlas-code outline` tells of it, of the same blocks with the same rest around them. Going on to the flowchart keeps the
+/// place: where the folder is a focus there, its outline is of those blocks, in the same part.
 #[test]
 fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
     let (mut asked, mut focused) = (vec![], 0);
@@ -390,7 +352,7 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
                 );
                 focused += 1;
             }
-            let level = through(&h, g, h.folder(&lies));
+            let level = h.folder(&lies);
             let are_parts = level.of().is_empty() && !parts(g).is_empty();
             let of = level.of().to_string();
             let place = Place::of(level, are_parts);

@@ -2086,7 +2086,7 @@ const packageOfFocus = () => {
   return all.length === held.size && all.every(b => held.has(b)) ? around : null;
 };
 const outlineTitle = O => {
-  const {asked, through} = O.place, names = [...V.focus].map(n => n.replace(/^cls:/, "")).sort(), whole = packageOfFocus();
+  const {asked, through} = O.place, names = [...V.focus].map(n => n.replace(/^(cls|part):/, "")).sort(), whole = packageOfFocus();
   if (whole) return lastName(whole);
   if (asked) return [names.length ? names.map(lastName).join(", ") : V.part, ...through.slice(1).map(lastBlock)].join(" › ");
   return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");

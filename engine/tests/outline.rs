@@ -516,6 +516,23 @@ fn an_order_holds_exactly_where_there_is_no_cycle() {
 fn an_interface_is_the_image_of_the_lines_into_a_block() {
     on_every_program(|g, blocks| {
         let o = Outline::of(g, blocks);
+        // how much the uses of a name by a block say, the most first
+        let mut ranks: BTreeMap<(String, &str), u8> = BTreeMap::new();
+        for (src, dst, kind, via) in counted(g, blocks.tests()) {
+            let (Some(from), Some(to)) = (home(g, blocks, &src), home(g, blocks, &dst)) else { continue };
+            if from == to {
+                continue;
+            }
+            let value = via.filter(|_| kind == EdgeKind::Imports).map(|v| format!("{dst}.{v}"));
+            let class = g.node(&dst).and_then(|n| n.cls.clone()).filter(|c| home(g, blocks, c) == Some(to));
+            let rank = match kind {
+                EdgeKind::Imports => 2,
+                EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
+                _ => 0,
+            };
+            let most = ranks.entry((value.or(class).unwrap_or(dst), from)).or_insert(rank);
+            *most = rank.min(*most);
+        }
         for b in &o.blocks {
             let into: Vec<_> = o.lines.iter().filter(|l| l.to == b.name).collect();
             // it offers only what it holds: a piece of the graph, or a name of a module it holds
@@ -546,8 +563,22 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
             if by_name != by_line {
                 return Err(format!("`{}` offers {by_name:?}, its lines carry {by_line:?}", b.name));
             }
-            if !b.interface.windows(2).all(|w| (std::cmp::Reverse(w[0].uses), &w[0].name) <= (std::cmp::Reverse(w[1].uses), &w[1].name)) {
-                return Err(format!("`{}`: by use, then by name: {:?}", b.name, b.interface));
+            // the names stand by how often they are used, then by how much a use of them says, a call before a type and a type before
+            // an import, then by themselves; those of a line by its own uses
+            let says = |id: &str, from: Option<&str>| {
+                let by = |((name, user), _): &(&(String, &str), &u8)| name == id && from.is_none_or(|from| *user == from);
+                ranks.iter().filter(by).map(|(_, rank)| *rank).min()
+            };
+            let key = |uses: usize, id: &str, name: &str, from: Option<&str>| (std::cmp::Reverse(uses), says(id, from), name.to_string());
+            let names: Vec<_> = b.interface.iter().map(|n| key(n.uses, &n.id, &n.name, None)).collect();
+            if !names.is_sorted() {
+                return Err(format!("`{}` offers its names in another order: {names:?}", b.name));
+            }
+            for l in &into {
+                let names: Vec<_> = l.names.iter().map(|n| key(n.uses, &n.id, &n.name, Some(&l.from))).collect();
+                if !names.is_sorted() {
+                    return Err(format!("{} → {} says its names in another order: {names:?}", l.from, l.to));
+                }
             }
         }
         Ok(())
@@ -808,6 +839,45 @@ fn a_place_of_one_block_is_that_block_opened() {
     assert!(passed > 5, "the pairs hold places of one block: {passed}");
 }
 
+/// Opening a block gives blocks that are finer than it, never itself: what stands in each stands in it, and where there are
+/// several each holds less than it does. A part is opened as a part, by an id of its own, also where a package or a module in
+/// it goes by its name.
+#[test]
+fn opening_a_block_gives_finer_ones() {
+    let mut alike = 0;
+    for (name, g) in graphs() {
+        let h = Hierarchy::of(g);
+        let first = g.parts.first().map_or(g.root.clone(), |p| p.id.clone());
+        let part = |n: &Node| if n.part.is_empty() { first.clone() } else { n.part.clone() };
+        let code = |n: &&Node| !n.library && n.kind != NodeKind::External && n.kind != NodeKind::Module;
+        let held = |blocks: &[Block]| -> Vec<BTreeSet<&str>> {
+            let set =
+                Blocks::new("", blocks.iter().map(|b| Block { name: b.holds.join(" "), holds: b.holds.clone() }).collect(), vec![], true);
+            let at =
+                |b: &Block| g.nodes.iter().filter(code).filter(|n| home(g, &set, &n.id) == Some(&b.name)).map(|n| n.id.as_str()).collect();
+            set.blocks().iter().map(at).collect()
+        };
+        let ids = h.levels().into_iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone()).collect::<Vec<_>>());
+        let parts = g.parts.iter().map(|p| format!("part:{}", p.id));
+        for id in ids.chain(parts).collect::<BTreeSet<_>>() {
+            let inner = h.inside(&id).unwrap_or_else(|why| panic!("{name}: {why}"));
+            let whole: BTreeSet<&str> = match id.strip_prefix("part:") {
+                Some(part_of) => g.nodes.iter().filter(code).filter(|n| part(n) == part_of).map(|n| n.id.as_str()).collect(),
+                None => held(&[Block { name: id.clone(), holds: vec![id.clone()] }]).pop().unwrap_or_default(),
+            };
+            let finer = held(inner.blocks());
+            let inside = finer.iter().all(|b| b.is_subset(&whole));
+            let less = finer.len() < 2
+                || inner.blocks().iter().zip(&finer).all(|(b, pieces)| pieces.len() < whole.len() || b.holds != [id.clone()]);
+            assert!(inside && less, "{name}: `{id}` opened is {:?}", inner.blocks());
+            // by its name, a part that holds a package or a module of that name beside others
+            let bare = id.strip_prefix("part:").filter(|bare| g.node(bare).is_some());
+            alike += usize::from(bare.is_some_and(|bare| h.inside(bare).as_ref() != Ok(&inner)));
+        }
+    }
+    assert!(alike > 0, "the pairs hold a part with a module of its name in it");
+}
+
 /// The way on opens the block that holds the most functions of those that hold blocks, and there is none only where no block holds
 /// any.
 #[test]
@@ -817,13 +887,9 @@ fn the_way_on_opens_the_block_that_holds_the_most() {
         let h = Hierarchy::of(g);
         let o = Outline::of(g, blocks);
         let several = |id: &str| h.inside(id).is_ok_and(|inside| inside.blocks().len() > 1);
-        let whole = |b: &Outlined| {
-            let part = g.parts.iter().map(|p| &p.id).find(|id| **id == b.name);
-            if b.holds.len() == 1 {
-                Some(b.holds[0].clone())
-            } else {
-                part.cloned()
-            }
+        let whole = |b: &Outlined| match b.holds.as_slice() {
+            [one] => Some(one.clone()),
+            _ => g.parts.iter().map(|p| &p.id).find(|id| **id == b.name).map(|id| format!("part:{id}")),
         };
         let most = o.blocks.iter().filter(|b| !b.rest && whole(b).is_some_and(|id| several(&id))).map(|b| b.open.of).max();
         let Some(next) = &o.next else {
@@ -987,10 +1053,10 @@ fn a_class_holds_no_blocks() {
     }
 }
 
-/// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the
-/// other. An import tells it only where nothing but imports cross. The file and the line are where the using code stands. The
-/// links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles have a
-/// tie for the thinnest, and how many links only imports cross.
+/// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the other. An
+/// import tells it only where nothing but imports cross. The file, from the folder that holds the program, and the line are where the using
+/// code stands. The links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles
+/// have a tie for the thinnest, and how many links only imports cross.
 fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usize), String> {
     let (mut ties, mut imports) = (0, 0);
     let last = |id: &str| id.rsplit(['.', ':']).next().unwrap_or(id).to_string();
@@ -1013,6 +1079,7 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
                     && says(&l.user, &last(src), user)
                     && says(&l.used, &named, used)
                     && Path::new(&user.file).ends_with(&l.file)
+                    && Path::new(&l.file).is_relative()
                     && (from..=to.max(from)).contains(&l.line)
             };
             if l.uses != crossing.len() || !crossing.iter().any(tells) {

@@ -590,7 +590,7 @@ fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
 
 /// A name that is a block of `F₀` names itself, and one the hierarchy passes through names the blocks of its code
 /// (mathematics.md, "One fine plan, every picture its image", the focus; #497): for every module of every program, every
-/// package around one and each part's own package, the focus on the name draws the picture of the focus on the block of that
+/// package around one, each part and its own package, the focus on the name draws the picture of the focus on the block of that
 /// name, else on the outermost packages of `F₀` whose code goes by it, closed and opened. Where one block of a package holds
 /// all its code, beside a module of constants (`plans/limits-beside`), the two names draw the same code. A focus is the set of
 /// those blocks, so a shift-click does the same whether the set is given by the name or by its blocks: a block inside it

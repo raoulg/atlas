@@ -265,12 +265,12 @@ it is written. A folder is read with its program, the rest of which is one block
 the packages that use the folder or are used by it. Where a program is one package beside its tests,
 the outline opens that package and says so.
 
-An outline ends with the way on: `--of <name, id or folder>` opens a block, down to the classes of one
-module, and it names the block that holds the most. More than 15 blocks are no longer one look, so of
-those the text says the order, the cycles, and of each block a line: what it is for and how much of it
-the others use. `--json` gives every name with who uses it, and `--mermaid` a flowchart a page of
-documentation can hold. What counts as a use, and what an outline is, is in
-[mathematics.md](mathematics.md).
+An outline ends with the way on: `--of <name, id or folder>` opens a block, down to the classes of
+one module, and it names the block that holds the most (a part that shares its name with a package
+in it is `part:<name>`). More than 15 blocks are no longer one look, so of those the text says the
+order, the cycles, and of each block a line: what it is for and how much of it the others use.
+`--json` gives every name with who uses it, and `--mermaid` a flowchart a page of documentation can
+hold. What counts as a use, and what an outline is, is in [mathematics.md](mathematics.md).
 
 ## Check: the picture as a list of questions
 

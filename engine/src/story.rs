@@ -176,7 +176,7 @@ impl<'g> Starts<'g> {
             }
             parts if parts.len() == tops.len() && parts.iter().all(|(.., whole)| *whole) => Sight::default(),
             parts => {
-                let of = parts.iter().flat_map(|(part, blocks, whole)| if *whole { vec![part.clone()] } else { blocks.clone() });
+                let of = parts.iter().flat_map(|(part, blocks, whole)| if *whole { vec![format!("part:{part}")] } else { blocks.clone() });
                 Sight { focus: of.collect(), ..Sight::default() }
             }
         };

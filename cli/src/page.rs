@@ -434,13 +434,10 @@ pub(crate) fn summary(g: &Graph) -> String {
     format!("{} · {} · {} modules · {entries} entries{unread}", g.root, parts.join(" + "), g.stats.modules)
 }
 
-/// The files the readers found and did not read, in a line, each folder named from the directory
-/// that holds every part.
+/// The files the readers found and did not read, in a line, each folder named from the one that
+/// holds the whole program.
 pub(crate) fn unread(g: &Graph) -> Option<String> {
-    let dirs: Vec<&Path> = g.parts.iter().map(|p| Path::new(p.dir.as_str())).filter(|d| !d.as_os_str().is_empty()).collect();
-    let mut top: PathBuf = dirs.first().map(|d| d.to_path_buf()).unwrap_or_else(|| PathBuf::from(&g.project_root));
-    while !dirs.iter().all(|d| d.starts_with(&top)) && top.pop() {}
-    g.stats.unread_line(&atlas_engine::tree::path_str(&top))
+    g.stats.unread_line(&atlas_engine::tree::path_str(&g.folder()))
 }
 
 /// Open a page or an address in the browser the system names.

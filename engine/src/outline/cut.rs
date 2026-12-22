@@ -2,13 +2,12 @@
 //! page opens a block without asking anyone, so it takes the quotient itself (`outlineOf` in `viewer/plan.js`), and the law
 //! that holds its answer to `Outline::of` is `engine/tests/outlines.rs`.
 
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use super::{entries, is_function, Block, Hierarchy, Offered, Pieces, Telling, GLANCE};
-use crate::model::{self, EdgeKind, EntryKind, Graph, Node, Reliance, Shared};
+use super::{entries, is_function, says, Block, Hierarchy, Offered, Pieces, Telling, GLANCE, PART};
+use crate::model::{self, EntryKind, Graph, Node, Reliance, Shared};
 
 /// The finest cut of a program. A node is named by its place in the graph's list of nodes, as `Graph::between_modules` does; a
 /// block by its id, and a part as the picture names it (`part:X`), since a module may go by the name of a part.
@@ -86,8 +85,8 @@ pub struct Said {
 pub struct Used {
     pub from: usize,
     pub to: usize,
-    /// Each name it uses, and how often.
-    pub names: Vec<(usize, usize)>,
+    /// Each name it uses, how often, and how much the use of it that says most says (`says`).
+    pub names: Vec<(usize, usize, u8)>,
     /// The use that says most (`Pieces::telling`): its place among those of all the program, what uses, what it uses, and the
     /// line.
     pub telling: (usize, usize, usize, u32),
@@ -173,7 +172,14 @@ impl Cut {
         let mut runs: BTreeMap<(usize, usize), BTreeSet<usize>> = BTreeMap::new();
         for by_test in [false, true] {
             let uses = whole.uses.iter().map(|(k, us)| (*k, us.iter().filter(|u| test(u.src) == by_test).copied().collect())).collect();
-            let part = Pieces { nodes: whole.nodes.clone(), shared: Shared::default(), frames: vec![], at: whole.at.clone(), uses };
+            let part = Pieces {
+                folder: whole.folder.clone(),
+                nodes: whole.nodes.clone(),
+                shared: Shared::default(),
+                frames: vec![],
+                at: whole.at.clone(),
+                uses,
+            };
             for (a, f) in part.runs(g) {
                 if let Some(b) = home(f) {
                     runs.entry((at[&(a, by_test)], b)).or_default().insert(index[f]);
@@ -187,20 +193,24 @@ impl Cut {
         for (i, u) in whole.uses.values().flatten().enumerate() {
             first.entry(*u).or_insert(i);
         }
-        let mut kinds: HashMap<(EdgeKind, EdgeKind), Ordering> = HashMap::new();
-        let mut says_more = |x: &Reliance<'_>, y: &Reliance<'_>| *kinds.entry((x.kind, y.kind)).or_insert_with(|| more(g, &whole, x, y));
         let mut most: Vec<((usize, usize), Telling)> = between.iter().filter_map(|(k, us)| Some((*k, whole.telling(g, us)?))).collect();
-        most.sort_by(|(_, x), (_, y)| says_more(&x.by, &y.by).then(first[&x.by].cmp(&first[&y.by])));
+        most.sort_by_key(|(_, t)| (says(&t.by), first[&t.by]));
         let mut names = Names { pieces: &whole, index: index.clone(), known: HashMap::new(), names: vec![] };
         let mut uses = vec![];
         for (nth, (k, t)) in most.iter().enumerate() {
-            let mut used: BTreeMap<usize, usize> = BTreeMap::new();
+            let mut used: BTreeMap<usize, (usize, u8)> = BTreeMap::new();
             for u in &between[k] {
-                *used.entry(names.offered(u, home)).or_default() += 1;
+                let (times, most) = used.entry(names.offered(u, home)).or_insert((0, u8::MAX));
+                (*times, *most) = (*times + 1, says(u).min(*most));
             }
             let user = names.of(Offered { piece: t.by.src, value: None });
             let of = names.of(Offered { piece: t.by.dst, value: t.by.value() });
-            uses.push(Used { from: k.0, to: k.1, names: used.into_iter().collect(), telling: (nth, user, of, t.line) });
+            uses.push(Used {
+                from: k.0,
+                to: k.1,
+                names: used.into_iter().map(|(name, (times, most))| (name, times, most)).collect(),
+                telling: (nth, user, of, t.line),
+            });
         }
         let names = names.names;
 
@@ -208,20 +218,14 @@ impl Cut {
         let tops = &blocks.units.tops;
         let several = tops.len() > 1;
         let ids = |held: Vec<Block>| held.iter().map(|b| b.holds[0].clone()).collect::<Vec<String>>();
-        let named = |part: &String| format!("part:{part}");
+        let named = |part: &String| format!("{PART}{part}");
         let parts: BTreeMap<String, Vec<String>> =
             tops.iter().filter(|_| several).map(|(part, _)| (named(part), blocks.part(part).holds)).collect();
         let mut inside: BTreeMap<String, Vec<String>> =
             tops.iter().filter(|_| several).map(|(part, units)| (named(part), units.clone())).collect();
         let mut open: Vec<&String> = tops.iter().flat_map(|(_, units)| units).collect();
-        // a module may go by the name of a part, and the name alone is the part's: what stands in the module is asked of its own code
-        let is_part = |id: &str| several && tops.iter().any(|(part, _)| part == id);
         while let Some(id) = open.pop() {
-            let held = match blocks.units.kids.get(id) {
-                Some(kids) => kids.clone(),
-                None if is_part(id) => ids(blocks.opened(&format!("{id}$"))),
-                None => ids(blocks.opened(id)),
-            };
+            let held = ids(blocks.opened(id));
             if held != [id.clone()] && held != [format!("{id}$")] {
                 open.extend(blocks.units.kids.get(id).into_iter().flatten());
                 inside.insert(id.clone(), held);
@@ -279,14 +283,4 @@ fn touched(held: &[&Node], test: &dyn Fn(&str) -> bool) -> Vec<Touched> {
             .times += 1;
     }
     by.into_values().collect()
-}
-
-/// Which of two uses says more of what a line stands for, as `Pieces::telling` picks it, by their kinds alone.
-fn more<'g>(g: &Graph, pieces: &Pieces<'g>, x: &Reliance<'g>, y: &Reliance<'g>) -> Ordering {
-    let first = |a: &Reliance<'g>, b: &Reliance<'g>| pieces.telling(g, &[*a, *b]).is_some_and(|t| t.by == *a);
-    match (first(x, y), first(y, x)) {
-        (true, false) => Ordering::Less,
-        (false, true) => Ordering::Greater,
-        _ => Ordering::Equal,
-    }
 }

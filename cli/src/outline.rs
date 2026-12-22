@@ -15,7 +15,7 @@ pub(crate) fn asked(g: &Graph, at: &Path, of: Option<&str>) -> Result<Blocks, St
     let program = Hierarchy::of(g);
     let Some(of) = of else { return Ok(program.folder(&lies_in(at))) };
     program.inside(of).or_else(|unknown| {
-        let folders: [PathBuf; 3] = [at.join(of), PathBuf::from(of), Path::new(&g.project_root).join(of)];
+        let folders: [PathBuf; 3] = [at.join(of), PathBuf::from(of), g.folder().join(of)];
         folders.iter().find(|p| p.exists()).map(|p| program.folder(&lies_in(p))).ok_or(unknown)
     })
 }

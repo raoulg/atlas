@@ -951,7 +951,7 @@ function foldOf(F0) {
 // (mathematics.md, "One fine plan, every picture its image", the focus). For every name of a module or of a package around one,
 // and for each part's own package, the blocks are restated on the modules, without the page's reading of the name: the package
 // of `F₀` of that name, else the outermost ones whose every module that holds code goes by the name (its own, `pkg$`, or below
-// it). The focus on the name draws the picture of the focus on those blocks. A package and the one block of it that holds code
+// it); a part, `part:shop`, names the packages that stand in it alone. The focus on the name draws the picture of the focus on those blocks. A package and the one block of it that holds code
 // are two names with one code: a focus on either holds the same functions, with the same lines to the same places. A focus is
 // the set, so a shift-click does the same however the set was named: on a block inside the focus it narrows to that block, on
 // the block that is all of it it lets go, and on one of the rest it adds, where a package around some of the focus stands for
@@ -963,8 +963,10 @@ function namingFaults() {
   const mods = [...M.byId.values()].filter(n => n.kind === "module" && !n.library).map(n => n.id);
   const holds = new Set([...M.byId.values()].filter(n => n.kind !== "external" && !n.library && (n.kind !== "module" || n.touches?.length)).map(n => (n.kind === "module" ? n.id : n.module)));
   const by = (name, m) => (name.endsWith("$") ? m === name.slice(0, -1) : m === name || m.startsWith(name + "."));
-  const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5))]);
+  const parts = new Map([...F0.frames.values()].filter(f => f.step.startsWith("part:")).map(f => [f.step, f.id]));
+  const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5)), ...parts.keys()]);
   const blocksOf = name => {
+    if (parts.has(name)) return frames.filter(f => f.parent === parts.get(name)).map(f => f.step.slice(5));
     if (frames.some(f => f.step === "unit:" + name)) return [name];
     const whole = f => {
       const inside = mods.filter(m => by(f.step.slice(5), m)), coded = inside.filter(m => holds.has(m)), ask = coded.length ? coded : inside;
