@@ -342,6 +342,29 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .tlink.on{stroke:var(--ink-2)}
 .sedge{fill:none;stroke:var(--ink-3);opacity:.8;cursor:pointer}
 .sedge.has{stroke-dasharray:2 3}
+/* the outline: a block says what it is for, what it offers and how much of it the others reach */
+.oblock rect.bg{stroke:var(--ink-2);stroke-width:1.2}
+.oblock:hover rect.bg{stroke:var(--focus)}
+.oblock.rest rect.bg{fill:transparent;stroke:var(--ink-3);stroke-dasharray:4 4}
+.oblock .title,.oblock .oname{fill:var(--ink)}
+.oblock .opens{fill:var(--ink-3)}
+.oblock .odoc,.oblock .osmall,.oblock.rest .oname{fill:var(--ink-2)}
+.oblock .bar{fill:var(--line)}
+.oblock .used{fill:var(--focus)}
+.ochip rect{fill:none;stroke:color-mix(in oklab, var(--k) 60%, var(--line))}
+.ochip text{fill:var(--k)}
+.sedge.against{stroke:var(--alert);opacity:1}
+.sedge-head.against,.olink{fill:var(--alert)}
+.outline .edge-hit{cursor:pointer}
+.outline .sedge.on{stroke:var(--ink-2)}
+.outline .sedge-head.on{fill:var(--ink-2)}
+.outline .sedge.against.on{stroke:var(--alert)}
+.outline .sedge-head.against.on{fill:var(--alert)}
+.outline .ftitle{paint-order:stroke;stroke:color-mix(in oklab, var(--frame-fill) 55%, var(--bg));stroke-width:6px;stroke-linejoin:round}
+/* in a level of many blocks the names and their order are read, and a line once something points at it */
+.outline .sedge.faint:not(.on),.outline .sedge-head.faint:not(.on){opacity:.32}
+#ask .oline{font-family:var(--mono);font-size:11px;color:var(--ink)}
+.links .word{font-family:var(--mono);font-size:11px;border:1px solid var(--line-2);color:var(--ink-2);padding:2px 7px}
 .sedge-label{font-family:var(--mono);font-size:10px;fill:var(--ink-2);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
 .group-label{font-family:var(--sans);font-size:11px;letter-spacing:.06em;text-transform:uppercase;fill:var(--ink-3)}
 @media (prefers-reduced-motion:no-preference){ .tnode{transition:opacity .18s ease} }
@@ -354,6 +377,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
   <header>
     <div class="brand"><img alt="">Atlas <span id="version"></span><select id="project" aria-label="project"></select></div>
     <div class="tabs" role="tablist">
+      <button role="tab" data-view="outline" aria-selected="false">Outline</button>
       <button role="tab" data-view="plaat" aria-selected="true">Flowchart</button>
       <button role="tab" data-view="types" aria-selected="false">Type lattice</button>
       <button role="tab" data-view="sig" aria-selected="false">Signature flow</button>
@@ -426,7 +450,7 @@ const D = ALL[current];
   ps.addEventListener("change", () => { location.hash = "#p=" + ps.value; location.reload(); }); }
 const NS = "http://www.w3.org/2000/svg";
 // a line through its bend points, in the shape the reader chose: square, with corners, or round, each corner an arc that
-// takes up to half of the two stretches it joins. The route is the layout's either way, and the ends stay straight.
+// takes up to half of the two stretches it joins, `most` at most: beside high blocks a wide arc would cut through one. The route is the layout's either way, and the ends stay straight.
 // The reader's choices of the page (`atlas.lines`, `atlas.code`, `atlas.legend.help`) are kept in this browser, and a served
 // page keeps them in the reader's own file too (`/api/prefs`): each repository is served at its own address, whose storage
 // is its own, and a choice is the reader's, not the repository's
@@ -439,13 +463,13 @@ const setPref = (key, value) => {
 const takePref = {};
 // lines are round unless the reader chose square
 let roundLines = pref("atlas.lines") !== "square";
-const linePath = pts => {
+const linePath = (pts, most = Infinity) => {
   if (!roundLines || pts.length < 3) return pts.map((q, i) => (i ? "L" : "M") + q.x + "," + q.y).join(" ");
   const toward = (a, b, r) => { const L = Math.hypot(b.x - a.x, b.y - a.y) || 1; return {x: a.x + (b.x - a.x) * r / L, y: a.y + (b.y - a.y) * r / L}; };
   const half = (a, b) => Math.hypot(b.x - a.x, b.y - a.y) / 2;
   let d = "M" + pts[0].x + "," + pts[0].y;
   for (let i = 1; i < pts.length - 1; i++) {
-    const r = Math.min(half(pts[i - 1], pts[i]), half(pts[i], pts[i + 1])), a = toward(pts[i], pts[i - 1], r), b = toward(pts[i], pts[i + 1], r);
+    const r = Math.min(most, half(pts[i - 1], pts[i]), half(pts[i], pts[i + 1])), a = toward(pts[i], pts[i - 1], r), b = toward(pts[i], pts[i + 1], r);
     d += ` L${a.x},${a.y} Q${pts[i].x},${pts[i].y} ${b.x},${b.y}`;
   }
   return d + ` L${pts[pts.length - 1].x},${pts[pts.length - 1].y}`;
@@ -568,7 +592,7 @@ document.getElementById("fit").onclick = () => fit(true);
   takePref.lines = round => { if (roundLines !== round) { roundLines = round; say(); render(); } }; }
 // how dense a route is drawn: full, or compact (`compactOf`); part of the view, so of the address, and shown where a route is
 const sayDensity = () => {
-  document.getElementById("densitytoggle").hidden = !V.route || !!DIFF;
+  document.getElementById("densitytoggle").hidden = view !== "plaat" || !V.route || !!DIFF;
   document.getElementById("densityfull").setAttribute("aria-pressed", !V.compact);
   document.getElementById("densitycompact").setAttribute("aria-pressed", V.compact);
 };
@@ -631,7 +655,16 @@ let hoverTarget = null;  // shows what is under the pointer in the inspector
 
 // ---------- state ----------
 let view = "plaat", selected = null;
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => { view = b.dataset.view; plaatFit = true; prevPos = new Map(); prevParent = new Map(); document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x === b)); render(); }));
+// the outline and the flowchart are two questions about one place, the view the address says; the other two are about the
+// program's types
+const isPicture = () => view === "outline" || view === "plaat";
+function showTab(v) {
+  view = v;
+  if (isPicture()) V.outline = view === "outline";
+  document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x.dataset.view === view));
+}
+const turnTo = v => { showTab(v); plaatFit = true; prevPos = new Map(); prevParent = new Map(); };
+document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => { turnTo(b.dataset.view); render(); }));
 
 // ---------- type lattice ----------
 // the order the lattice draws: a class below its base, and a type below the family the engine's `kind` puts it in where no
@@ -796,6 +829,8 @@ entrySel.addEventListener("change", () => {
   const v = entrySel.value;
   if (v.startsWith("part:")) { V.part = v.slice(5); V.kind = null; V.route = null; }
   else if (v.startsWith("kind:")) { V.kind = v.slice(5); V.route = null; V.part = null; } else { V.kind = null; V.route = v || null; if (!v) V.part = null; }
+  // the outline is asked of a part or of the program; the code of a route is the flowchart's
+  if (view === "outline") { V.focus.clear(); if (V.route || V.kind) turnTo("plaat"); }
   V.open.steps.clear(); plaatFit = true; render();
 });
 // a file named on the command line (`atlas-code view demo/x.ipynb`) opens on its route
@@ -804,6 +839,17 @@ if (D.open && byId.has(D.open)) { V.route = D.open; entrySel.value = D.open; }
 // `atlas-code view --view` (an agent's); the address comes first
 const viewData = () => {
   const o = {};
+  if (V.outline) {
+    // the outline is a function of the place, the test code and the opened blocks; a route shown before waits in its own tab
+    o.outline = true;
+    if (V.part) o.part = V.part;
+    if (V.focus.size) o.focus = [...V.focus];
+    if (V.tests) o.tests = true;
+    const open = {};
+    for (const k of ["parts", "units"]) if (V.open[k].size) open[k] = [...V.open[k]];
+    if (Object.keys(open).length) o.open = open;
+    return o;
+  }
   if (V.route) o.route = V.route;
   if (V.kind) o.kind = V.kind;
   if (V.part) o.part = V.part;
@@ -829,6 +875,8 @@ function setView(o) {
   V.errors = !!o.errors;
   V.receivers = !!o.receivers;
   V.compact = !!o.compact;
+  V.outline = !!o.outline;
+  showTab(V.outline ? "outline" : "plaat");
   for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
   entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
 }
@@ -840,7 +888,8 @@ const linkedView = () => (location.hash.match(/[#&]v=([^&]*)/) || [])[1];
 if (resume?.state) setView(resume.state);
 // the reading a union's picture shows: A, B, or both ("u"); written to the address beside the view
 let SHOWN = DIFF ? (location.hash.match(/[#&]d=([ab])/) || [])[1] || "u" : "u";
-const writeView = () => { const o = viewData(); try { history.replaceState(null, "", `#p=${current}` + (Object.keys(o).length ? `&v=${encodeURIComponent(JSON.stringify(o))}` : "") + (SHOWN !== "u" ? `&d=${SHOWN}` : "") + (lessonEmbed ? `&embed=lesson&at=${encodeURIComponent(lessonAt)}` : "")); } catch {} };
+// a view that says nothing is the flowchart of the whole program: it stands in the address where the page opens on another
+const writeView = () => { const o = viewData(); try { history.replaceState(null, "", `#p=${current}` + (Object.keys(o).length || D.view ? `&v=${encodeURIComponent(JSON.stringify(o))}` : "") + (SHOWN !== "u" ? `&d=${SHOWN}` : "") + (lessonEmbed ? `&embed=lesson&at=${encodeURIComponent(lessonAt)}` : "")); } catch {} };
 
 // one glyph and one hue per kind of place: where a route starts, files, databases, the web, the screen, programs, models
 const GLYPH = {
@@ -952,8 +1001,63 @@ function laying(root, shown) {
     layingEl.hidden = false;
   }, 900);
 }
+// what the two pictures share: how long a box takes to its place, where the layout puts each box (edge points are relative to
+// the edge's container), how a box comes there, and where the camera goes
+const duration = () => (matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 380);
+const OX = 20, OY = 60;
+function positions(layout) {
+  const pos = new Map(), parentOf = new Map();
+  const walk = (n, ox, oy, depth) => { for (const c of n.children || []) { pos.set(c.id, {x: c.x + ox, y: c.y + oy, w: c.width, h: c.height, depth}); parentOf.set(c.id, n.id); walk(c, c.x + ox, c.y + oy, depth + 1); } };
+  walk(layout, OX, OY, 0);
+  return {pos, parentOf};
+}
+// everything starts where it was (or where its frame was) and moves to where it goes
+function placer(pos, parentOf, DUR) {
+  const startOf = id => { if (prevPos.has(id)) return prevPos.get(id); for (let p = parentOf.get(id); p && p !== "root"; p = parentOf.get(p)) if (prevPos.has(p)) { const q = prevPos.get(p); return {x: q.x + 8, y: q.y + 8, w: 0, h: 0, fresh: true}; } return null; };
+  return (grp, id, extra) => {
+    const to = pos.get(id), from = startOf(id);
+    if (!from || !DUR) { grp.setAttribute("transform", `translate(${to.x},${to.y})`); if (!from && DUR) d3.select(grp).attr("opacity", 0).transition().delay(DUR * .5).duration(DUR * .6).attr("opacity", 1); return; }
+    const s = d3.select(grp).attr("transform", `translate(${from.x},${from.y})`);
+    if (from.fresh) s.attr("opacity", 0);
+    s.transition().duration(DUR).attr("transform", `translate(${to.x},${to.y})`).attr("opacity", 1);
+    if (extra) extra(from, to);
+  };
+}
+// The clicked thing keeps its place on the screen, at the zoom the reader chose; the zoom only gives way when the box it opened
+// into is bigger than the screen
+function comeTo(pos, DUR, {bottom = -Infinity, compact = false} = {}) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const q of pos.values()) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x + q.w); y1 = Math.max(y1, q.y + q.h); }
+  y1 = Math.max(y1, bottom);
+  x0 = Math.min(x0, 20); y0 = Math.min(y0, 10);
+  const W = svg.node().clientWidth, H = svg.node().clientHeight, top = document.getElementById("crumbs").offsetHeight + 14, foot = footHeight(), pad = 30;
+  const fitK = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), (H - top - foot - 2 * pad) / (y1 - y0), 1.4));
+  const t0 = d3.zoomTransform(svg.node());
+  const alt = id => [id, "group:" + id, "n:" + id, id.replace(/^o:/, "n:"), id.replace(/^(n|o|group):/, "")];
+  const anchorIn = m => { for (const id of alt(plaatAnchor)) if (m.has(id)) return m.get(id); return null; };
+  const a0 = plaatAnchor && !plaatFit ? anchorIn(prevPos) : null, a1 = a0 ? anchorIn(pos) : null;
+  let t1;
+  if (a0 && a1) {
+    const k = Math.max(zoom.scaleExtent()[0], Math.min(t0.k, (W - 2 * pad) / a1.w, (H - top - 2 * pad) / a1.h));
+    let tx = t0.x + t0.k * a0.x - k * a1.x, ty = t0.y + t0.k * a0.y - k * a1.y;
+    // the box opened stands wholly in view
+    tx = Math.min(Math.max(tx, pad - k * a1.x), W - pad - k * (a1.x + a1.w));
+    ty = Math.min(Math.max(ty, top + pad - k * a1.y), H - pad - k * (a1.y + a1.h));
+    t1 = d3.zoomIdentity.translate(tx, ty).scale(k);
+  } else if ((plaatFit || !pos.size) && compact) {
+    // a compact route runs downward and is read by scrolling down: it opens as wide as the window takes it, at most at its own
+    // size, its top at the top of the scene; `fit` still fits it whole
+    const k = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), 1));
+    t1 = d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, top + pad - k * y0).scale(k);
+  } else if (plaatFit || !pos.size) {
+    t1 = d3.zoomIdentity.translate(W / 2 - fitK * (x0 + x1) / 2, top + (H - top - foot) / 2 - fitK * (y0 + y1) / 2).scale(fitK);
+  }
+  if (t1) { if (plaatFit || !DUR) svg.call(zoom.transform, t1); else svg.transition().duration(DUR).call(zoom.transform, t1); }
+}
+// an arrowhead at `last`, on the way from `prev`
+const arrowhead = (last, prev, cls, parent, L = 8, Wd = 4) => { const ang = Math.atan2(last.y - prev.y, last.x - prev.x); return el("polygon", {points: [[last.x, last.y], [last.x - L * Math.cos(ang) + Wd * Math.sin(ang), last.y - L * Math.sin(ang) - Wd * Math.cos(ang)], [last.x - L * Math.cos(ang) - Wd * Math.sin(ang), last.y - L * Math.sin(ang) + Wd * Math.cos(ang)]].map(q => q.join(",")).join(" "), class: cls}, parent); };
 async function renderPlaat(mine) {
-  const g = scene.node(), DUR = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 380;
+  const g = scene.node(), DUR = duration();
   dirFold = {to: new Map(), n: new Map()};
   FIBER = null;
   // the union's siblings that draw alike are one pill and its places are ordered on the disk, as each plan's are (`quotients`)
@@ -1485,11 +1589,7 @@ async function renderPlaat(mine) {
   laying(null);
   g.innerHTML = ""; g.classList.remove("focus", "busy");
   PICTURE = {boxes: new Map(), lines: []};
-  // absolute positions; edge points are relative to the edge's container
-  const OX = 20, OY = 60, pos = new Map();
-  const walkPos = (n, ox, oy, depth) => { for (const c of n.children || []) { pos.set(c.id, {x: c.x + ox, y: c.y + oy, w: c.width, h: c.height, depth}); walkPos(c, c.x + ox, c.y + oy, depth + 1); } };
-  walkPos(layout, OX, OY, 0);
-  const parentOf = new Map(); const walkPar = n => { for (const c of n.children || []) { parentOf.set(c.id, n.id); walkPar(c); } }; walkPar(layout);
+  const {pos, parentOf} = positions(layout);
   const focused = V.focus.size && !V.route;
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = V.route ? `Route · ${entryTitle(V.route)}` : focused ? `Focus · ${[...V.focus].sort().map(unitLabel).join(", ")}` : (V.part ? `${V.part} by package` : multi ? `${PARTS.length} parts` : `${D.root} by package`) + (V.kind ? ` · the code of its ${KIND_LABEL[V.kind]} routes` : "");
   el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = V.route && compact ? `${short(V.route)} · what it finds at the top, what it leaves at the bottom · a value passed on stands on its line`
@@ -1531,16 +1631,7 @@ async function renderPlaat(mine) {
   const unfocus = () => { if (!pinned.size) dark(); };
   const pin = id => { if (pinned.has(id)) pinned.delete(id); else pinned.add(id); repaintPins(); crumbs(); };
   const pointable = (grp, id) => { nodeEls.set(id, grp); grp.addEventListener("mouseenter", () => focusOn(id)); grp.addEventListener("mouseleave", unfocus); };
-  // motion: everything starts where it was (or where its frame was) and moves to where it goes
-  const startOf = id => { if (prevPos.has(id)) return prevPos.get(id); for (let p = parentOf.get(id); p && p !== "root"; p = parentOf.get(p)) if (prevPos.has(p)) { const q = prevPos.get(p); return {x: q.x + 8, y: q.y + 8, w: 0, h: 0, fresh: true}; } return null; };
-  const place = (grp, id, extra) => {
-    const to = pos.get(id), from = startOf(id);
-    if (!from || !DUR) { grp.setAttribute("transform", `translate(${to.x},${to.y})`); if (!from && DUR) d3.select(grp).attr("opacity", 0).transition().delay(DUR * .5).duration(DUR * .6).attr("opacity", 1); return; }
-    const s = d3.select(grp).attr("transform", `translate(${from.x},${from.y})`);
-    if (from.fresh) s.attr("opacity", 0);
-    s.transition().duration(DUR).attr("transform", `translate(${to.x},${to.y})`).attr("opacity", 1);
-    if (extra) extra(from, to);
-  };
+  const place = placer(pos, parentOf, DUR);
   const hueVar = h => h ? `var(--hue-${h})` : null;
   // an open part or package is the same box opened: its own arrows are the lines that cross its frame,
   // one end inside it and the other outside
@@ -1638,7 +1729,7 @@ async function renderPlaat(mine) {
       const layer = ports.length ? ig : eg;
       const other = info.also && edgeInfo.get(info.also), lines = (info.n || 1) + (other ? other.n || 1 : 0);
       const p = el("path", {class: "sedge fn" + (info.reach ? " reach" : "") + (info.back ? " back" : "") + (info.uses ? " uses" : ""), d, "stroke-width": (info.uses ? 1 : 1.3) + (lines > 1 ? Math.min(3, Math.log2(lines)) : 0), "data-a": ea, "data-b": eb}, layer);
-      const headAt = (last, prev) => { const ang = Math.atan2(last.y - prev.y, last.x - prev.x), L = 8, Wd = 4; return el("polygon", {points: [[last.x, last.y], [last.x - L * Math.cos(ang) + Wd * Math.sin(ang), last.y - L * Math.sin(ang) - Wd * Math.cos(ang)], [last.x - L * Math.cos(ang) - Wd * Math.sin(ang), last.y - L * Math.sin(ang) + Wd * Math.cos(ang)]].map(q => q.join(",")).join(" "), class: "sedge-head"}, layer); };
+      const headAt = (last, prev) => arrowhead(last, prev, "sedge-head", layer);
       const head = headAt(pts[pts.length - 1], pts[pts.length - 2]);
       if (info.hue) { p.style.stroke = hueVar(info.hue); head.style.fill = hueVar(info.hue); }
       const els = [p, head];
@@ -1675,8 +1766,7 @@ async function renderPlaat(mine) {
     const from = {x: apart && back ? A.x : A.x + A.w, y: A.y + A.h / 2}, to = {x: apart && !back ? B.x : B.x + B.w, y: B.y + B.h / 2};
     const k = apart ? (to.x - from.x) / 2 : 18 + Math.min(60, Math.abs(to.y - from.y) / 6), c1 = {x: from.x + k, y: from.y}, c2 = {x: apart ? to.x - k : to.x + k, y: to.y};
     const p = el("path", {class: "sedge fn uses", d: `M${from.x},${from.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${to.x},${to.y}`, "stroke-width": 1, "data-a": info.a, "data-b": info.b}, eg);
-    const ang = Math.atan2(to.y - c2.y, to.x - c2.x), L = 8, Wd = 4;
-    const head = el("polygon", {points: [[to.x, to.y], [to.x - L * Math.cos(ang) + Wd * Math.sin(ang), to.y - L * Math.sin(ang) - Wd * Math.cos(ang)], [to.x - L * Math.cos(ang) - Wd * Math.sin(ang), to.y - L * Math.sin(ang) + Wd * Math.cos(ang)]].map(q => q.join(",")).join(" "), class: "sedge-head"}, eg);
+    const head = arrowhead(to, c2, "sedge-head", eg);
     edgeEls.push({a: info.a, b: info.b, els: [p, head], kind: "calls"});
     if (DUR) for (const x of [p, head]) d3.select(x).attr("opacity", 0).transition().delay(DUR * .7).duration(DUR * .6).attr("opacity", 1);
   }
@@ -1851,35 +1941,7 @@ async function renderPlaat(mine) {
       cfgBottom = y;
     }
   }
-  // keep the clicked thing where it was on the screen, at the zoom the reader chose; the zoom only
-  // gives way when the box it opened into is bigger than the screen
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const q of pos.values()) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x + q.w); y1 = Math.max(y1, q.y + q.h); }
-  y1 = Math.max(y1, cfgBottom);
-  x0 = Math.min(x0, 20); y0 = Math.min(y0, 10);
-  const W = svg.node().clientWidth, H = svg.node().clientHeight, top = document.getElementById("crumbs").offsetHeight + 14, foot = footHeight(), pad = 30;
-  const fitK = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), (H - top - foot - 2 * pad) / (y1 - y0), 1.4));
-  const t0 = d3.zoomTransform(svg.node());
-  const alt = id => [id, "group:" + id, "n:" + id, id.replace(/^o:/, "n:"), id.replace(/^(n|o|group):/, "")];
-  const anchorIn = m => { for (const id of alt(plaatAnchor)) if (m.has(id)) return m.get(id); return null; };
-  const a0 = plaatAnchor && !plaatFit ? anchorIn(prevPos) : null, a1 = a0 ? anchorIn(pos) : null;
-  let t1;
-  if (a0 && a1) {
-    const k = Math.max(zoom.scaleExtent()[0], Math.min(t0.k, (W - 2 * pad) / a1.w, (H - top - 2 * pad) / a1.h));
-    let tx = t0.x + t0.k * a0.x - k * a1.x, ty = t0.y + t0.k * a0.y - k * a1.y;
-    // the box opened stands wholly in view
-    tx = Math.min(Math.max(tx, pad - k * a1.x), W - pad - k * (a1.x + a1.w));
-    ty = Math.min(Math.max(ty, top + pad - k * a1.y), H - pad - k * (a1.y + a1.h));
-    t1 = d3.zoomIdentity.translate(tx, ty).scale(k);
-  } else if ((plaatFit || !pos.size) && compact) {
-    // a compact route runs downward and is read by scrolling down: it opens as wide as the window takes it, at most at its own
-    // size, its top at the top of the scene; `fit` still fits it whole
-    const k = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), 1));
-    t1 = d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, top + pad - k * y0).scale(k);
-  } else if (plaatFit || !pos.size) {
-    t1 = d3.zoomIdentity.translate(W / 2 - fitK * (x0 + x1) / 2, top + (H - top - foot) / 2 - fitK * (y0 + y1) / 2).scale(fitK);
-  }
-  if (t1) { if (plaatFit || !DUR) svg.call(zoom.transform, t1); else svg.transition().duration(DUR).call(zoom.transform, t1); }
+  comeTo(pos, DUR, {bottom: cfgBottom, compact});
   prevPos = pos; prevParent = parentOf; plaatAnchor = null; plaatFit = false;
   PICTURE = {boxes: nodeEls, lines: edgeEls};
   // the picture as data, for the checks that walk it (tools/pictures.py, tools/docs_pictures.py): the graph laid out, each box
@@ -1887,24 +1949,271 @@ async function renderPlaat(mine) {
   window.atlasBoxes = nodeEls;
   window.atlasPicture = {n: (window.atlasPicture?.n || 0) + 1, planned: root, dropped, oracle: oracle || [], sides: [...roleAt], boxes: [...nodeEls.keys()].map(id => [id, parentOf.get(id) || "root"]), lines: edgeEls.map(e => [e.a, e.b]), folders: [...places.values()].filter(p => p.folded && nodeEls.has(p.id)).map(p => [p.id, p.folded])};
 }
+// ---------- the outline: what each block is for, what it offers the others, and which use which ----------
+// a text is drawn in the type it was measured in, so that no text runs out of its box
+const TYPE = (() => {
+  const css = getComputedStyle(document.documentElement), sans = css.getPropertyValue("--sans").trim(), mono = css.getPropertyValue("--mono").trim();
+  return {title: `500 18px ${sans}`, opens: `400 13px ${mono}`, doc: `400 12.5px ${sans}`, name: `400 12px ${mono}`, chip: `400 11px ${mono}`, link: `400 11px ${mono}`, small: `400 11px ${sans}`};
+})();
+const pen = document.createElement("canvas").getContext("2d");
+const textSize = (role, text) => { pen.font = TYPE[role]; return pen.measureText(text).width; };
+let typeReady = null;
+let OUTLINE = null;  // what the last outline drew: its blocks and lines by their ids in the picture
+// a link of a cycle, from the run down out of the one block and the run down out of the other: it turns below both, `high` as soon
+// as it is below the two, where no words stand at the turn
+const turned = (out, into, high) => {
+  if (out.length < 2 || into.length < 2) return [];
+  const y = high ? Math.max(...[out, into].map(l => l.at(-2).y + (l.length > 2 ? 0 : 16))) : out.at(-1).y;
+  return [...out.slice(0, -1), {x: out.at(-1).x, y}, {x: into.at(-1).x, y}, ...into.slice(0, -1).reverse()].filter((q, i, l) => !i || Math.hypot(q.x - l[i - 1].x, q.y - l[i - 1].y) > .5);
+};
+async function renderOutline(mine) {
+  const g = scene.node(), DUR = duration();
+  if (!CUT) {
+    g.replaceChildren(); g.classList.remove("focus", "busy");
+    PICTURE = {boxes: new Map(), lines: []}; OUTLINE = null; prevPos = new Map();
+    el("text", {class: "route-title", x: 20, y: 24}, g).textContent = "No outline of a comparison yet";
+    el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = "What two readings are to one another is drawn in the Flowchart. The outline stands on the page of one reading.";
+    svg.call(zoom.transform, d3.zoomIdentity.translate(20, barHeight() + 40));
+    return;
+  }
+  await (typeReady ||= Promise.all(Object.values(TYPE).map(f => document.fonts.load(f))).catch(() => {}));
+  const O = outlineOf(), {root, cards, links} = outlineGraph(O, textSize);
+  let layout;
+  laying(root, () => mine === renderSeq);
+  try { layout = await laidOut(root); } catch (err) { if (err === SUPERSEDED) return; throw err; }
+  if (mine !== renderSeq) return;
+  laying(null);
+  g.innerHTML = ""; g.classList.remove("focus", "busy", "fibered");
+  const {pos, parentOf} = positions(layout), place = placer(pos, parentOf, DUR);
+  OUTLINE = {...O, cards, links};
+  const said = k => cards.get(k).title;
+  el("text", {class: "route-title", x: 20, y: 24}, g).textContent = `Outline · ${outlineTitle(O)}`;
+  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = `a block uses what stands below it · ${[...O.blocks.values()].some(b => b.opens) ? "click a block to open it, " : ""}shift-click it for its flowchart, point at a line for the names it uses`;
+  // the title of an opened block stands above the lines that run into it
+  const fg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
+  const within = (x, f) => { for (let p = parentOf.get(x); p && p !== "root"; p = parentOf.get(p)) if (p === f) return true; return false; };
+  // pointing at a block or at the title of an opened one lights its lines and what is at their other ends
+  const light = id => {
+    const lit = new Set([...nodeEls.keys()].filter(k => k === id || within(k, id)));
+    for (const e of edgeEls) if (e.a === id || e.b === id || within(e.a, id) || within(e.b, id)) { e.els.forEach(x => x.classList.add("on")); lit.add(e.a); lit.add(e.b); }
+    for (const k of lit) nodeEls.get(k)?.classList.add("on");
+    g.classList.add("focus");
+  };
+  const dark = () => { g.classList.remove("focus"); g.querySelectorAll(".on").forEach(x => x.classList.remove("on")); };
+  repaintPins = () => { dark(); for (const id of pinned) if (nodeEls.has(id)) light(id); };
+  const pin = id => { if (pinned.has(id)) pinned.delete(id); else pinned.add(id); repaintPins(); crumbs(); };
+  const pointable = (grp, id, shows, card) => {
+    nodeEls.set(id, grp);
+    grp.addEventListener("mouseenter", () => { if (!pinned.size) light(id); hoverTarget = shows; if (card) showCard(card(), grp); });
+    grp.addEventListener("mouseleave", () => { if (!pinned.size) dark(); hoverTarget = null; hideAsks(); });
+  };
+  // an opened block: a frame around its own blocks, its title the way to close it
+  for (const F of [...O.frames.values()].filter(F => F.key)) {
+    const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key}, fg);
+    const r = el("rect", {class: "bg", width: P.w, height: P.h, rx: 14}, grp);
+    const top = el("g", {class: "frame"}, tg), title = el("text", {class: "ftitle", x: 20, y: 30, style: `font:${TYPE.title}`}, top);
+    title.textContent = `▾ ${[said(F.key), ...F.through.slice(1).map(lastName)].join(" › ")}`;
+    pointable(title, F.key, null);
+    title.addEventListener("click", ev => {
+      ev.stopPropagation(); hideAsks();
+      if (ev.shiftKey) return toFlowchart(F.id);
+      closeOutline(F.id); plaatAnchor = F.key; render();
+    });
+    markAsks(top, [F.id.replace(/^part:/, "")], P.w - 12, 12);
+    place(top, F.key);
+    place(grp, F.key, (from, to) => { if (!from.fresh) d3.select(r).attr("width", from.w).attr("height", from.h).transition().duration(DUR).attr("width", to.w).attr("height", to.h); });
+  }
+  // the lines, thicker for more uses; one of a cycle runs through the point below its two blocks
+  const run = new Map((layout.edges || []).map(e => { const c = e.container && e.container !== "root" ? pos.get(e.container) : {x: OX, y: OY}; return [e.id, (e.sections || []).flatMap(s => [s.startPoint, ...(s.bendPoints || []), s.endPoint]).map(q => ({x: q.x + c.x, y: q.y + c.y}))]; }));
+  for (const [id, {line: L, a, b, by, text}] of links) {
+    const pts = by ? turned(run.get(id) || [], run.get(`${id}<`) || [], !text.length) : run.get(id) || [];
+    if (pts.length < 2) continue;
+    const thick = lineWidth(L.uses, O.most), long = 6 + 1.1 * thick, faint = [a, b].some(k => !cards.get(k).few);
+    const cls = (L.against ? " against" : "") + (faint ? " faint" : "");
+    // the line ends inside its arrowhead, which is as wide as the line asks for
+    const tip = pts.at(-1), prev = pts.at(-2), left = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1, end = {x: tip.x + (prev.x - tip.x) * (long - 1) / left, y: tip.y + (prev.y - tip.y) * (long - 1) / left};
+    const d = linePath([...pts.slice(0, -1), end], 16);
+    const p = el("path", {class: "sedge" + cls, d, style: `stroke-width:${(faint ? thick / 2 : thick).toFixed(2)}`, "data-a": a, "data-b": b}, eg);
+    const els = [p, arrowhead(tip, prev, "sedge-head" + cls, eg, long, 3 + thick * .75)];
+    if (text?.length) { const q = pos.get(by), t = el("text", {class: "olink", x: q.x + q.w / 2, y: q.y + 14, "text-anchor": "middle", style: `font:${TYPE.link}`}, eg); text.forEach((line, i) => { el("tspan", {x: q.x + q.w / 2, dy: i ? 14 : 0}, t).textContent = line; }); els.push(t); }
+    const hit = el("path", {class: "edge-hit", d}, eg), shows = () => selectLine(L, said(a), said(b));
+    hit.addEventListener("mouseenter", () => { if (!pinned.size) { for (const x of els) x.classList.add("on"); for (const k of [a, b]) nodeEls.get(k)?.classList.add("on"); g.classList.add("focus"); } hoverTarget = shows; showCard(lineCard(L, said(a), said(b)), hit, true); });
+    hit.addEventListener("mouseleave", () => { if (!pinned.size) dark(); hoverTarget = null; hideAsks(); });
+    hit.addEventListener("click", shows);
+    edgeEls.push({a, b, els, kind: "uses"});
+    if (DUR) for (const x of els) d3.select(x).attr("opacity", 0).transition().delay(DUR * .7).duration(DUR * .6).attr("opacity", 1);
+  }
+  for (const [k, card] of cards) {
+    if (card.frame) continue;
+    const Q = pos.get(k), rest = k.startsWith("rest:"), b = O.blocks.get(rest ? REST : k);
+    const grp = el("g", {class: "tnode oblock" + (rest ? " rest" : "") + (card.few ? "" : " alone"), "data-id": k}, ng);
+    el("rect", {class: "bg", width: Q.w, height: Q.h, rx: 14}, grp);
+    drawCard(grp, card);
+    const shows = () => selectBlock(b, said(k));
+    pointable(grp, k, shows, card.few ? null : () => blockCard(b, said(k)));
+    if (!rest) markAsks(grp, [b.id.replace(/^part:|\$$/g, "")], Q.w - 9, 9);
+    clicks(grp, ev => {
+      hideAsks();
+      if (rest) return shows();
+      if (ev.shiftKey) return toFlowchart(b.id);
+      shows();
+      if (b.opens) { openOutline(b.id); plaatAnchor = k; render(); }
+    }, () => pin(k));
+    place(grp, k);
+  }
+  for (const id of [...pinned]) if (!nodeEls.has(id)) pinned.delete(id);
+  repaintPins();
+  comeTo(new Map([...pos].filter(([k]) => cards.has(k))), DUR);
+  prevPos = pos; prevParent = parentOf; plaatAnchor = null; plaatFit = false;
+  PICTURE = {boxes: nodeEls, lines: edgeEls};
+  window.atlasBoxes = nodeEls;
+  window.atlasPicture = {n: (window.atlasPicture?.n || 0) + 1, planned: root, dropped: [], oracle: [], sides: [], boxes: [...nodeEls.keys()].map(id => [id, parentOf.get(id) || "root"]), lines: edgeEls.map(e => [e.a, e.b]), folders: []};
+}
+// the way to the place of the outline: the blocks it stands in, the place, and the blocks passed through on the way in, each the
+// only one of its level
+const outlineSteps = () => {
+  if (!CUT) return [];
+  const {asked, through} = outlinePlace(), steps = [], go = id => () => { V.focus = new Set([id]); };
+  if (asked?.length === 1 && !asked[0].startsWith("part:")) {
+    const above = [], walk = (us, up) => us.some(u => { if (u === asked[0]) { above.push(...up); return true; } return walk((CUT.inside[u] || []).filter(k => k !== u && !up.includes(k)), [...up, u]); });
+    UNITS.tops.some(([, tops]) => walk(tops, []));
+    for (const u of above) steps.push([lastBlock(u), `the outline of ${lastBlock(u)}`, go(u)]);
+    steps.push([lastBlock(asked[0]), "the blocks in it", go(asked[0])]);
+  }
+  for (const id of through.filter(id => !asked?.includes(id))) if (lastBlock(id) !== D.root) steps.push([lastBlock(id), "the only block here: the outline opens on what stands in it", () => {}]);
+  return steps;
+};
+const outlineTitle = O => {
+  const {asked, through} = O.place;
+  if (asked) return V.focus.size ? [...V.focus].sort().map(n => (/^cls:/.test(n) ? lastName(n.slice(4)) : lastName(n))).join(", ") : V.part;
+  return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
+};
+const lastBlock = id => (id.startsWith("part:") ? id.slice(5) : lastName(id));
+const openOutline = id => { if (id.startsWith("part:")) V.open.parts.add(id.slice(5)); else V.open.units.add(id); };
+// a block closes with every block opened inside it, so that it opens again as it did
+const closeOutline = id => {
+  if (id.startsWith("part:")) { V.open.parts.delete(id.slice(5)); for (const u of [...V.open.units]) if (CUT.parts[id].some(h => idStandsIn(h, u))) V.open.units.delete(u); return; }
+  for (const u of [...V.open.units]) if (idStandsIn(id, u)) V.open.units.delete(u);
+};
+// the flowchart of a block: the same place, asked what flows
+function toFlowchart(id) {
+  V.route = null; V.kind = null;
+  if (id.startsWith("part:")) { V.part = id.slice(5); V.focus.clear(); }
+  else { const names = byId.get(id)?.kind === "class" ? ["cls:" + id] : [id, id.replace(/\$$/, "")]; V.focus = new Set([names.find(n => blocksNamed(n).length) || names[0]]); }
+  entrySel.value = V.part ? "part:" + V.part : "";
+  turnTo("plaat"); render(); focusPanel();
+}
+function drawCard(grp, card) {
+  const x = CARD.pad, w = card.w - 2 * CARD.pad;
+  const write = (role, cls, text, dx, y, parent = grp) => { const t = el("text", {class: cls, x: x + dx, y, style: `font:${TYPE[role]}`}, parent); t.textContent = text; return t; };
+  for (const r of card.rows) {
+    if (r.kind === "title") {
+      if (r.opens) write("opens", "opens", "▸", 0, r.y + 16);
+      write("title", "title", r.text, r.opens, r.y + 17);
+    } else if (r.kind === "doc") write("doc", "odoc", r.text, 0, r.y + 12);
+    else if (r.kind === "name") write("name", "oname", r.text, r.x || 0, r.y + 12);
+    else if (r.kind === "open") {
+      const bar = 72;
+      el("rect", {class: "bar", x, y: r.y + 4, width: bar, height: 6, rx: 3}, grp);
+      if (r.used) el("rect", {class: "used", x, y: r.y + 4, width: Math.max(6, bar * r.used / r.of), height: 6, rx: 3}, grp);
+      write("small", "osmall", `${r.used} of ${r.of} used from outside`, bar + 10, r.y + 11);
+    } else if (r.kind === "kinds") for (const c of r.chips) {
+      const chip = el("g", {class: c.starts ? "ostarts" : "ochip", style: `--k:var(--k-${c.glyph})`}, grp);
+      if (!c.starts) el("rect", {x: x + c.x, y: r.y, width: c.w, height: 20, rx: 4}, chip);
+      glyphAt(chip, c.glyph, x + c.x + (c.starts ? -1 : 5), r.y + 3);
+      if (c.starts) write("doc", "odoc", c.text, c.x + 18, r.y + 14, chip); else write("chip", "", c.kind, c.x + 23, r.y + 14, chip);
+    }
+  }
+}
+// a card beside what the pointer is on; beside the pointer's own height on a line, which may be as long as the picture
+function showCard(content, at, line = false) {
+  askEl.replaceChildren(content);
+  askEl.hidden = false;
+  const r = line && lastMove ? {left: lastMove.x, right: lastMove.x, top: lastMove.y} : at.getBoundingClientRect(), w = askEl.offsetWidth, h = askEl.offsetHeight;
+  askEl.style.left = (r.right + 14 + w <= innerWidth - 8 ? r.right + 14 : Math.max(8, r.left - 14 - w)) + "px";
+  askEl.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - h - 8)) + "px";
+}
+let lastMove = null;
+listen(window, "mousemove", ev => { lastMove = {x: ev.clientX, y: ev.clientY}; }, true);
+const times = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+const lineCard = (L, a, b) => {
+  const d = html("div", "f"), shown = L.names.slice(0, 10);
+  d.append(html("div", "at", `${a} → ${b}`), html("div", "what", `${times(L.uses, "use")} of ${times(L.names.length, "name")}`));
+  for (const n of shown) d.append(html("div", "oline", `${n.name} ${n.uses}`));
+  if (L.names.length > shown.length) d.append(html("div", "what", `+ ${L.names.length - shown.length}`));
+  d.append(html("div", "q", `${L.telling.user} → ${L.telling.used}`));
+  return d;
+};
+const blockCard = (b, title) => {
+  const d = html("div", "f"), shown = b.interface.slice(0, 8);
+  d.append(html("div", "q", title));
+  if (b.doc) d.append(html("div", "what", b.doc));
+  for (const n of shown) d.append(html("div", "oline", `${n.name} ${n.uses}`));
+  if (b.interface.length > shown.length) d.append(html("div", "what", `+ ${b.interface.length - shown.length}`));
+  if (b.open.of) d.append(html("div", "at", `${b.open.used} of ${b.open.of} used from outside`));
+  return d;
+};
+// a block in the inspector, whole: what the card has no room for
+function selectBlock(b, title) {
+  const named = k => (k === REST ? LABEL.rest : OUTLINE.cards.get(k)?.title || k);
+  selected = b.key;
+  scene.node().querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
+  scene.node().querySelectorAll(`[data-id="${CSS.escape(b.key)}"]`).forEach(x => x.classList.add("selected"));
+  if (D.served) report();
+  insp.innerHTML = "";
+  insp.appendChild(html("div", "eyebrow", b.rest ? "the rest of the program" : "block"));
+  insp.appendChild(html("h1", "name", title));
+  if (b.id) insp.appendChild(html("div", "path", b.id.replace(/^part:/, "")));
+  if (b.doc) insp.appendChild(html("p", "doc", b.doc));
+  const buttons = html("div", "links"), button = (text, what, act) => { const x = html("button", "fn", text); x.title = what; x.onclick = act; buttons.appendChild(x); };
+  if (b.rest) for (const h of b.holds) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
+  else {
+    button("its flowchart", "what flows in it: the same place in the Flowchart (shift-click the block)", () => toFlowchart(b.id));
+    if (b.opens) button("its outline alone", "the blocks in it, with the rest of the program around them", () => { if (b.id.startsWith("part:")) { V.part = b.id.slice(5); V.focus.clear(); entrySel.value = "part:" + V.part; } else V.focus = new Set([b.id]); plaatFit = true; render(); });
+  }
+  insp.appendChild(section(b.rest ? "holds" : "open", b.rest ? b.holds.length : null, buttons));
+  const names = html("div", "links");
+  for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(n.id); names.appendChild(x); }
+  insp.appendChild(section("offers", b.interface.length, names));
+  if (b.open.of) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
+  for (const w of b.entries) insp.appendChild(section(startsSaid(w).replace(/^\d+ /, ""), w.labels.length, words(w.labels)));
+  for (const t of b.touches) { const s = section(t.kind, t.places.length, words(t.places)); s.querySelector("h3").insertAdjacentHTML("afterbegin", glyphSvg(t.glyph)); insp.appendChild(s); }
+  insp.scrollTop = 0;
+}
+const words = list => { const d = html("div", "links"); for (const w of list) d.appendChild(html("span", "word", w)); return d; };
+// a line in the inspector: every name it uses, and the use that says most of it, with its code
+function selectLine(L, a, b) {
+  selected = null;
+  insp.innerHTML = "";
+  insp.appendChild(html("div", "eyebrow", "uses"));
+  insp.appendChild(html("h1", "name", `${a} → ${b}`));
+  insp.appendChild(html("div", "path", `${times(L.uses, "use")} of ${times(L.names.length, "name")}${L.against ? " · the thinnest link of the cycle it closes" : ""}`));
+  const names = html("div", "links");
+  for (const n of L.names) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.onclick = () => select(n.id); names.appendChild(x); }
+  insp.appendChild(section("names", L.names.length, names));
+  const T = L.telling, n = byId.get(T.src), c = n && codeBlock({file: n.file, id: n.id, span: [Math.max(1, T.line - 3), T.line + 4]}, T.line);
+  insp.appendChild(section(`${T.user} → ${T.used}`, `line ${T.line}`, c || linkList([T.src, T.dst])));
+  insp.scrollTop = 0;
+}
 // What the picture is a function of, in the order it is made in. The first line is the fiber, where the reader is: the
 // program, then the part, the routes of a kind, the route or the focus, each step of the path a way back to it. The second
 // is the quotient: what is folded, each fold a switch, and how much is opened, with the list of it on request.
 let crumbsOpened = false;
 function crumbs() {
   const C = document.getElementById("crumbs"); C.innerHTML = "";
-  const show = view === "plaat";
-  C.style.display = show ? "" : "none";
-  if (!show) return;
+  C.style.display = isPicture() ? "" : "none";
+  if (!isPicture()) return;
+  const outlined = view === "outline";
   const path = C.appendChild(html("div", "path")), folds = C.appendChild(html("div", "folds"));
   const again = act => () => { act(); plaatFit = true; render(); };
   const home = () => { V.route = null; V.kind = null; V.part = null; V.focus.clear(); V.open.steps.clear(); entrySel.value = ""; };
   const steps = [[D.root, "the whole program by package", home]];
   if (V.part) steps.push([`only ${V.part}`, "this part alone", () => { V.route = null; V.kind = null; V.focus.clear(); entrySel.value = "part:" + V.part; }]);
-  if (V.kind) steps.push([`all ${KIND_LABEL[V.kind]} routes`, "every route of this kind", () => { V.route = null; V.open.steps.clear(); entrySel.value = "kind:" + V.kind; }]);
-  if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
+  if (outlined) steps.push(...outlineSteps());
+  if (V.kind && !outlined) steps.push([`all ${KIND_LABEL[V.kind]} routes`, "every route of this kind", () => { V.route = null; V.open.steps.clear(); entrySel.value = "kind:" + V.kind; }]);
+  if (outlined) ; else if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
   else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
-  const focus = !V.route ? [...V.focus].sort() : [];
+  const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort() : []) : !V.route ? [...V.focus].sort() : [];
   if (focus.length === 1) {
     for (const u of [...(FOCUS.above.get(focus[0]) || [])].reverse()) steps.push([unitLabel(u), `focus on ${unitLabel(u)}`, () => { V.focus = new Set([u]); }]);
     steps.push([unitLabel(focus[0]), "in focus", () => {}]);
@@ -1925,16 +2234,16 @@ function crumbs() {
   const fold = (text, on, title, flip) => { const b = folds.appendChild(html("button", "fold" + (on ? " on" : ""), text)); b.title = title; b.setAttribute("aria-pressed", on); b.onclick = again(flip); };
   lbl("folded");
   // the overview, and the focus that is its fiber, is the program without its test code; shown where there is test code
-  if (!V.route && OWN.some(n => has(n) && testCode(n)))
+  if ((outlined || !V.route) && OWN.some(n => has(n) && testCode(n)))
     fold("tests", !V.tests, V.tests ? "leave the test code out: the program alone" : "draw the test code too: tests, test modules and what they touch", () => { V.tests = !V.tests; });
   // errors that are only handed on are counted on the box that hands them on; shown where there are errors
   // compact closes them all (`compactOf`): their switches stand in full
-  const folding = !(V.route && V.compact);
+  const folding = !outlined && !(V.route && V.compact);
   if (!DIFF && folding && pictureErrors.length)
     fold(`error types · ${pictureErrors.length}`, !V.errors, V.errors ? "count the errors a box hands on, on the box: " + pictureErrors.join(", ") : "draw each error a box hands on as a box: " + pictureErrors.join(", "), () => { V.errors = !V.errors; });
   // shaped arrays stand in their rank families (`Float Tensor · 2D`); one button opens every one into its shapes
   // (`batch × dim`) and closes them again; shown where the picture has a rank family
-  if (shapesFold(pictureRanks)) {
+  if (!outlined && shapesFold(pictureRanks)) {
     const shut = pictureRanks.some(k => !V.open.families.has(k));
     fold(`shapes · ${pictureRanks.length}`, shut, shut ? "open every rank family into its shapes, each axis by the name its signature gives it (batch × dim)" : "close the shapes into their rank families (Float Tensor · 2D)", () => shapesOpen(pictureRanks, shut));
   }
@@ -1942,7 +2251,7 @@ function crumbs() {
   if (V.route && !DIFF && folding && (V.receivers || pictureRuns))
     fold("runs on, by name", !V.receivers, V.receivers ? "name a step by the value it runs on (model.forward), without a line from that value" : "draw a line from each value to the steps that run on it", () => { V.receivers = !V.receivers; });
   // a package of modules is opened by module or by base class: two quotients of the same functions, the reader's to pick
-  if (!V.route) {
+  if (!V.route && !outlined) {
     const nested = u => !isRest(u) && !/^(cls|fam):/.test(u) && [...byId.values()].some(n => n.kind === "module" && !n.library && n.id.startsWith(u + "."));
     for (const u of [...new Set([...focusBlocks(), ...V.open.units, ...V.open.flat])].filter(u => V.open.flat.has(u) || nested(u))) {
       const flat = V.open.flat.has(u);
@@ -1955,19 +2264,20 @@ function crumbs() {
   // what is opened stands in the picture, each box with its own way to close; here it is counted, and listed on request
   const opened = [], open = (set, k, text) => opened.push([text, () => set.delete(k)]);
   const unit = u => (u === REST ? "the rest" : unitLabel(u));
-  if (!V.route) for (const p of V.open.parts) open(V.open.parts, p, p);
-  if (!V.route) {
+  if (outlined) for (const id of [...(OUTLINE?.frames.keys() || [])].filter(Boolean)) { const F = OUTLINE.frames.get(id); opened.push([lastBlock(F.id), () => closeOutline(F.id)]); }
+  else if (!V.route) {
+    for (const p of V.open.parts) open(V.open.parts, p, p);
     for (const u of V.open.units) open(V.open.units, u, unit(u));
     for (const [step, set, k] of [...[...V.open.bases].map(k => ["fam:" + k, V.open.bases, k]), ...[...V.open.classes].map(k => ["cls:" + k, V.open.classes, k])]) if (BLOCK_TITLE.has(step)) open(set, k, BLOCK_TITLE.get(step));
   }
-  for (const r of V.open.places) {
+  if (!outlined) for (const r of V.open.places) {
     if (r.startsWith("e:")) { if (byId.get(r.slice(2))?.entry) open(V.open.places, r, `${entryTitle(r.slice(2))} · its parse`); }
     else open(V.open.places, r, r.startsWith("w:~") ? r.slice(3).replace(/~(in|out|mid|both)$/, (_, side) => ({in: " read", out: " written"})[side] || "") : r.slice(2));
   }
-  for (const id of V.open.steps) { const info = treeInfo.get(id), n = byId.get(stepOf(id)), name = n?.name || short(stepOf(id)); open(V.open.steps, id, info?.on && n?.cls ? `${typeLabel(info.on)}.${name}` : name); }
-  for (const f of V.open.functions) open(V.open.functions, f, `every ${byId.get(f)?.name || short(f)}`);
-  for (const f of V.open.families) open(V.open.families, f, typeLabel(f));
-  for (const d of V.open.dirs) open(V.open.dirs, d, d);
+  if (!outlined) for (const id of V.open.steps) { const info = treeInfo.get(id), n = byId.get(stepOf(id)), name = n?.name || short(stepOf(id)); open(V.open.steps, id, info?.on && n?.cls ? `${typeLabel(info.on)}.${name}` : name); }
+  if (!outlined) for (const f of V.open.functions) open(V.open.functions, f, `every ${byId.get(f)?.name || short(f)}`);
+  if (!outlined) for (const f of V.open.families) open(V.open.families, f, typeLabel(f));
+  if (!outlined) for (const d of V.open.dirs) open(V.open.dirs, d, d);
   if (opened.length) {
     lbl("opened");
     const more = folds.appendChild(html("button", "count", `${opened.length} ${opened.length === 1 ? "box" : "boxes"} ${crumbsOpened ? "▾" : "▸"}`));
@@ -1976,7 +2286,7 @@ function crumbs() {
     // one ✕ for every opened box and every pinned one: back to the coarsest zoom. The path and the folds stay
     const b = folds.appendChild(html("button", "all", "close all ✕"));
     b.title = "close every opened box and let go of the pinned ones; the path and the folds stay";
-    b.onclick = () => { for (const set of Object.values(V.open)) set.clear(); pinned.clear(); plaatFit = true; render(); };
+    b.onclick = () => { for (const set of outlined ? [V.open.parts, V.open.units] : Object.values(V.open)) set.clear(); pinned.clear(); plaatFit = true; render(); };
   }
 }
 
@@ -2187,8 +2497,8 @@ function legend() {
   const row = html("div", "row");
   hueOf(null);
   for (const [u, hue] of HUES) if (shownUnits.has(u)) { const sw = html("span", "sw"); const i = html("i"); i.style.background = hue; sw.appendChild(i); sw.appendChild(document.createTextNode(unitLabel(u))); row.appendChild(sw); }
-  if (view === "plaat") {
-    row.appendChild(html("span", "sep"));
+  if (isPicture()) {
+    if (row.children.length) row.appendChild(html("span", "sep"));
     for (const k of Object.keys(GLYPH)) { const sw = html("span", "sw"); sw.innerHTML = `${glyphSvg(k)} ${KIND_NAME[k]}`; row.appendChild(sw); }
   }
   if (DIFF) {
@@ -2210,7 +2520,9 @@ function legend() {
   L.appendChild(row);
   if (!legendHelp) return;
   const help = html("div", "help");
-  help.innerHTML = view === "plaat"
+  help.innerHTML = view === "outline"
+    ? `<span class="k">block = a package, a module or a class · its purpose, the first of what its author wrote · the names the others use, the most used first</span><span class="k">bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down · blocks side by side with a line under them use one another; the alert colour is the thinnest link of such a cycle</span>`
+    : view === "plaat"
     ? `<span class="k">left: what the route finds and uses · right: what it leaves · between steps: what one leaves for a later one · from X ⇄ and into X ⇄: one place it uses and changes · ?: the code does not say which way · boxes with a coloured strip are types in memory; (n): click to open it into the n types it stands for and holds</span><span class="k">pill = a step, from what it takes to what it hands on · ▸ opens it into a frame · a frame's title closes it · one of: alternatives, each branch in its own colour (the overrides a call may run, or the arms of an if, a match or an or-else) · dashed: happens inside a closed step · dotted: a result handed back</span>`
     : view === "types"
     ? `<span class="k"><i style="display:inline-block;width:18px;height:10px;border:1px dashed currentColor;border-radius:0"></i>external base</span><span class="k"><b style="font-family:var(--mono)">nƒ</b> methods</span>`
@@ -2283,10 +2595,7 @@ async function lightIn(id) {
     if (r) { V.route = r; entrySel.value = r; V.open.steps.clear(); plaatFit = true; }
     lit.fresh = true; await render(); return lit?.drawn;
   };
-  if (view !== "plaat") {
-    view = "plaat"; plaatFit = true; prevPos = new Map(); prevParent = new Map();
-    document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x.dataset.view === "plaat"));
-  }
+  if (view !== "plaat") turnTo("plaat");
   if (await shown()) return;
   for (const r of routes.slice(0, 8)) if (await shown(r)) return;
 }
@@ -2356,27 +2665,29 @@ listen(window, "unhandledrejection", e => fault(e.reason));
 let renderSeq = 0;
 async function render() {
   const mine = ++renderSeq;
-  // the flowchart keeps what is drawn until its next picture is laid out; the others draw at once
-  if (view === "plaat") scene.node().classList.add("busy"); else { scene.node().innerHTML = ""; scene.node().classList.remove("focus", "fibered"); PICTURE = {boxes: new Map(), lines: []}; }
+  // a picture keeps what is drawn until the next is laid out; the other views draw at once
+  if (isPicture()) scene.node().classList.add("busy"); else { scene.node().innerHTML = ""; scene.node().classList.remove("focus", "fibered"); PICTURE = {boxes: new Map(), lines: []}; }
   faultEl.hidden = true;
   hideAsks();
   shownUnits = new Set();
-  entrySel.style.display = view === "plaat" ? "" : "none";
+  entrySel.style.display = isPicture() ? "" : "none";
+  scene.node().classList.toggle("outline", view === "outline");
   sayDensity();
   crumbs();
   writeView();
   // the legend first: the picture is fitted above it, and once more where the picture gave the legend another height
   legend();
-  const fitted = view === "plaat" && (plaatFit || !prevPos.size), foot = footHeight();
+  const fitted = isPicture() && (plaatFit || !prevPos.size), foot = footHeight();
   try {
-    if (view === "plaat" && nowhere()) { scene.node().replaceChildren(); scene.node().classList.remove("busy"); PICTURE = {boxes: new Map(), lines: []}; }
+    if (view === "outline") await renderOutline(mine);
+    else if (view === "plaat" && nowhere()) { scene.node().replaceChildren(); scene.node().classList.remove("busy"); PICTURE = {boxes: new Map(), lines: []}; }
     else if (view === "plaat") { await renderPlaat(mine); } else if (view === "types") { renderTypes(); fit(); } else { await renderSig(); }
   } catch (err) { scene.node().classList.remove("busy"); fault(err); return; }
   if (mine !== renderSeq) return;
   // the path of a focus and the folds of a picture are facts of its plan (`focusBase`, `foldErrors`)
-  if (view === "plaat") crumbs();
+  if (isPicture()) crumbs();
   legend();
-  if (fitted && !userZoomed && footHeight() !== foot && !(V.compact && V.route && !DIFF)) fit();
+  if (fitted && !userZoomed && footHeight() !== foot && !(view === "plaat" && V.compact && V.route && !DIFF)) fit();
   relabel();
   if (selected) scene.node().querySelectorAll(`[data-id="${CSS.escape(selected)}"]`).forEach(x => x.classList.add("selected"));
   if (D.served) { markNotes(); report(); }
@@ -2636,9 +2947,8 @@ if (D.served) {
       const look = await r.json();
       const {view: to, at} = "view" in look || "at" in look ? look : {view: look, at: null};
       if (to) { setView(to); plaatFit = true; }
-      if (to || view !== "plaat") {
-        view = "plaat";
-        document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x.dataset.view === view));
+      if (to || !isPicture()) {
+        if (!isPicture()) showTab(V.outline ? "outline" : "plaat");
         await render();
       }
       if (at) point(at);
@@ -2647,7 +2957,7 @@ if (D.served) {
   every(loadNotes, 3000);
   loadNotes();
   if (resume) back = resume;
-  if (back) { view = back.view; document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x.dataset.view === view)); }
+  if (back) showTab(back.view);
   // the page follows the code, a moment after the server has drawn it; not while the reader writes a
   // note or a symbol to jump to, when the header says that the code changed instead
   const fresh = html("a", "histlink"), readState = document.getElementById("readstate"); fresh.id = "fresh"; fresh.hidden = true;

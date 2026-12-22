@@ -3623,7 +3623,7 @@ const outlinePlace = () => {
   const named = [...new Set([...V.focus].flatMap(n => (isPart(n) ? [`part:${n}`] : blocksNamed(n).map(b => b.replace(/^cls:/, "")))))].filter(b => CUT.known.has(b));
   const asked = named.length ? named : isPart(V.part) ? [`part:${V.part}`] : null;
   const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
-  return {...level, rest: outsideOf(level.blocks, level.tests)};
+  return {...level, asked, rest: outsideOf(level.blocks, level.tests)};
 };
 // the strongly connected parts of the relation `next` over `ids`, those of more than one (Tarjan)
 const rounds = (ids, next) => {
@@ -3671,7 +3671,7 @@ const outlineOf = () => {
     }
   };
   fill("", null, null, place);
-  if (rest.length) blocks.set(REST, {key: REST, parent: "", id: null, holds: rest, rest: true});
+  if (rest.length) blocks.set(REST, {key: REST, parent: "", id: null, holds: rest, rest: true, above: new Map(), below: new Map()});
   const all = [...blocks.values()], at = new Map(all.flatMap(b => b.holds.map(h => [h, b])));
   const home = CUT.pieces.map(p => (p.test && !tests ? null : at.get(p.frames.find(f => at.has(f))) || null));
   for (const b of all) Object.assign(b, {doc: (b.id ? CUT.docs[b.id] : b.holds.length === 1 && CUT.docs[b.holds[0]]) || "", offers: new Map(), runs: new Set(), functions: 0, entries: [], touches: new Map()});
@@ -3695,6 +3695,9 @@ const outlineOf = () => {
       add(L.names, name, n);
       if (!b.offers.has(name)) b.offers.set(name, new Map());
       add(b.offers.get(name), a.key, n);
+      // the packages of the rest that take part on each side: above, those that use the blocks; below, those the blocks use
+      if (a.rest) add(a.above, a.holds.find(h => CUT.pieces[u.from].frames.includes(h)), n);
+      if (b.rest) add(b.below, b.holds.find(h => CUT.pieces[u.to].frames.includes(h)), n);
     }
   }
   for (const [from, to, functions] of CUT.runs) { const a = home[from], b = home[to]; if (a && b && a !== b) for (const f of functions) b.runs.add(f); }
@@ -3729,17 +3732,146 @@ const outlineOf = () => {
       c.against?.lines.forEach(L => { L.against = true; L.says = L.telling === c.against.telling; });
     });
   }
+  // the uses of the place's own lines, each opened block as the one it was
+  const closed = new Map();
+  for (const L of lines.values()) { const [a, b] = [L.from, L.to].map(k => (k === REST ? k : inFrame(k, ""))); if (a !== b) add(closed, `${a}>${b}`, L.uses); }
+  const most = Math.max(1, ...closed.values());
   for (const L of lines.values()) {
     L.names = [...L.names].map(([i, uses]) => ({...name(i), uses})).sort(ranked);
     const [, src, dst, line] = L.telling;
     L.telling = {user: CUT.said[src], used: CUT.said[dst], src: D.nodes[src].id, dst: D.nodes[dst].id, line};
   }
-  return {place, tests, frames, blocks, lines: [...lines.values()]};
+  return {place, tests, frames, blocks, lines: [...lines.values()], most};
 };
 if (CUT) {
   CUT.tests = new Set(CUT.tests); CUT.bare = new Set(CUT.bare);
   CUT.known = new Set([...CUT.top, ...Object.keys(CUT.inside), ...Object.values(CUT.inside).flat()]);
 }
+
+// ---- the outline as a picture: what each block says of itself, and the graph the layout places ----
+// How many blocks of one level are still one look: a level of more is drawn by its names and its order, and what each block
+// says stands on it once it is opened, or under the pointer. It is asked of a level and not of the picture, so that opening
+// one block leaves what the others say as it was
+const ONE_LOOK = 15;
+const CARD = {w: 316, max: 420, pad: 16};
+// what the world starts in a block, in words; a name it exports is what it offers, and stands in the panel
+const STARTS = {make: ["make target", "make targets"], cli: ["command", "commands"], script: ["script", "scripts"], route: ["route", "routes"], mcp: ["MCP tool", "MCP tools"], notebook: ["notebook", "notebooks"], export: ["exported name", "exported names"]};
+const startsSaid = e => `${e.labels.length} ${(STARTS[e.kind] || [e.kind, e.kind])[e.labels.length === 1 ? 0 : 1]}`;
+const LABEL = {rest: "the rest"};
+// `words` in lines of at most `width`, at most `most` of them, by what `size` says of a text: the last line ends in what
+// `left` says of the words that do not fit
+const packed = (words, sep, width, most, size, left) => {
+  const lines = [];
+  let i = 0;
+  while (i < words.length && lines.length < most) {
+    let line = "", n = i;
+    const last = lines.length === most - 1;
+    while (n < words.length) {
+      const longer = line + (line ? sep : "") + words[n], over = n + 1 < words.length && last ? left(words.length - n - 1) : "";
+      if (line && size(longer + over) > width) break;
+      line = longer; n++;
+    }
+    lines.push(last && n < words.length ? line + left(words.length - n) : line);
+    i = n;
+  }
+  return lines;
+};
+const cutTo = (text, width, size) => { if (size(text) <= width) return text; let t = text; while (t && size(t + "…") > width) t = t.slice(0, -1); return t.trimEnd() + "…"; };
+// what a closed block says: its name, what it is for, the names it offers, how much of it is used from outside, and in one row
+// what the world starts in it and the kinds of places it touches; each row with its place in the box. `size` is the width of a
+// text in a role of the type
+const cardOf = (b, title, few, size) => {
+  const rows = [], opens = b.opens ? size("opens", "▸ ") : 0;
+  const w = Math.ceil(Math.min(CARD.max, Math.max(few ? CARD.w : 96, opens + size("title", title) + 2 * CARD.pad))), inner = w - 2 * CARD.pad;
+  const more = n => ` · + ${n}`, fits = (role, left) => t => cutTo(t, inner - left, x => size(role, x));
+  let y = 10;
+  const row = (kind, h, said) => { rows.push({kind, y, h, ...said}); y += h; };
+  row("title", 24, {text: fits("title", opens)(title), opens});
+  if (few) {
+    if (b.doc) for (const text of packed(b.doc.split(/\s+/).map(fits("doc", 12)), " ", inner, 2, t => size("doc", t), () => "…")) row("doc", 16, {text});
+    if (b.interface.length) {
+      y += 4;
+      const words = b.interface.map(n => fits("name", size("name", more(b.interface.length)))(n.name));
+      for (const text of packed(words, " · ", inner, 2, t => size("name", t), more)) row("name", 16, {text});
+    }
+    if (b.open.of) { y += 5; row("open", 14, {used: b.open.used, of: b.open.of}); }
+    const chips = b.touches.map(t => ({kind: t.kind, glyph: t.glyph, w: size("chip", t.kind) + 30})), starts = b.entries.filter(e => e.kind !== "export");
+    if (starts.length) {
+      const text = packed(starts.map(startsSaid), " · ", inner - 24, 1, t => size("doc", t), more)[0];
+      chips.unshift({starts: true, glyph: "cmd", text, w: size("doc", text) + 24});
+    }
+    let x = 0, line = [];
+    if (chips.length) y += 6;
+    for (const c of chips) { if (x && x + c.w > inner) { row("kinds", 24, {chips: line}); x = 0; line = []; } line.push({...c, x}); x += c.w + 6; }
+    if (line.length) row("kinds", 20, {chips: line});
+  }
+  return {w, h: y + (few ? 12 : 8), rows, title};
+};
+// the rest of the program on one side of the blocks, named by its packages that have a line there
+const restCard = (b, side, w, size) => {
+  const named = [...(b[side].size ? b[side] : new Map(b.holds.map(h => [h, 0])))].sort((x, y) => y[1] - x[1] || byText(x[0], y[0])).map(([h]) => lastName(h));
+  const x = size("title", LABEL.rest) + 18, inner = w - 2 * CARD.pad - x;
+  const text = packed(named.map(n => cutTo(n, inner - 50, t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
+  return {w, h: 40, title: LABEL.rest, rest: true, rows: [{kind: "title", y: 8, h: 24, text: LABEL.rest, opens: 0}, {kind: "name", y: 12, h: 16, x, text}]};
+};
+// How thick a line of `uses` is drawn, on one scale for the picture: `most` is the thickest line of the place with every block
+// closed, so that opening one leaves the other lines as they were. The square root lets a line of six be told from one of forty
+// and from one of a hundred, and a picture of few uses draws thin lines
+const lineWidth = (uses, most) => 1.1 + 6.4 * Math.sqrt(uses / Math.max(most, 40));
+// The graph the layout places, top to bottom: a level is a partition of the layers, so every line between two levels runs down;
+// the blocks of a cycle share one, and a link between them runs through a point below both. The rest stands in no layer: above
+// the blocks as far as it uses them, below them as far as they use it
+const outlineGraph = (O, size) => {
+  const {frames, blocks, lines} = O, cards = new Map(), links = new Map(), nodes = new Map();
+  const root = {id: "root", children: [], edges: []};
+  const at = (n, layer) => { n.layoutOptions = {...n.layoutOptions, "elk.partitioning.partition": String(layer), "elk.alignment": "TOP"}; return n; };
+  const fill = (F, G) => {
+    const few = F.held.length <= ONE_LOOK, names = F.held.map(k => lastName((blocks.get(k) || frames.get(k)).id.replace(/^part:/, "")));
+    G.few = few;
+    F.layers.forEach((layer, i) => layer.forEach(k => {
+      const id = (blocks.get(k) || frames.get(k)).id.replace(/^part:/, ""), name = lastName(id), title = id.includes("/") || names.filter(n => n === name).length > 1 ? id : name;
+      if (frames.has(k)) {
+        const n = at({id: k, children: [], layoutOptions: {"elk.padding": "[top=48,left=20,bottom=20,right=20]"}}, 2 * i + 1);
+        cards.set(k, {title, frame: true}); nodes.set(k, n); G.children.push(n);
+        fill(frames.get(k), n);
+      } else {
+        const card = cardOf(blocks.get(k), title, few, size), n = at({id: k, width: card.w, height: card.h}, 2 * i + 1);
+        cards.set(k, {...card, few}); nodes.set(k, n); G.children.push(n);
+      }
+    }));
+    delete G.few;
+    Object.assign(G.layoutOptions ||= {}, {"elk.partitioning.activate": "true", ...(few ? {} : {"elk.layered.mergeEdges": "true"})});
+  };
+  fill(frames.get(""), root);
+  const rest = blocks.get(REST);
+  if (rest) for (const [side, layer] of [["above", 0], ["below", 2 * frames.get("").layers.length + 1]]) {
+    if (!rest[side].size && (side === "below" || rest.below.size)) continue;
+    // as wide as the widest layer, so that its lines fall straight down past the blocks
+    const wide = Math.max(CARD.w, ...frames.get("").layers.map(l => l.reduce((w, k) => w + (cards.get(k).w || CARD.w) + 36, -36)));
+    const card = restCard(rest, side, wide, size), n = at({id: `rest:${side}`, width: card.w, height: card.h}, layer);
+    cards.set(n.id, {...card, few: true}); nodes.set(n.id, n); root.children.push(n);
+  }
+  const chain = k => { const up = [k]; for (let F = blocks.get(k)?.parent ?? ""; F !== null; F = frames.get(F).parent) up.push(F); return up; };
+  for (const L of lines) {
+    const a = L.from === REST ? "rest:above" : L.from, b = L.to === REST ? "rest:below" : L.to, id = `${a}>${b}`;
+    if (!L.round) { root.edges.push({id, sources: [a], targets: [b]}); links.set(id, {line: L, a, b}); continue; }
+    // the frame both ends stand in, and the layer of the cycle they are of
+    const up = chain(a), F = frames.get(chain(b).find(f => up.includes(f))), mine = up[up.indexOf(F.key) - 1], i = F.layers.findIndex(l => l.includes(mine));
+    const text = L.says ? [L.telling.user, `→ ${L.telling.used}`] : [], w = Math.max(28, ...text.map(t => size("link", t) + 10));
+    const n = at({id: `link:${id}`, width: w, height: text.length ? 34 : 2}, 2 * i + 2);
+    (F.key ? nodes.get(F.key) : root).children.push(n);
+    root.edges.push({id, sources: [a], targets: [n.id]}, {id: `${id}<`, sources: [b], targets: [n.id]});
+    links.set(id, {line: L, a, b, by: n.id, text});
+  }
+  const many = [...frames.values()].some(F => F.held.length > ONE_LOOK);
+  Object.assign(root.layoutOptions ||= {}, {
+    "elk.algorithm": "layered", "elk.direction": "DOWN", "elk.hierarchyHandling": "INCLUDE_CHILDREN", "elk.edgeRouting": "ORTHOGONAL",
+    "elk.layered.nodePlacement.strategy": "NETWORK_SIMPLEX", "elk.layered.considerModelOrder.strategy": "NONE",
+    "elk.layered.spacing.nodeNodeBetweenLayers": many ? "40" : "52", "elk.spacing.nodeNode": many ? "24" : "36", "elk.spacing.edgeNode": many ? "12" : "20", "elk.spacing.edgeEdge": many ? "8" : "14",
+    "elk.layered.spacing.edgeNodeBetweenLayers": many ? "12" : "20", "elk.layered.spacing.edgeEdgeBetweenLayers": many ? "6" : "12",
+  });
+  return {root, cards, links};
+};
 
 // where a place of the world stands, by what the route does with its content (counted on the coarsest picture): left what
 // it finds and uses, right what it leaves there, between the steps what one leaves for a later one to use, twice what it
