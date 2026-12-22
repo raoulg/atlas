@@ -10,7 +10,8 @@ of them now show something else.
 The pictures are views of two subjects, drawn in the installed Chrome:
 
 - the sunspots pipeline, written in Python, Rust and TypeScript (the pages and pictures of
-  `docs/showcase`);
+  `docs/showcase`), and the outline the page of its Python version opens on, in the light and the
+  dark theme (the README and the guide);
 - Atlas itself, its `analyze` route, in the light and the dark theme (the guide's flowchart).
 
 Every page and picture is written into `docs/`; the pictures the tour shows are drawn in the light
@@ -99,7 +100,9 @@ def width(png):
 
 
 def draw(atlas, subject, view, html):
-    subprocess.run([atlas, 'view', str(subject), '--view', json.dumps(view), '--no-open', '--out', str(html)],
+    """The page of a subject, in a view, or on what it opens on."""
+    asked = ['--view', json.dumps(view)] if view else []
+    subprocess.run([atlas, 'view', str(subject), *asked, '--no-open', '--out', str(html)],
                    check=True, capture_output=True)
 
 
@@ -216,25 +219,25 @@ def close_up(page, last):
         }""", last)
 
 
-def flowchart(browser, atlas, out, drawn):
-    """Atlas's own `analyze` route, the whole page, in the light and the dark theme."""
-    html = out / 'flowchart.html'
-    draw(atlas, ROOT, {'route': 'atlas-engine.analyze'}, html)
+def whole_page(browser, atlas, out, drawn, name, subject, view, height):
+    """A page as it opens, in the light and the dark theme."""
+    html = out / f'{name}.html'
+    draw(atlas, subject, view, html)
     files, s = {}, None
     for theme in ['light', 'dark']:
-        ctx = browser.new_context(viewport={'width': 1200, 'height': 560}, device_scale_factor=2,
+        ctx = browser.new_context(viewport={'width': 1200, 'height': height}, device_scale_factor=2,
                                   color_scheme=theme, reduced_motion='reduce')
         ctx.add_init_script('(' + CAPTURE + ')()')
         page = ctx.new_page()
         page.goto(html.as_uri(), wait_until='networkidle')
         settled(page)
         s = s or snapshot(page)
-        png = out / f'flowchart-{theme}.png'
+        png = out / f'{name}-{theme}.png'
         page.screenshot(path=str(png))
-        files[png] = DOCS / f'img/flowchart-{theme}.png'
+        files[png] = DOCS / f'img/{name}-{theme}.png'
         ctx.close()
-    drawn['flowchart'] = (canonical(s), files)
-    print('flowchart :', len(s['nodes']), 'drawn nodes')
+    drawn[name] = (canonical(s), files)
+    print(name, ':', len(s['nodes']), 'drawn nodes')
 
 
 def main(atlas):
@@ -251,7 +254,9 @@ def main(atlas):
         dark.add_init_script('(' + CAPTURE + ')()')
         pipeline(ctx, dark, atlas, out, drawn)
         smoothing(ctx, dark, atlas, out, drawn)
-        flowchart(browser, atlas, out, drawn)
+        whole_page(browser, atlas, out, drawn, 'outline', ROOT / 'engine/tests/pairs/pipeline/python-clean', None, 780)
+        # Atlas's own route that reads a repository
+        whole_page(browser, atlas, out, drawn, 'flowchart', ROOT, {'route': 'atlas-engine.analyze'}, 560)
         browser.close()
         for _, files in drawn.values():
             for source, target in files.items():

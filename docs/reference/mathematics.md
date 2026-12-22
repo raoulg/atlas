@@ -124,8 +124,8 @@ and the reader picks which. Where a library says which method a call of an insta
 no step of it. Which method that is, is the library's fact (a table); everything drawn inside the route is the generic
 route. The route is the class's own, the same whether or not a script runs it. A folder opens on the outer one of the
 classes its scripts run: the one no other of them runs or builds in its own code (a module that runs its submodules),
-none where two stand outermost; a folder whose scripts run none opens on the blocks it holds (One fine plan, every
-picture its image). `atlas-code view`, the MCP's `view` and the file tree of `serve` ask one function where a folder starts
+none where two stand outermost; a folder whose scripts run none opens on its outline (An outline as a picture).
+`atlas-code view`, the MCP's `view` and the file tree of `serve` ask one function where a folder starts
 (`page::Places`). Two such classes of one name are
 told apart by the fewest last parts of their modules that differ (`01_kernels.Kernels`, `02_state_and_gates.Kernels`).
 **Where.** `classBlocks`, `blockHolds` and `overviewOpen` in `viewer/plan.js`; `mark_called_classes` in
@@ -723,8 +723,9 @@ functions, so a place the code reads and writes stands on both sides, and is of 
 in the one, what is written in the other. A kind of one place is that place, as a library
 of one type is that type, and a kind one place already stands for (a database, split by its tables) is that group and no
 second box. A route ends at a place and both its ends are visible (sentence 3), so a route draws its places as they
-are and folds no kind.
-**Where.** `plan.js` (`worldKindOf`, `kindGroups`), drawn by `index.html`; opened in `V.open.places`; `worldKindFaults`
+are and folds no kind. An outline says of a block which kinds its code touches, by the same map and with the same glyphs.
+**Where.** `flow::Place::kind`, and `worldKindOf` in `plan.js`, which asks it of a place the page makes itself, held to be one
+map by `engine/tests/outlines.rs`; `kindGroups`, drawn by `index.html`; opened in `V.open.places`; `worldKindFaults`
 in `engine/tests/plans.mjs`, asked of every overview and focus the walk of the view state draws.
 
 ### A door keeps its place
@@ -1427,21 +1428,24 @@ else. Two things that are no block of `F₀` are such a set:
   page, a link and an agent that write one name get one picture;
 - a folder or a file, the modules written in it (`story::Starts`), which names the blocks the name of those modules does.
 
-The reading of a folder starts at the view of its blocks (`story::start`), looked for from the coarsest down. A program of
-several parts has the parts for its coarsest blocks, and the fiber over one is a view (`V.part`):
+A folder or a file has a place in the flowchart, the view of its blocks (`Starts::flowchart`), looked for from the coarsest
+down. A program of several parts has the parts for its coarsest blocks, and the fiber over one is a view (`V.part`):
 
-- a folder that is a part, or holds each of its blocks that runs, but for its test code, starts at that fiber, as closed as
+- a folder that is a part, or holds each of its blocks that runs, but for its test code, stands at that fiber, as closed as
   an overview is;
-- a folder, or a file, with some of the code of one part starts at the focus on its blocks in that fiber. The two fibers are
+- a folder, or a file, with some of the code of one part stands at the focus on its blocks in that fiber. The two fibers are
   taken one after the other, the part and then the focus, so the rest is the rest of that part;
-- a folder with code of several parts starts at the overview, where each part is a closed box;
+- a folder with code of several parts stands at the overview, where each part is a closed box;
 - in a program of one part, that part is the program: no part is named, and its fiber is the overview.
 
 A package of types stands in the overview as a closed box, and has no function for a focus to be the star of. So a folder, or
-a file, whose blocks run nothing starts at the overview, pointed at the box of its block where that is one, and at the
+a file, whose blocks run nothing stands at the overview, pointed at the box of its block where that is one, and at the
 overview alone where they are several. A folder that defines neither a function nor a type, of constants or without code,
-names no block and starts at the overview too; without code it lies in the part whose project is around it. Blocks of test
+names no block and stands at the overview too; without code it lies in the part whose project is around it. Blocks of test
 code alone are read with the test code (`V.tests`), without which `F₀` does not hold them.
+
+Where the reading of a place starts is a question of its own (`Starts::at`): a file starts at its place in the flowchart, and
+a folder at its outline, which is asked of the same blocks (An outline as a picture).
 
 A folder is a set of the program's modules, never a program of its own, so the command line reads the project around it
 (`page::project_around`): its modules go by the names the program gives them, and the rest it exchanges types with is
@@ -2000,3 +2004,51 @@ top of the overview keeps no layer constraint beside its column, so every overvi
 lay out (`engine/tests/layout.rs`).
 **Where.** `design.md` §2, the viewer's layout (elkjs); `layOut` and `COLUMNS` in `viewer/plan.js`; `besides`, `columns`
 and `flipped` in `viewer/index.html`.
+
+### An outline as a picture
+**What.** Two quotients of one program by one set of blocks: of what flows, and of what is used. The blocks say where in the
+program one looks, the relation what one asks of it, and neither decides the other.
+**In Atlas.** The flowchart draws the first, the outline the second (Uses, Outline), so the outline is a view beside the
+flowchart and not a zoom of it. Both are asked of one place, a part or a focus with what is open in it, so going from the one
+to the other keeps the place and changes the question. The view says which it is by one member, `outline`; a view without it is a
+flowchart.
+
+*Opening.* A block that is opened is replaced by the blocks in it, which stand in its frame; the blocks that stay closed are the
+set the quotient is taken by. Every picture is an image of one cut, the finest there is, so the lines with a block closed are the
+images of the lines with it opened, their weights the sums, and closing it gives back the picture it was (Refinement keeps what it
+does not refine). A line between a closed block and an opened one ends at the blocks inside. What a closed block says, its interface
+and how open it is, is said of it and never of its frame: a use among the blocks inside crosses their borders and not its own, so
+the interfaces inside are not parts of its interface. The rest of the program is the same block whatever is open. A frame of one
+block is no picture of it, so a level that is passed through in an outline is passed through in the frame, whose title names
+the way in.
+
+*Order.* In each frame the order is the one among what the frame holds, an opened block counting as the one it was. So a layer of
+the order is a layer of the picture in every frame, the blocks of a cycle stand side by side, and opening a block moves none around
+it to another layer. Within a layer the order says nothing, and a person has a map all the same: the place of a block among its
+neighbours is a function of its frame alone, the one the layout finds with nothing open in that frame, and what is opened makes room
+without passing another box. The rest is in no layer (Outline): it stands above the blocks as far as it uses them and below them as
+far as they use it, one block drawn twice where it does both, as the rest of a focus is.
+
+*Weight.* The width of a line grows with the square root of its uses, on one scale for a place, set by its thickest line with every
+block closed. Weights add under the quotient, so the lines a line splits into when a block is opened are none of them thicker than it,
+and every other line stays as it was.
+
+*How many.* A picture says of each block what it is for and what it offers while one oversees them, up to `GLANCE` of them. Above that
+a level says the names and the order, and of a block the rest once it is pointed at. It is asked of a level and not of the
+picture, so opening one block leaves what the others say as it was.
+
+*Where a reading starts.* Whoever comes to a program or a folder asks first what its blocks are for and which uses which, so the
+reading starts at the outline of the place (`Starts::at`). Two places say more than their blocks do: a folder whose scripts
+run one module starts at that module's route, and a file, which is one piece of a program, at its place in the flowchart. A view that
+is given is drawn as it is given.
+
+*Open.* What the outline of a comparison is, is not derived. The union of two readings holds the uses of both, and two orders in
+one graph may close a cycle that neither reading has: one that turns a dependence round would be told as a program where the two
+blocks use one another. So the outline is drawn of one reading, a comparison starts at the flowchart, and its outline says that
+there is none.
+**Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotient by what
+is open, and `outlineLaid`, which lays each frame out by itself; `Sight::outline`; `story::Starts`. Held by
+`engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under `plans`, at the
+program, each part and each package, for every set of open blocks reached by opening one after another; a folder is one place in the
+text, the outline and the flowchart; and in the picture as it is laid out every line but a cycle's runs down, crosses no other
+block and no title, and opening a block keeps the order of what stays closed.

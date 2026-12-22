@@ -1247,6 +1247,56 @@
    ]
   ]
  },
+ "outline": {
+  "nodes": [
+   [
+    "unit:sunspots.cli",
+    "cliThe command line: a run names the source and thefiles, and hands them down.0 of 1 used from outside1 command"
+   ],
+   [
+    "unit:sunspots.download",
+    "downloadA file from the web, kept as it came: SILSO's, at`RAW` unless the caller names another.RAW \u00b7 download1 of 1 used from outsideWebDisk"
+   ],
+   [
+    "unit:sunspots.plot",
+    "\u25b8plotFigures of a sunspot series: each kind of plot drawsa figure, and every plot saves one.Plot \u00b7 Trend2 of 4 used from outsideDisk"
+   ],
+   [
+    "unit:sunspots.series",
+    "seriesThe monthly mean sunspot number as a frameindexed by month.load \u00b7 smooth2 of 2 used from outsideDisk"
+   ],
+   [
+    "unit:sunspots.settings",
+    "\u25b8settingsThe choices of a run that are not places: how far tosmooth and how the figure looks.Settings"
+   ]
+  ],
+  "edges": [
+   [
+    "unit:sunspots.cli",
+    "unit:sunspots.download"
+   ],
+   [
+    "unit:sunspots.cli",
+    "unit:sunspots.plot"
+   ],
+   [
+    "unit:sunspots.cli",
+    "unit:sunspots.series"
+   ],
+   [
+    "unit:sunspots.cli",
+    "unit:sunspots.settings"
+   ],
+   [
+    "unit:sunspots.plot",
+    "unit:sunspots.settings"
+   ],
+   [
+    "unit:sunspots.series",
+    "unit:sunspots.download"
+   ]
+  ]
+ },
  "flowchart": {
   "nodes": [
    [

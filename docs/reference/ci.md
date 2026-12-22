@@ -57,9 +57,9 @@ install chromium` fetches Playwright's own, and `channel="chrome"` is left out.
 
 ## Which picture
 
-Without more, the picture is the overview Atlas opens on: every part of the repository as one step,
-from what it reads to what it writes. To show one route instead (your command, your API endpoint),
-name it with `--view`:
+Without more, the picture is the outline Atlas opens on: what each block of the repository is for, and which
+uses which. To show the flowchart of one route instead (your command, your API endpoint), name it with `--view`; `{}` is
+the flowchart of the whole repository, every part as one step from what it reads to what it writes:
 
 ```bash
 atlas-code view --no-open --out site/index.html --view '{"route": "mypackage.cli.main"}'

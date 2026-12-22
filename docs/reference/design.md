@@ -138,10 +138,11 @@ on the boxes the view draws: a step takes a value by the name that holds it, els
 its kind (an override runs on the value its call runs on); two values with names of their own
 are two values, also when they have one type (`Serial([a, b])` takes both).
 
-A view is its fibers and its ideals: `{route, kind, part, focus, tests, errors, receivers, open: {parts, units, steps,
+A view is its question, its fibers and its ideals: `{outline, route, kind, part, focus, tests, errors, receivers, open: {parts, units, steps,
 functions, families, places, dirs, classes, bases, flat, libraries}}`. The page writes it to its address after every drawing, so
 a picture is a link, and `atlas-code view --view` and the MCP tool `view` draw a page in a view an
-agent wrote. What `open` does not name is closed, in every view; a package in `focus` that is no block of the
+agent wrote. `outline: true` asks of the place what its blocks use of one another, a view without it what flows there
+(`mathematics.md`, "An outline as a picture"). What `open` does not name is closed, in every view; a package in `focus` that is no block of the
 picture, a part's own package, names the blocks it is made of (`mathematics.md`, "One fine plan, every picture its
 image"). A step opens by its path through the route (`pkg.cli.build/2`, the third call of
 `build`) or, for whoever names functions rather than calls, every step of a function at once
@@ -280,6 +281,7 @@ picture that answers none is decoration.
 
 | Question | View | Layout |
 |---|---|---|
+| **Orient** — what is this made of, what is each part for? | the uses, quotient by the blocks of a place | layers, top to bottom |
 | **Orient** — what does this do? | the fiber of a route, quotient by effect signature | plaat |
 | **Verify** — does it do what I designed? | the same views; the design is the author's, and where the picture differs from it the code changes | plaat |
 | **Place** — where does new work land? | quotient by base class, k-hop focus | type lattice, the package overview |
@@ -651,6 +653,7 @@ items, it is two views.
 
 | View | Question | Picture |
 |---|---|---|
+| **Outline** | Orient, Place | The blocks of a place top to bottom in the order they use one another, each with what it is for, the names it offers and how much of it is used from outside. Atlas opens on it. Click a block to open it in its frame. |
 | **Flowchart** | Orient, Verify | The image of the effect functor: resting places as boxes, quotiented arrows between them, named by base class or package, and by signature otherwise. Click a box to refine it one level. |
 | **Type lattice** | Place | Inheritance forest; external bases as ghosts; wide leaf families as a grid; badges for abstract methods and overrides. |
 | **Signature flow** | Orient | Types as nodes, functions as arrows, ELK-layered; select two types and the composition paths light up. |
