@@ -11,10 +11,12 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use crate::look::{Ink, Look};
 use crate::model::{
     Compare, Dir, Edge, EdgeKind, EntryKind, Graph, Held, Leaves, Node, NodeKind, Param, Part, Reliance, Returns, Shared, Signature, Site,
     Touch, World,
 };
+use crate::outline::{last_name, telling, Hierarchy, Pieces};
 use crate::shapes::Array;
 
 /// A design principle Atlas checks. The principles are a closed set; each has its id, what it asks of
@@ -193,73 +195,6 @@ const DOCS: &str = include_str!("../../docs/reference/principles.md");
 pub fn explain(p: Principle) -> Option<&'static str> {
     let marker = format!("Id: `{p}`.");
     DOCS.split("\n## ").skip(1).find(|s| s.contains(&marker)).map(|s| s.trim_end())
-}
-
-/// What a piece of a report is, so that whoever prints it can give each piece its own look.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Ink {
-    /// A part's name.
-    Part,
-    /// A number of questions.
-    Count,
-    /// A principle's id.
-    Principle,
-    /// What a principle asks.
-    Asks,
-    /// The reason all of a principle's questions give, said once above them.
-    Why,
-    /// Where a finding stands, `file:line`.
-    At,
-    /// What a finding says, and its question.
-    Text,
-    /// The signatures, edges and touches that show a finding.
-    Evidence,
-    /// The mark before a question.
-    Ask,
-    /// A count drawn as a bar, for the eye; plain text leaves it out.
-    Bar,
-    /// What there is nothing to say about.
-    Quiet,
-}
-
-/// How a report looks: what each piece is wrapped in, and the width its lines wrap at.
-pub struct Look {
-    pub ink: fn(Ink, &str) -> String,
-    pub width: Option<usize>,
-}
-
-impl Look {
-    /// Text without colour, one line per piece: for an agent, a pipe or a file.
-    pub fn plain() -> Look {
-        Look { ink: |ink, s| if ink == Ink::Bar { String::new() } else { s.to_string() }, width: None }
-    }
-
-    pub(crate) fn paint(&self, ink: Ink, s: &str) -> String {
-        (self.ink)(ink, s)
-    }
-
-    /// `text` in `ink`, starting at column `start` and wrapped onto lines that start at column
-    /// `indent`.
-    pub(crate) fn wrapped(&self, ink: Ink, text: &str, start: usize, indent: usize) -> String {
-        let mut lines = vec![];
-        let mut line = String::new();
-        let mut col = start;
-        for word in text.split(' ') {
-            let w = word.chars().count();
-            if !line.is_empty() && self.width.is_some_and(|width| col + 1 + w > width) {
-                lines.push(std::mem::take(&mut line));
-                col = indent;
-            }
-            if !line.is_empty() {
-                line.push(' ');
-                col += 1;
-            }
-            line += word;
-            col += w;
-        }
-        lines.push(line);
-        lines.iter().map(|l| self.paint(ink, l)).collect::<Vec<_>>().join(&format!("\n{}", " ".repeat(indent)))
-    }
 }
 
 fn questions(n: usize) -> String {
@@ -602,19 +537,6 @@ fn written_signature(name: &str, params: &[Param], returns: Option<&Returns>) ->
 fn written(n: &Node) -> &str {
     n.returns.as_ref().map_or("", |r| r.written.as_str())
 }
-
-/// What a node's code depends on another for: what it calls, builds and extends, a request to a
-/// route the other serves, and the types it takes, returns and holds (a field, a variant of a sum).
-const DEPENDS: [EdgeKind; 8] = [
-    EdgeKind::Calls,
-    EdgeKind::Instantiates,
-    EdgeKind::Inherits,
-    EdgeKind::Requests,
-    EdgeKind::Takes,
-    EdgeKind::Returns,
-    EdgeKind::Has,
-    EdgeKind::Variant,
-];
 
 /// `a, b and c`, each named once.
 fn list(xs: &[String]) -> String {
@@ -1529,7 +1451,7 @@ fn prophecy(ix: &Index) -> Vec<Finding> {
         out.push(finding);
     }
     let mut by: BTreeMap<&str, Vec<(&Node, EdgeKind)>> = BTreeMap::new();
-    for e in ix.g.uses().iter().filter(|e| DEPENDS.contains(&e.kind)) {
+    for e in ix.g.uses().iter().filter(|e| e.kind.is_dependence()) {
         let (Some(from), Some(to)) = (ix.node(e.src), ix.node(e.dst)) else { continue };
         if ix.prophetic(to) && !ix.prophetic(from) && !from.library && !ix.test(from) {
             // a member of a prophecy is leaned on as the prophecy it belongs to
@@ -1567,108 +1489,58 @@ fn prophecy(ix: &Index) -> Vec<Finding> {
 
 /// Packages that depend on one another in a cycle. The code quotiented by package is a preorder,
 /// and only where it is a partial order do its packages have layers. Read at every level of the
-/// package quotient the picture draws (`flow::units`): the parts of a graph, the packages at the
+/// package quotient the picture draws (`Hierarchy::levels`): the parts of a graph, the packages at the
 /// top of each part, and the packages under each package, with the package's own module (`pkg$`,
-/// its code in none of them) a block beside them. A block depends on another when its code calls,
-/// builds, imports, extends or requests what the other holds, or takes, returns or holds one of its
-/// types (`Graph::uses`: a sum written in place is its variants); test code is a way in from outside, not a layer.
+/// its code in none of them) a block beside them. The blocks, what they use of one another and the
+/// cycles among them are those of the outline of that level (`outline::Quotient`).
 fn layers(ix: &Index) -> Vec<Finding> {
-    // the module a node's code stands in, for code that is a layer
-    let module = |id: &str| -> Option<&str> {
-        let n = ix.node(id).filter(|n| !n.library && n.kind != NodeKind::External && !ix.test(n))?;
-        Some(if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() })
-    };
-    // module -> module it depends on: the uses that make it so
-    let uses = ix.g.uses();
-    let mut between: BTreeMap<(&str, &str), Vec<&Reliance>> = BTreeMap::new();
-    for e in uses.iter().filter(|e| e.kind == EdgeKind::Imports || DEPENDS.contains(&e.kind)) {
-        if let (Some(a), Some(b)) = (module(e.src), module(e.dst)) {
-            if a != b {
-                between.entry((a, b)).or_default().push(e);
-            }
-        }
-    }
-    let first = ix.g.parts.first().map_or(ix.g.root.as_str(), |p| p.id.as_str());
-    let part = |m: &str| ix.node(m).map(|n| n.part.as_str()).filter(|p| !p.is_empty()).unwrap_or(first);
-    // each level: whether its blocks are the parts, what it is listed under, and its blocks
-    let units = crate::flow::units(ix.g);
-    let parts: Vec<String> = ix.g.parts.iter().map(|p| p.id.clone()).collect();
-    let mut levels: Vec<(bool, Option<&str>, &[String])> = vec![];
-    if parts.len() > 1 {
-        levels.push((true, None, &parts));
-    }
-    levels.extend(units.tops.iter().map(|(p, top)| (false, Some(p.as_str()), top.as_slice())));
-    levels.extend(units.kids.iter().map(|(u, kids)| (false, Some(u.as_str()), kids.as_slice())));
+    let pieces = Pieces::of(ix.g, false);
     let mut out = vec![];
-    for (by_part, listed, blocks) in levels {
-        let block = |m: &str| -> Option<&String> {
-            match by_part {
-                true => blocks.iter().find(|b| *b == part(m)),
-                false => blocks.iter().find(|b| holds_module(b, m)),
-            }
-        };
-        // block -> block it depends on -> the uses that make it so
-        let mut deps: BTreeMap<String, BTreeMap<String, Vec<&Reliance>>> = BTreeMap::new();
-        for ((a, b), es) in &between {
-            let (Some(x), Some(y)) = (block(a), block(b)) else { continue };
-            if x != y {
-                deps.entry(x.clone()).or_default().entry(y.clone()).or_default().extend(es.iter().copied());
-            }
-        }
+    for level in Hierarchy::of(ix.g).levels() {
+        let q = pieces.by(level.blocks.iter().collect());
+        // a block by its id: a part by its name, any other by the one unit it is
+        let id = |b: usize| if level.of.is_empty() { q.blocks[b].name.as_str() } else { q.blocks[b].holds[0].as_str() };
         // the package the blocks stand under: the one they all share, else the one they are listed under
-        let above = |b: &String| -> String {
-            match b.strip_suffix('$') {
+        let above = |b: usize| -> String {
+            match id(b).strip_suffix('$') {
                 Some(own) => own.to_string(),
-                None => b.rsplit_once('.').map_or(String::new(), |(p, _)| p.to_string()),
+                None => id(b).rsplit_once('.').map_or(String::new(), |(p, _)| p.to_string()),
             }
         };
-        let shared = blocks.iter().map(above).reduce(|a, b| if a == b { a } else { String::new() }).filter(|p| !p.is_empty());
+        let shared = (0..q.blocks.len()).map(above).reduce(|a, b| if a == b { a } else { String::new() }).filter(|p| !p.is_empty());
         let anchor = |p: &str| ix.node(p).filter(|n| !n.file.is_empty());
-        for cycle in strongly_connected(&deps) {
-            // the links inside the cycle, the thinnest first: the likeliest to run against the flow
-            let mut links: Vec<(&str, &str, &Vec<&Reliance>)> = vec![];
-            for a in &cycle {
-                for (b, es) in deps.get(a.as_str()).into_iter().flatten().filter(|(b, _)| cycle.contains(b)) {
-                    links.push((a.as_str(), b.as_str(), es));
-                }
-            }
-            links.sort_by_key(|(a, b, es)| (es.len(), *a, *b));
-            // a call says more than a type, and a type more than an import
-            let example = |es: &Vec<&Reliance>| {
-                let says = |e: &&&Reliance| match e.kind {
-                    EdgeKind::Imports => 2,
-                    EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
-                    _ => 0,
-                };
-                let e = es.iter().min_by_key(says).unwrap_or(&es[0]);
-                format!("`{}` → `{}`", ix.label(e.src), ix.label(e.dst))
-            };
-            let mut evidence: Vec<String> = links
+        for cycle in q.cycles(None) {
+            let example =
+                |uses: &[Reliance]| telling(uses).map_or(String::new(), |u| format!("`{}` → `{}`", ix.label(u.src), ix.label(u.dst)));
+            let mut evidence: Vec<String> = cycle
+                .links
                 .iter()
-                .map(|(a, b, es)| format!("{} → {}: {} ({} in all)", block_name(a), block_name(b), example(es), es.len()))
+                .map(|(a, b, uses)| format!("{} → {}: {} ({} in all)", last_name(id(*a)), last_name(id(*b)), example(uses), uses.len()))
                 .collect();
-            for own in cycle.iter().filter_map(|b| b.strip_suffix('$')) {
+            for own in cycle.blocks.iter().filter_map(|b| id(*b).strip_suffix('$')) {
                 let file = ix.node(own).map_or_else(String::new, |n| format!(" ({})", ix.file(n)));
-                evidence.push(format!("{} itself: the code of `{own}` in none of the packages below it{file}", block_name(own)));
+                evidence.push(format!("{}: the code of `{own}` in none of the packages below it{file}", last_name(&format!("{own}$"))));
             }
-            let Some(at) =
-                shared.as_deref().and_then(anchor).or_else(|| listed.and_then(anchor)).or_else(|| ix.node(cycle[0].trim_end_matches('$')))
+            let Some(at) = shared
+                .as_deref()
+                .and_then(anchor)
+                .or_else(|| anchor(&level.of))
+                .or_else(|| ix.node(id(cycle.blocks[0]).trim_end_matches('$')))
             else {
                 continue;
             };
-            let members: Vec<String> = cycle.iter().map(|c| block_name(c)).collect();
-            let ask = match links.as_slice() {
-                [(a, b, es), rest @ ..] if rest.iter().all(|(_, _, more)| more.len() > es.len()) => {
+            let members: Vec<String> = cycle.blocks.iter().map(|b| last_name(id(*b))).collect();
+            let ask = match cycle.against() {
+                Some((a, b, uses)) => {
+                    let (a, b) = (last_name(id(a)), last_name(id(b)));
                     format!(
-                        "The thinnest link is {} → {} ({}). Does what it uses belong in {}, or in a package below both?",
-                        block_name(a),
-                        block_name(b),
-                        example(es),
-                        block_name(a)
+                        "The thinnest link is {a} → {b} ({}). Does what it uses belong in {a}, or in a package below both?",
+                        example(uses)
                     )
                 }
-                _ => "Which of these links runs against the flow, and where does what it uses belong?".to_string(),
+                None => "Which of these links runs against the flow, and where does what it uses belong?".to_string(),
             };
+            let uses = || cycle.links.iter().flat_map(|(_, _, uses)| uses.iter());
             out.push(
                 ix.finding(
                     Principle::Layers,
@@ -1678,84 +1550,13 @@ fn layers(ix: &Index) -> Vec<Finding> {
                     format!("Packages in a cycle have no order: none can be read, tested or replaced without the others. {ask}"),
                 )
                 // the blocks of the cycle (`pkg$` a package's own module), and what each link runs from and to
-                .with("block", cycle.iter().cloned())
-                .with("from", links.iter().flat_map(|(_, _, es)| es.iter().map(|e| e.src.to_string())))
-                .with("to", links.iter().flat_map(|(_, _, es)| es.iter().map(|e| e.dst.to_string()))),
+                .with("block", cycle.blocks.iter().map(|b| id(*b).to_string()))
+                .with("from", uses().map(|u| u.src.to_string()))
+                .with("to", uses().map(|u| u.dst.to_string())),
             );
         }
     }
     out
-}
-
-/// Whether a block of the package quotient holds a module: a package everything under it, a
-/// package's own module (`pkg$`) itself alone.
-fn holds_module(block: &str, m: &str) -> bool {
-    match block.strip_suffix('$') {
-        Some(own) => m == own,
-        None => m.strip_prefix(block).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
-    }
-}
-
-/// A block of the package quotient as the picture names it: a package by its last name, and a
-/// package's own module as `name itself`.
-fn block_name(block: &str) -> String {
-    match block.strip_suffix('$') {
-        Some(own) => format!("{} itself", own.rsplit('.').next().unwrap_or(own)),
-        None => block.rsplit('.').next().unwrap_or(block).to_string(),
-    }
-}
-
-/// The strongly connected components of more than one node (Tarjan).
-fn strongly_connected<V>(deps: &BTreeMap<String, BTreeMap<String, V>>) -> Vec<Vec<String>> {
-    struct Walk<'d, V> {
-        deps: &'d BTreeMap<String, BTreeMap<String, V>>,
-        index: HashMap<&'d str, usize>,
-        low: HashMap<&'d str, usize>,
-        stack: Vec<&'d str>,
-        on: HashSet<&'d str>,
-        out: Vec<Vec<String>>,
-    }
-    impl<'d, V> Walk<'d, V> {
-        fn visit(&mut self, v: &'d str) {
-            let i = self.index.len();
-            self.index.insert(v, i);
-            self.low.insert(v, i);
-            self.stack.push(v);
-            self.on.insert(v);
-            for w in self.deps.get(v).into_iter().flat_map(|m| m.keys()) {
-                if !self.index.contains_key(w.as_str()) {
-                    self.visit(w);
-                    let lw = self.low[w.as_str()];
-                    self.low.insert(v, self.low[v].min(lw));
-                } else if self.on.contains(w.as_str()) {
-                    let iw = self.index[w.as_str()];
-                    self.low.insert(v, self.low[v].min(iw));
-                }
-            }
-            if self.low[v] == self.index[v] {
-                let mut comp = vec![];
-                while let Some(w) = self.stack.pop() {
-                    self.on.remove(w);
-                    comp.push(w.to_string());
-                    if w == v {
-                        break;
-                    }
-                }
-                if comp.len() > 1 {
-                    comp.sort();
-                    self.out.push(comp);
-                }
-            }
-        }
-    }
-    let mut walk = Walk { deps, index: HashMap::new(), low: HashMap::new(), stack: vec![], on: HashSet::new(), out: vec![] };
-    let all: BTreeSet<&str> = deps.iter().flat_map(|(a, bs)| std::iter::once(a.as_str()).chain(bs.keys().map(String::as_str))).collect();
-    for v in all {
-        if !walk.index.contains_key(v) {
-            walk.visit(v);
-        }
-    }
-    walk.out
 }
 
 // ---------- lens ----------

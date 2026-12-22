@@ -323,25 +323,25 @@ fn collect_use(n: TsNode, prefix: &[String], src: &[u8], out: &mut Vec<(String, 
 pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, module_ids: &HashSet<String>, store: &mut GraphBuilder) {
     let mut out = vec![];
     let mut wild = vec![];
-    // for each name and glob: whether test code imports it, which the module around it does not
+    // for each name and glob: whether test code imports it, which the module around it does not, and the line of its `use`
     let (mut tested, mut wild_tested) = (vec![], vec![]);
     for u in walk(m.tree.root_node(), &["use_declaration"]) {
         collect_use(u, &[], &m.src, &mut out, &mut wild);
-        let test = under_cfg_test(u, &m.src);
+        let test = (under_cfg_test(u, &m.src), u.start_position().row as u32 + 1);
         tested.resize(out.len(), test);
         wild_tested.resize(wild.len(), test);
     }
     let mut bindings = vec![];
     let mut edges = vec![];
     let is_module = |id: &str| module_ids.contains(id);
-    for ((alias, parts), test) in out.into_iter().zip(tested) {
+    for ((alias, parts), (test, line)) in out.into_iter().zip(tested) {
         let id = path_to_id(m, &parts, crate_ids, &is_module);
         if !ext::is(&id) && !test {
-            edges.push(id.clone());
+            edges.push((id.clone(), line));
         }
         bindings.push((alias, id));
     }
-    for (w, test) in wild.into_iter().zip(wild_tested) {
+    for (w, (test, line)) in wild.into_iter().zip(wild_tested) {
         let id = path_to_id(m, &w, crate_ids, &is_module);
         // a glob over a name the module binds (`use Kind::*` of its own enum) is no library's
         let bound = w.first().map_or(false, |h| m.symbols.contains_key(h) || bindings.iter().any(|(a, _)| a == h));
@@ -351,7 +351,7 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
             }
         } else {
             if !test {
-                edges.push(id.clone());
+                edges.push((id.clone(), line));
             }
             m.wildcards.push(id);
         }
@@ -359,12 +359,12 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
     for (k, v) in bindings {
         m.bindings.insert(k, v);
     }
-    for target in edges {
+    for (target, line) in edges {
         if module_ids.contains(&target) || store.nodes.contains_key(&target) {
-            store.add_edge(&m.id, &target, EdgeKind::Imports, None);
+            store.add_import(&m.id, &target, line);
         } else if let Some((modid, _)) = target.rsplit_once('.') {
             if module_ids.contains(modid) {
-                store.add_edge(&m.id, modid, EdgeKind::Imports, None);
+                store.add_import(&m.id, modid, line);
             }
         }
     }

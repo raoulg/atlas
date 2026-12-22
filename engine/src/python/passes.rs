@@ -268,15 +268,15 @@ fn resolve_relative(m: &Module, dots: usize, name: Option<&str>) -> String {
     base.join(".")
 }
 
-fn import_edge(m: &Module, target: &str, module_ids: &HashSet<String>, store: &mut GraphBuilder, own: &Own) {
+fn import_edge(m: &Module, target: &str, line: u32, module_ids: &HashSet<String>, store: &mut GraphBuilder, own: &Own) {
     if !own.holds(target) {
         return;
     }
     if module_ids.contains(target) || store.nodes.contains_key(target) {
-        store.add_edge(&m.id, target, EdgeKind::Imports, None);
+        store.add_import(&m.id, target, line);
     } else if let Some((modid, _)) = target.rsplit_once('.') {
         if module_ids.contains(modid) {
-            store.add_edge(&m.id, modid, EdgeKind::Imports, None);
+            store.add_import(&m.id, modid, line);
         }
     }
 }
@@ -284,22 +284,23 @@ fn import_edge(m: &Module, target: &str, module_ids: &HashSet<String>, store: &m
 pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, store: &mut GraphBuilder, own: &Own) {
     let tree_root = m.tree.root_node();
     let mut bindings: Vec<(String, String)> = vec![];
-    let mut edges: Vec<String> = vec![];
+    let mut edges: Vec<(String, u32)> = vec![];
     for st in walk(tree_root, &["import_statement", "import_from_statement"]) {
         let src = &m.src;
+        let line = st.start_position().row as u32 + 1;
         if st.kind() == "import_statement" {
             for n in field_children(st, "name") {
                 if n.kind() == "aliased_import" {
                     let target = n.child_by_field_name("name").map(|x| text(x, src)).unwrap_or("").to_string();
                     let alias = n.child_by_field_name("alias").map(|x| text(x, src)).unwrap_or("").to_string();
                     bindings.push((alias, target.clone()));
-                    edges.push(target);
+                    edges.push((target, line));
                 } else {
                     let target = text(n, src).to_string();
                     let head = target.split('.').next().unwrap_or("").to_string();
                     bindings.push((head.clone(), head));
                     bindings.push((target.clone(), target.clone()));
-                    edges.push(target);
+                    edges.push((target, line));
                 }
             }
         } else {
@@ -317,7 +318,7 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
                 if named_children(st).iter().any(|n| n.kind() == "wildcard_import") {
                     m.stars.push(modname.clone());
                 }
-                edges.push(modname.clone());
+                edges.push((modname.clone(), line));
                 continue;
             }
             for n in names {
@@ -332,7 +333,7 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
                 };
                 let target = format!("{modname}.{nm}");
                 bindings.push((alias, target.clone()));
-                edges.push(target);
+                edges.push((target, line));
             }
         }
     }
@@ -356,8 +357,8 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
         })
         .collect();
     m.bindings.extend(renamed);
-    for target in edges {
-        import_edge(m, &target, module_ids, store, own);
+    for (target, line) in edges {
+        import_edge(m, &target, line, module_ids, store, own);
     }
 }
 

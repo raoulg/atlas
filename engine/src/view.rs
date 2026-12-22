@@ -87,6 +87,7 @@ impl<F: Fn(&Node) -> Option<Node>> View for Quotient<F> {
                     arms: vec![],
                     uses: false,
                     spelled: Spelled::ByName,
+                    line: None,
                 })
                 .collect(),
             libraries: g.libraries.clone(),
@@ -513,6 +514,7 @@ impl View for Reached {
                         arms: vec![],
                         uses: false,
                         spelled: Spelled::ByName,
+                        line: None,
                     });
                 }
             }

@@ -194,6 +194,15 @@ pub enum EdgeKind {
     Requests,
 }
 
+impl EdgeKind {
+    /// Whether the code at the one end depends on what stands at the other by this alone: it calls, builds, extends or requests
+    /// it, or takes, gives or holds it (a field, a variant of a sum).
+    pub fn is_dependence(self) -> bool {
+        use EdgeKind::*;
+        matches!(self, Calls | Instantiates | Inherits | Requests | Takes | Returns | Has | Variant)
+    }
+}
+
 #[derive(Serialize, Deserialize, TS, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -1804,6 +1813,11 @@ pub struct Edge {
     #[serde(default, skip_serializing_if = "Spelled::is_by_name")]
     #[ts(as = "Option<Spelled>", optional)]
     pub spelled: Spelled,
+    /// For an import: the line it is written on, the first where a module imports a name twice. Every other use is written
+    /// where the code that uses stands: a call at its site, a type where the function or class that names it is defined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub line: Option<u32>,
 }
 
 /// How a signature spells a type it takes or gives: by a name (`Result`), in place, as the union of its variants
@@ -1853,6 +1867,40 @@ pub struct Reliance<'g> {
     pub kind: EdgeKind,
     /// The attribute or field that holds the type, the parameter it changes (`Edge::via`).
     pub via: Option<&'g str>,
+}
+
+/// What the imports of a program name, and what the code of each module uses (`Graph::dependences`).
+struct Named<'g> {
+    /// What each module imports.
+    imports: HashMap<&'g str, Vec<&'g str>>,
+    /// What the code of each module uses, its test code as well.
+    used: HashMap<String, Vec<&'g str>>,
+    nodes: &'g IndexMap<&'g str, &'g Node>,
+}
+
+impl Named<'_> {
+    /// Whether code of `module` uses what an import of `target` names.
+    fn is_used(&self, module: &str, target: &str) -> bool {
+        self.used.get(module).into_iter().flatten().any(|used| self.names(target, used, &mut vec![]))
+    }
+
+    /// Whether the name `target` stands for the piece `used`: a definition for itself and what it holds; a module for what is
+    /// written in it, and a package for what its own module hands on from below it besides. `through` holds the packages the
+    /// name is handed on by, each asked once.
+    fn names<'a>(&'a self, target: &'a str, used: &str, through: &mut Vec<&'a str>) -> bool {
+        let below = |id: &str| id.strip_prefix(target).is_some_and(|rest| rest.starts_with('.'));
+        if self.nodes.get(target).map_or(true, |n| n.kind != NodeKind::Module) {
+            return used == target || below(used);
+        }
+        if used == target || self.nodes.get(used).is_some_and(|n| n.kind != NodeKind::Module && n.module == target) {
+            return true;
+        }
+        if through.contains(&target) {
+            return false;
+        }
+        through.push(target);
+        self.imports.get(target).into_iter().flatten().any(|handed| below(handed) && self.names(handed, used, through))
+    }
 }
 
 /// What one module uses of another (`Graph::between_modules`), each node by its place among the graph's nodes, so that the page
@@ -2239,6 +2287,35 @@ impl Graph {
         out.into_iter().collect()
     }
 
+    /// What the program's own code depends on (`mathematics.md`, "Uses"): the uses between its own pieces that count, each once.
+    /// Library code is not the program's, and test code is a way in from outside, unless `tests` asks for it. An import is
+    /// the trace of a use, and counts where no code of the importing module uses what it names (`Named`). `layers` and the
+    /// outline both read this, so a link weighs the same in a finding and on a line.
+    pub fn dependences(&self, tests: bool) -> Vec<Reliance<'_>> {
+        let nodes = self.index();
+        let own = |id: &str| nodes.get(id).copied().filter(|n| !n.library && n.kind != NodeKind::External);
+        let module = |n: &Node| if n.kind == NodeKind::Module { n.id.clone() } else { n.module.clone() };
+        let uses: Vec<(Reliance, &Node, &Node)> = self
+            .uses()
+            .into_iter()
+            .filter(|u| u.kind == EdgeKind::Imports || u.kind.is_dependence())
+            .filter_map(|u| Some((u, own(u.src)?, own(u.dst)?)))
+            .collect();
+        let mut named = Named { imports: HashMap::new(), used: HashMap::new(), nodes: &nodes };
+        for (u, src, _) in &uses {
+            match u.kind {
+                EdgeKind::Imports => named.imports.entry(u.src).or_default().push(u.dst),
+                _ => named.used.entry(module(src)).or_default().push(u.dst),
+            }
+        }
+        let counts = |n: &Node| tests || !test_code(n, |id| nodes.get(id).copied());
+        uses.iter()
+            .filter(|(_, src, dst)| counts(src) && counts(dst))
+            .filter(|(u, src, _)| u.kind != EdgeKind::Imports || !named.is_used(&module(src), u.dst))
+            .map(|(u, ..)| *u)
+            .collect()
+    }
+
     /// What each module uses of each other one (`uses`), in the order of the first use: what a module does, a definition in it
     /// does, and what no module of the graph defines no module uses: a name past the code, also one of a library's module that
     /// was read. The page says of a module what this says of it.
@@ -2457,6 +2534,7 @@ mod tests {
     #[test]
     fn a_signature_uses_what_it_writes_of_a_sum() {
         let edge = |src: &str, dst: &str, kind, spelled| Edge {
+            line: None,
             src: src.into(),
             dst: dst.into(),
             kind,

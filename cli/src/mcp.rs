@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use atlas_engine::changes::{self, Changes};
+use atlas_engine::look::Look;
+use atlas_engine::outline::Outline;
 use atlas_engine::principles::Principle;
 use atlas_engine::repo::Repo;
 use atlas_engine::revelation::Stand;
@@ -26,7 +28,8 @@ const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-0
 const INSTRUCTIONS: &str = "Atlas reads a repository as the places where data rests (files, \
 tables, types in memory, the screen) and the functions between them, and checks it against a \
 handful of design principles. `check` finds where code and principle disagree, `explain` says \
-why a principle matters and how it looks in Python and Rust, `routes` and `route` read what an \
+why a principle matters and how it looks in Python and Rust, `outline` says what each block of the \
+program is for, what it offers and what uses what, `routes` and `route` read what an \
 entry point does, step by step, `view` writes the picture opened where you point (a route, \
 the functions in it to open) as a page for the human, and `changes` shows what the working tree did to the routes, \
 their places and the findings since a commit, or what one commit did against another: check a change against what it was meant to do. Atlas coaches: every finding ends in a question for the author. \
@@ -173,6 +176,16 @@ fn tools() -> Value {
             "annotations": read_only,
         },
         {
+            "name": "outline",
+            "description": "What each block of a program is for, what it offers and what uses what: its packages, or the blocks inside a folder or a block, in the order they use one another. Each says the names the others reach it by with how often, how many of its functions are used from outside (the fewer, the more of it can be read as closed), the entries the world runs, the kinds of places it touches, and what it uses. Blocks that use one another are named with their links, the thinnest first, each with its file and line. Read it before the code of a program you do not know, and after a change that moves code between packages. As `mermaid` it is a flowchart for a page of documentation.",
+            "inputSchema": { "type": "object", "properties": {
+                "path": path,
+                "of": { "type": "string", "description": "The blocks inside this one, by its name, its id or its folder; the rest of the program is one block around them. Default: the blocks the path holds." },
+                "as": { "type": "string", "enum": ["text", "json", "mermaid"], "description": "Default: text. `json` holds every name with who uses it and how often." },
+            } },
+            "annotations": read_only,
+        },
+        {
             "name": "routes",
             "description": "The routes into a repository: its CLI commands, scripts, library exports, MCP tools and tests.",
             "inputSchema": { "type": "object", "properties": { "path": path } },
@@ -315,7 +328,7 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
                 let reports: Vec<Value> = parts.iter().map(|(root, findings)| json!({ "root": root, "findings": findings })).collect();
                 return Ok(serde_json::to_string_pretty(&json!({ "parts": reports, "stale": stale })).unwrap_or_default());
             }
-            let look = principles::Look::plain();
+            let look = Look::plain();
             let mut reports: Vec<String> = parts.iter().map(|(root, findings)| principles::report(root, findings, &look)).collect();
             if args.get("all").and_then(Value::as_bool) == Some(true) {
                 reports.extend(parts.iter().map(|(root, findings)| principles::set_aside(root, findings, &look)).filter(|r| !r.is_empty()));
@@ -379,6 +392,16 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
                 Ok(format!("Seals broken: {}. The files are left for you to commit; sketch the shape now.", broken.join(", ")))
             }
         }
+        "outline" => Asked::of(text("path"), opts).and_then(|folder| {
+            let g = folder.graph(opts)?;
+            let o = Outline::of(&g, &crate::outline::asked(&g, &folder.at, text("of"))?);
+            match text("as").unwrap_or("text") {
+                "text" => Ok(o.text(&Look::plain())),
+                "json" => serde_json::to_string_pretty(&o).map_err(|e| e.to_string()),
+                "mermaid" => Ok(o.mermaid()),
+                other => Err(format!("An outline is given as text, json or mermaid, not as `{other}`.")),
+            }
+        }),
         "routes" => Asked::of(text("path"), opts).and_then(|folder| {
             let g = folder.graph(opts)?;
             let held = folder.held(&g);

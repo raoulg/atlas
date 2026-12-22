@@ -1,0 +1,661 @@
+//! The outline: what the blocks of a program use of one another (`docs/reference/mathematics.md`, "Uses", "Outline",
+//! "Interface of a block" and "One direction"). The laws are asked of every program under `pairs` and `plans`, at every
+//! level its picture has; the pair `pairs/outline` holds, in each language, what an outline lays bare.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use atlas_engine::look::Look;
+use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
+use atlas_engine::parts::analyze_repo;
+use atlas_engine::principles::check;
+use atlas_engine::{EdgeKind, EntryKind, Graph, Node, NodeKind, Options};
+
+mod common;
+
+use common::Pair;
+
+// ---------- the pair: three packages in an order ----------
+
+fn post(language: &str) -> Pair {
+    common::pair(&format!("outline/{language}"))
+}
+
+/// The outline of the program's one part.
+fn top(g: &Graph) -> Outline {
+    Outline::of(g, &Hierarchy::of(g).top())
+}
+
+fn block<'o>(o: &'o Outline, name: &str) -> &'o Outlined {
+    o.blocks.iter().find(|b| b.name == name).unwrap_or_else(|| panic!("a block `{name}` among {:?}", names_of(&o.blocks)))
+}
+
+fn names_of(blocks: &[Outlined]) -> Vec<&str> {
+    blocks.iter().map(|b| b.name.as_str()).collect()
+}
+
+fn interface(o: &Outline, name: &str) -> BTreeSet<String> {
+    block(o, name).interface.iter().map(|n| n.name.clone()).collect()
+}
+
+fn layer(o: &Outline, name: &str) -> usize {
+    o.layers.iter().position(|l| l.iter().any(|b| b == name)).unwrap_or_else(|| panic!("`{name}` in a layer of {:?}", o.layers))
+}
+
+fn weight(o: &Outline, from: &str, to: &str) -> usize {
+    o.lines.iter().find(|l| l.from == from && l.to == to).map_or(0, |l| l.uses)
+}
+
+/// Three packages in an order, each reached by one or two names: the desk takes parcels in, a parcel knows its price by the
+/// tariff. In the shortcut the desk works the price out itself, past what the two offer, and the tariff asks the parcels'
+/// reader for a zone, which runs back up.
+fn an_outline_tells_the_sides_apart(language: &str, reads: &str) {
+    let p = post(language);
+    let (c, s) = (top(&p.clean), top(&p.shortcut));
+    // the order holds on the clean side, and each package is its one or two names
+    assert!(c.cycles.is_empty(), "{:?}", c.cycles);
+    assert!(layer(&c, "desk") < layer(&c, "parcels") && layer(&c, "parcels") < layer(&c, "tariff"), "{:?}", c.layers);
+    assert_eq!(interface(&c, "parcels"), BTreeSet::from(["Parcel".to_string(), reads.to_string()]));
+    assert_eq!(interface(&c, "tariff"), BTreeSet::from(["Tariff".to_string()]));
+    // the shortcut's desk reaches past both: every name of the clean side is still there, and more beside them
+    for package in ["parcels", "tariff"] {
+        let (offered, reached) = (interface(&c, package), interface(&s, package));
+        assert!(reached.is_superset(&offered) && reached.len() > offered.len(), "{package}: {offered:?} then {reached:?}");
+        let open = |o: &Outline| (block(o, package).open.used, block(o, package).open.of);
+        assert!(open(&s).0 > open(&c).0 && open(&s).1 == open(&c).1, "{package}: {:?} then {:?}", open(&c), open(&s));
+    }
+    // and the use that runs back leaves the two without an order: one cycle, side by side, its thinnest link the one that runs
+    // back, with the line it is written on
+    let [cycle] = s.cycles.as_slice() else { panic!("one cycle: {:?}", s.cycles) };
+    assert_eq!(cycle.blocks.iter().map(String::as_str).collect::<BTreeSet<_>>(), BTreeSet::from(["parcels", "tariff"]));
+    assert_eq!(layer(&s, "parcels"), layer(&s, "tariff"));
+    assert!(layer(&s, "desk") < layer(&s, "tariff"), "{:?}", s.layers);
+    let back = &cycle.links[0];
+    assert_eq!((back.from.as_str(), back.to.as_str()), ("tariff", "parcels"), "{:?}", cycle.links);
+    assert!(cycle.links.windows(2).all(|w| w[0].uses <= w[1].uses), "{:?}", cycle.links);
+    let text = std::fs::read_to_string(Path::new(&p.shortcut.project_root).join(&back.file)).expect("reads the file it names");
+    let line = text.lines().nth(back.line as usize - 1).expect("the file has the line");
+    assert!(line.contains(&format!("{}(", back.used)), "{}:{} says {line:?}, not a call of {}", back.file, back.line, back.used);
+}
+
+#[test]
+fn an_outline_tells_the_sides_apart_in_python() {
+    an_outline_tells_the_sides_apart("python", "read_parcel");
+}
+
+#[test]
+fn an_outline_tells_the_sides_apart_in_rust() {
+    an_outline_tells_the_sides_apart("rust", "read_parcel");
+}
+
+#[test]
+fn an_outline_tells_the_sides_apart_in_typescript() {
+    an_outline_tells_the_sides_apart("typescript", "readParcel");
+}
+
+/// An import is the trace of a use: it counts where no code of the importing module uses what it names, and only there. The
+/// clean desk imports `Parcel`, its reader and `Tariff` from the packages that hand them on, and uses each: its lines weigh
+/// those uses alone. The shortcut's desk imports the bound of a weight, a value the graph holds no use of: the import is the
+/// one trace, and names the module the value stands in.
+fn an_import_counts_where_it_is_the_only_trace(language: &str) {
+    let p = post(language);
+    let written = |g: &Graph, to: &str| {
+        let into = format!("post.{to}.");
+        let from = |e: &&atlas_engine::Edge| e.src.starts_with("post.desk") && (e.dst.starts_with(&into) || e.dst == format!("post.{to}"));
+        let (imports, uses): (Vec<_>, Vec<_>) = g.edges.iter().filter(from).partition(|e| e.kind == EdgeKind::Imports);
+        (imports.len(), uses.len())
+    };
+    let (c, s) = (top(&p.clean), top(&p.shortcut));
+    for to in ["parcels", "tariff"] {
+        let (imports, uses) = written(&p.clean, to);
+        assert!(imports > 0, "{language}: the desk imports from {to}");
+        assert_eq!(weight(&c, "desk", to), uses, "{language}: {to}");
+    }
+    let (imports, uses) = written(&p.shortcut, "tariff");
+    assert!(imports > 1);
+    assert_eq!(weight(&s, "desk", "tariff"), uses + 1, "{language}");
+    assert!(!interface(&c, "tariff").contains("limits") && interface(&s, "tariff").contains("limits"), "{:?}", interface(&s, "tariff"));
+}
+
+#[test]
+fn an_import_counts_where_it_is_the_only_trace_in_python() {
+    an_import_counts_where_it_is_the_only_trace("python");
+}
+
+#[test]
+fn an_import_counts_where_it_is_the_only_trace_in_rust() {
+    an_import_counts_where_it_is_the_only_trace("rust");
+}
+
+/// What the world runs is counted apart: the command starts in the desk, which no block uses, so the desk opens nothing to
+/// another block, has no interface, and says its one command.
+#[test]
+fn an_entry_is_counted_apart() {
+    for language in ["python", "rust", "typescript"] {
+        let g = post(language).clean;
+        let o = top(&g);
+        let commands: Vec<(&str, usize)> = o
+            .blocks
+            .iter()
+            .flat_map(|b| b.entries.iter().filter(|e| e.kind == EntryKind::Cli).map(|e| (b.name.as_str(), e.labels.len())))
+            .collect();
+        let [(holder, 1)] = commands[..] else { panic!("{language}: one command: {commands:?}") };
+        assert!(block(&o, holder).interface.is_empty() && block(&o, holder).open.used == 0, "{language}: {:?}", block(&o, holder));
+    }
+}
+
+/// The blocks inside a block, with the rest of the program around them: asked by name, by id or by the folder it lies in, it is
+/// one answer. The rest says who uses the place, and stands in no layer and in no cycle.
+#[test]
+fn a_block_is_opened_by_its_name_its_id_or_its_folder() {
+    let g = post("python").shortcut;
+    let h = Hierarchy::of(&g);
+    let by_name = h.inside("parcels").expect("a block of the program");
+    let folder = Path::new(&g.project_root).join("src/post/parcels");
+    assert_eq!(by_name, h.inside("post.parcels").expect("its id"));
+    assert_eq!(by_name, h.folder(&|file| Path::new(file).starts_with(&folder)));
+    let o = Outline::of(&g, &by_name);
+    let rest = o.blocks.iter().find(|b| b.rest).expect("the rest of the program");
+    assert_eq!(rest.holds.iter().cloned().collect::<BTreeSet<_>>(), BTreeSet::from(["post.desk".to_string(), "post.tariff".to_string()]));
+    assert!(o.lines.iter().any(|l| l.from == rest.name) && o.lines.iter().any(|l| l.to == rest.name), "{:?}", o.lines);
+    assert!(o.layers.iter().flatten().all(|b| *b != rest.name) && o.cycles.iter().all(|c| !c.blocks.contains(&rest.name)), "{o:?}");
+    // a folder that holds the whole program is the program
+    assert_eq!(h.folder(&|_| true), h.top());
+}
+
+/// A name opens the block of the program that goes by it, also where a test goes by the same name: test code stands outside an
+/// outline that does not ask for it. Two blocks of the program under one name are refused, each named by its id.
+#[test]
+fn a_name_means_the_program_before_its_tests() {
+    let (mut beside, mut twice) = (0, 0);
+    for (program, g) in graphs() {
+        let h = Hierarchy::of(g);
+        let test = |id: &str| {
+            let own = |n: &&Node| n.kind == NodeKind::Module && !n.library;
+            g.nodes.iter().filter(own).filter(|n| format!("{}.", n.id).starts_with(&format!("{id}."))).all(|n| n.test)
+        };
+        let mut by_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for id in h.levels().iter().flat_map(|l| &l.blocks).flat_map(|b| &b.holds).filter(|id| !id.ends_with('$')) {
+            by_name.entry(id.rsplit('.').next().unwrap_or(id).to_string()).or_default().insert(id.clone());
+        }
+        // a name that is an id, of a part, a package or a module, means that one
+        let id = |name: &String| {
+            g.node(name).is_some() || h.levels().iter().any(|l| l.of == *name || l.blocks.iter().any(|b| b.holds.contains(name)))
+        };
+        for (name, ids) in by_name.iter().filter(|(name, _)| !id(name)) {
+            let own: Vec<&String> = ids.iter().filter(|id| !test(id)).collect();
+            match own.as_slice() {
+                [] => {}
+                [one] => {
+                    assert_eq!(h.inside(name), h.inside(one), "{program}: `{name}` of {ids:?}");
+                    beside += usize::from(ids.len() > 1);
+                }
+                several => {
+                    let said = h.inside(name).expect_err("several blocks go by the name");
+                    assert!(several.iter().all(|id| said.contains(&format!("`{id}`"))), "{program}: {said}");
+                    twice += 1;
+                }
+            }
+        }
+    }
+    assert!(beside > 0 && twice > 0, "the pairs hold a name of the program and of a test, and one of two blocks: {beside}, {twice}");
+}
+
+/// A block no program holds is refused by its name, with the names there are.
+#[test]
+fn an_unknown_block_is_refused_by_name() {
+    let g = post("python").clean;
+    let h = Hierarchy::of(&g);
+    let said = h.inside("ledger").expect_err("the program holds no ledger");
+    assert!(said.contains("`ledger`") && ["desk", "parcels", "tariff"].iter().all(|b| said.contains(b)), "{said}");
+}
+
+/// A module opens into its classes and its own code beside them, the last of the levels a program has.
+#[test]
+fn a_module_opens_into_its_classes_and_its_own_code() {
+    let g = post("python").shortcut;
+    let o = Outline::of(&g, &Hierarchy::of(&g).inside("post.tariff.table").expect("a module"));
+    let own: Vec<Vec<String>> = o.blocks.iter().filter(|b| !b.rest).map(|b| b.holds.clone()).collect();
+    assert_eq!(own, [vec!["post.tariff.table.Tariff".to_string()], vec!["post.tariff.table$".to_string()]]);
+}
+
+// ---------- the laws, on every program under the pairs and the plans ----------
+
+/// Every program below `dir`: a directory with a manifest, and one that holds several beside one another, but for the two sides of
+/// a pair, a repository of several parts.
+fn programs(dir: &Path, out: &mut Vec<PathBuf>) {
+    let manifest = |d: &Path| ["pyproject.toml", "Cargo.toml", "package.json"].iter().any(|m| d.join(m).is_file());
+    if manifest(dir) {
+        out.push(dir.to_path_buf());
+        return;
+    }
+    let named = |d: &Path| d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut dirs: Vec<PathBuf> =
+        std::fs::read_dir(dir).expect("reads the directory").flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs.retain(|d| !["node_modules", "typings", "target", "vendor", ".atlas"].contains(&named(d).as_str()));
+    if dirs.iter().filter(|d| manifest(d) && !["clean", "shortcut"].contains(&named(d).as_str())).count() > 1 {
+        out.push(dir.to_path_buf());
+    }
+    for d in dirs {
+        programs(&d, out);
+    }
+}
+
+/// The programs, each with its graph, read once for all the laws.
+fn graphs() -> &'static [(String, Graph)] {
+    static READ: OnceLock<Vec<(String, Graph)>> = OnceLock::new();
+    READ.get_or_init(|| {
+        let tests = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests");
+        let mut dirs = vec![];
+        for d in ["pairs", "plans"] {
+            programs(&tests.join(d), &mut dirs);
+        }
+        let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let mut read: Vec<(String, Graph)> = std::thread::scope(|s| {
+            let work = || {
+                let mut out = vec![];
+                while let Some(dir) = dirs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+                    let g = analyze_repo(&[dir.clone()], &Options::default()).unwrap_or_else(|e| panic!("reads {}: {e}", dir.display()));
+                    out.push((dir.strip_prefix(&tests).unwrap_or(dir).to_string_lossy().into_owned(), g));
+                }
+                out
+            };
+            let threads: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
+            threads.into_iter().flat_map(|t| t.join().expect("reads")).collect()
+        });
+        read.sort_by(|a, b| a.0.cmp(&b.0));
+        assert!(read.len() > 100, "{} programs", read.len());
+        read
+    })
+}
+
+/// Every set of blocks a program has: each level of its picture, and the inside of each block of one, with the rest around it.
+fn asked(g: &Graph) -> Vec<Blocks> {
+    let h = Hierarchy::of(g);
+    let levels = h.levels();
+    let opened: Vec<Blocks> = levels.iter().flat_map(|l| &l.blocks).flat_map(|b| &b.holds).filter_map(|id| h.inside(id).ok()).collect();
+    levels.into_iter().chain(opened).collect()
+}
+
+/// What `law` says is broken, over every program and every set of its blocks.
+fn on_every_program(law: impl Fn(&Graph, &Blocks) -> Result<(), String>) {
+    let mut broken = vec![];
+    for (name, g) in graphs() {
+        for blocks in asked(g) {
+            if let Err(why) = law(g, &blocks) {
+                broken.push(format!("{name}, inside `{}`: {why}", blocks.of));
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// A cycle stands in the outline of a level exactly where `layers` asks about one on it, and its links weigh as much in the
+/// finding as in the outline, in the same order: the finding says of each link the number the outline does.
+#[test]
+fn a_cycle_is_one_exactly_where_layers_asks() {
+    let mut met = 0;
+    for (name, g) in graphs() {
+        let mut outlined: Vec<(BTreeSet<String>, Vec<usize>)> = vec![];
+        for level in Hierarchy::of(g).levels() {
+            let id = |b: &String| {
+                let b = level.blocks.iter().find(|x| x.name == *b).expect("a block of the level");
+                if level.of.is_empty() {
+                    b.name.clone()
+                } else {
+                    b.holds[0].clone()
+                }
+            };
+            let cycles = Outline::of(g, &level).cycles;
+            outlined.extend(cycles.iter().map(|c| (c.blocks.iter().map(id).collect(), c.links.iter().map(|l| l.uses).collect())));
+        }
+        // the numbers a finding says, one for each link
+        let weight = |line: &String| line.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).next_back();
+        let findings = check(g).into_iter().filter(|f| f.principle == "layers");
+        let mut asked: Vec<(BTreeSet<String>, Vec<usize>)> = findings
+            .map(|f| {
+                let links = f.evidence.iter().filter(|e| e.contains('→'));
+                (f.about("block").iter().map(|b| b.to_string()).collect(), links.filter_map(weight).collect())
+            })
+            .collect();
+        outlined.sort();
+        asked.sort();
+        assert_eq!(outlined, asked, "{name}");
+        met += asked.len();
+    }
+    assert!(met > 5, "the pairs hold cycles of every kind: {met}");
+}
+
+/// Two blocks are in one cycle exactly where each is reached from the other along the lines, the rest of the program apart; every
+/// other line runs from a layer to one below it, and a block stands no lower than its lowest user asks.
+#[test]
+fn an_order_holds_exactly_where_there_is_no_cycle() {
+    on_every_program(|g, blocks| {
+        let o = Outline::of(g, blocks);
+        let rest: HashSet<&str> = o.blocks.iter().filter(|b| b.rest).map(|b| b.name.as_str()).collect();
+        let inner: Vec<&str> = o.blocks.iter().map(|b| b.name.as_str()).filter(|b| !rest.contains(b)).collect();
+        let next =
+            |a: &str| o.lines.iter().filter(|l| l.from == a).map(|l| l.to.as_str()).filter(|b| !rest.contains(b)).collect::<Vec<_>>();
+        let reached = |a: &str| {
+            let (mut seen, mut open) = (HashSet::new(), next(a));
+            while let Some(b) = open.pop() {
+                if seen.insert(b.to_string()) {
+                    open.extend(next(b));
+                }
+            }
+            seen
+        };
+        let reach: HashMap<&str, HashSet<String>> = inner.iter().map(|b| (*b, reached(b))).collect();
+        let cycle = |b: &str| o.cycles.iter().position(|c| c.blocks.iter().any(|x| x == b));
+        let at = |b: &str| o.layers.iter().position(|l| l.iter().any(|x| x == b));
+        for &a in &inner {
+            for &b in &inner {
+                let round = a != b && reach[a].contains(b) && reach[b].contains(a);
+                let one = a != b && cycle(a).is_some() && cycle(a) == cycle(b);
+                if round != one {
+                    return Err(format!("`{a}` and `{b}`: each reaches the other {round}, in one cycle {one}"));
+                }
+            }
+            if at(a).is_none() {
+                return Err(format!("`{a}` stands in no layer: {:?}", o.layers));
+            }
+        }
+        for l in o.lines.iter().filter(|l| !rest.contains(l.from.as_str()) && !rest.contains(l.to.as_str())) {
+            let same = cycle(&l.from).is_some() && cycle(&l.from) == cycle(&l.to);
+            let ok = if same { at(&l.from) == at(&l.to) } else { at(&l.from) < at(&l.to) };
+            if !ok {
+                return Err(format!("{} → {} does not run down {:?}", l.from, l.to, o.layers));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// The interface of a block is empty exactly when no line ends at it. More: each use that crosses into the block names one thing
+/// of it, so its names weigh together what the lines into it weigh, and each name what its users' lines say of it.
+#[test]
+fn an_interface_is_the_image_of_the_lines_into_a_block() {
+    on_every_program(|g, blocks| {
+        let o = Outline::of(g, blocks);
+        for b in &o.blocks {
+            let into: Vec<_> = o.lines.iter().filter(|l| l.to == b.name).collect();
+            if b.interface.is_empty() != into.is_empty() {
+                return Err(format!("`{}` offers {:?}, and {} lines end at it", b.name, b.interface, into.len()));
+            }
+            let mut by_line: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+            for l in &into {
+                if l.uses != l.names.iter().map(|n| n.uses).sum::<usize>() {
+                    return Err(format!("{} → {} weighs {}, its names {:?}", l.from, l.to, l.uses, l.names));
+                }
+                for n in &l.names {
+                    *by_line.entry((&n.id, &l.from)).or_default() += n.uses;
+                }
+            }
+            let mut by_name: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+            for n in &b.interface {
+                if n.uses != n.by.iter().map(|u| u.uses).sum::<usize>() {
+                    return Err(format!("`{}` is used {} times, by {:?}", n.name, n.uses, n.by));
+                }
+                by_name.extend(n.by.iter().map(|u| ((n.id.as_str(), u.block.as_str()), u.uses)));
+            }
+            if by_name != by_line {
+                return Err(format!("`{}` offers {by_name:?}, its lines carry {by_line:?}", b.name));
+            }
+            if !b.interface.windows(2).all(|w| (std::cmp::Reverse(w[0].uses), &w[0].name) <= (std::cmp::Reverse(w[1].uses), &w[1].name)) {
+                return Err(format!("`{}`: by use, then by name: {:?}", b.name, b.interface));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
+/// `tests` asks for it), and an import
+/// where no code of the module it stands in uses what it names.
+fn counted(g: &Graph, tests: bool) -> Vec<(String, String, EdgeKind)> {
+    let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let module = |id: &str| nodes.get(id).map_or("", |n| if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() });
+    let own = |id: &str| nodes.get(id).is_some_and(|n| !n.library && n.kind != NodeKind::External);
+    let test = |id: &str| !tests && atlas_engine::test_code(nodes[id], |x| nodes.get(x).copied());
+    let all: Vec<_> = g.uses().into_iter().filter(|u| own(u.src) && own(u.dst) && u.kind != EdgeKind::Mutates).collect();
+    // what a name stands for: itself and what is in it, and for a package what its module imports from below it
+    fn names(target: &str, used: &str, module: &dyn Fn(&str) -> String, imports: &dyn Fn(&str) -> Vec<String>, deep: usize) -> bool {
+        let below = format!("{target}.");
+        if module(target) != target {
+            return used == target || used.starts_with(&below);
+        }
+        module(used) == target
+            || (deep > 0 && imports(target).iter().any(|x| x.starts_with(&below) && names(x, used, module, imports, deep - 1)))
+    }
+    let imports =
+        |m: &str| -> Vec<String> { all.iter().filter(|u| u.kind == EdgeKind::Imports && u.src == m).map(|u| u.dst.to_string()).collect() };
+    let named = |target: &str, used: &str| names(target, used, &|x| module(x).to_string(), &imports, 9);
+    let does = |m: &str, target: &str| all.iter().any(|u| u.kind != EdgeKind::Imports && module(u.src) == m && named(target, u.dst));
+    all.iter()
+        .filter(|u| !test(u.src) && !test(u.dst))
+        .filter(|u| u.kind != EdgeKind::Imports || !does(module(u.src), u.dst))
+        .map(|u| (u.src.to_string(), u.dst.to_string(), u.kind))
+        .collect()
+}
+
+/// The block of `blocks` a piece of the code stands in, worked out apart from the engine: the one that names the innermost of
+/// what the piece stands in. `pkg$` is the package's own module.
+fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
+    let n = g.node(id)?;
+    let module = if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() };
+    let class = if n.kind == NodeKind::Class { Some(n.id.as_str()) } else { n.cls.as_deref() };
+    let inner = class.filter(|c| g.node(c).is_some_and(|c| c.module == module));
+    let depth = |held: &str| match held.strip_suffix('$') {
+        Some(own) => (own == module).then_some(own.len() + 1),
+        None if inner.is_some_and(|c| c == held || c.starts_with(&format!("{held}.")) || c.starts_with(&format!("{held}::")))
+            && held.len() > module.len() =>
+        {
+            Some(held.len() + 1)
+        }
+        None => (module == held || module.starts_with(&format!("{held}."))).then_some(held.len()),
+    };
+    let all = blocks.blocks.iter().chain(&blocks.rest);
+    all.flat_map(|b| b.holds.iter().map(move |h| (b, h))).filter_map(|(b, h)| Some((depth(h)?, b.name.as_str()))).max().map(|(_, b)| b)
+}
+
+/// The weights of the lines, and the functions of each block another block runs.
+type Quotient = (BTreeMap<(String, String), usize>, BTreeMap<String, BTreeSet<String>>);
+
+/// What building `class` runs: the function that fills in the value, the class's own or the nearest base's. A function on the
+/// class that gives one (`of`, `read`) runs only where it is called.
+fn initializer(g: &Graph, class: &str) -> Option<String> {
+    let mut near = vec![class.to_string()];
+    for _ in 0..g.nodes.len() {
+        let fills = |c: &String| g.nodes.iter().find(|n| n.ctor && !n.on_class && n.cls.as_ref() == Some(c)).map(|n| n.id.clone());
+        if let Some(own) = near.iter().find_map(fills) {
+            return Some(own);
+        }
+        near = g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && near.contains(&e.src)).map(|e| e.dst.clone()).collect();
+    }
+    None
+}
+
+/// The quotient of the uses that count by `block`, worked out apart from the engine.
+fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Quotient {
+    let (mut lines, mut runs): Quotient = Default::default();
+    let function = |id: &str| g.node(id).is_some_and(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method));
+    let apart = |a: &str, b: &str| block(a).zip(block(b)).filter(|(a, b)| a != b);
+    for (src, dst, kind) in counted(g, tests) {
+        let run = match kind {
+            EdgeKind::Calls => Some(dst.clone()).filter(|f| function(f)),
+            EdgeKind::Instantiates => initializer(g, &dst),
+            _ => None,
+        };
+        if let Some((f, (_, b))) = run.and_then(|f| Some((f.clone(), apart(&src, &f)?))) {
+            runs.entry(b).or_default().insert(f);
+        }
+        if let Some(line) = apart(&src, &dst) {
+            *lines.entry(line).or_default() += 1;
+        }
+    }
+    (lines, runs)
+}
+
+fn said(o: &Outline) -> Quotient {
+    let lines = o.lines.iter().map(|l| ((l.from.clone(), l.to.clone()), l.uses)).collect();
+    let runs = o.blocks.iter().filter(|b| b.open.used > 0).map(|b| (b.name.clone(), b.open.functions.iter().cloned().collect())).collect();
+    (lines, runs)
+}
+
+/// The uses that count are the program's own code's: of the kinds that make one piece depend on another, no test's unless it is
+/// asked for, and an import where it is the only trace (`Graph::dependences`), worked out apart from the engine.
+#[test]
+fn what_counts_is_the_use_and_not_its_trace() {
+    for (name, g) in graphs() {
+        for tests in [false, true] {
+            let mut said: Vec<_> = g.dependences(tests).iter().map(|u| (u.src.to_string(), u.dst.to_string(), u.kind)).collect();
+            let mut apart = counted(g, tests);
+            said.sort();
+            apart.sort();
+            assert_eq!(said, apart, "{name}, with the tests: {tests}");
+        }
+    }
+}
+
+/// An outline is the quotient of the uses that count by its blocks, the one an image worked out apart from it.
+#[test]
+fn an_outline_is_the_quotient_of_the_uses() {
+    on_every_program(|g, blocks| {
+        let apart = quotient(g, blocks.tests, &|id| home(g, blocks, id).map(str::to_string));
+        let o = said(&Outline::of(g, blocks));
+        if o != apart {
+            Err(format!("it says {o:?}, the uses {apart:?}"))
+        } else {
+            Ok(())
+        }
+    });
+}
+
+/// Quotients compose: the outline of a coarser set of blocks is the quotient of that of a finer one. Each block of a level is
+/// refined into the blocks inside it, with what stands in none of them a block of its own; the lines, names and functions of
+/// the finer outline, taken together by the block they refine, are the coarser one's.
+#[test]
+fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
+    let refined = std::sync::atomic::AtomicUsize::new(0);
+    on_every_program(|g, blocks| {
+        let h = Hierarchy::of(g);
+        // what a block holds that another block of the set names is that one's (a class beside its module's own code)
+        let named: HashSet<&String> = blocks.blocks.iter().chain(&blocks.rest).flat_map(|b| &b.holds).collect();
+        let mut coarse_of: HashMap<String, String> = HashMap::new();
+        let mut finer = vec![];
+        for b in blocks.blocks.iter().chain(&blocks.rest) {
+            for id in &b.holds {
+                let inside = h.inside(id).map(|i| i.blocks).unwrap_or_default();
+                refined.fetch_add(inside.len(), std::sync::atomic::Ordering::Relaxed);
+                // each piece named by what it holds, which no other piece of the finer set does
+                for holds in
+                    inside.into_iter().map(|i| i.holds).filter(|holds| !holds.iter().any(|h| named.contains(h))).chain([vec![id.clone()]])
+                {
+                    coarse_of.insert(holds.join(" "), b.name.clone());
+                    finer.push(Block { name: holds.join(" "), holds });
+                }
+            }
+        }
+        let coarse = Outline::of(g, blocks);
+        let fine = Outline::of(g, &Blocks { of: blocks.of.clone(), blocks: finer, rest: None, tests: blocks.tests });
+        let mut lines: BTreeMap<(String, String), BTreeMap<String, usize>> = BTreeMap::new();
+        for l in &fine.lines {
+            let (a, b) = (coarse_of[&l.from].clone(), coarse_of[&l.to].clone());
+            if a != b {
+                for n in &l.names {
+                    *lines.entry((a.clone(), b.clone())).or_default().entry(n.id.clone()).or_default() += n.uses;
+                }
+            }
+        }
+        let is: BTreeMap<(String, String), BTreeMap<String, usize>> = coarse
+            .lines
+            .iter()
+            .map(|l| ((l.from.clone(), l.to.clone()), l.names.iter().map(|n| (n.id.clone(), n.uses)).collect()))
+            .collect();
+        if lines != is {
+            return Err(format!("coarser {is:?}, the finer one together {lines:?}"));
+        }
+        // the functions it holds are the sum of the finer blocks', and those another block runs are run in the finer one too
+        for b in &coarse.blocks {
+            let parts: Vec<&Outlined> = fine.blocks.iter().filter(|f| coarse_of[&f.name] == b.name).collect();
+            let run: BTreeSet<&String> = parts.iter().flat_map(|f| &f.open.functions).collect();
+            if parts.iter().map(|f| f.open.of).sum::<usize>() != b.open.of || !b.open.functions.iter().all(|f| run.contains(f)) {
+                return Err(format!(
+                    "`{}` holds {} functions, others run {:?} of them; the finer ones say {run:?}",
+                    b.name, b.open.of, b.open.functions
+                ));
+            }
+        }
+        Ok(())
+    });
+    assert!(refined.into_inner() > 100, "the levels have finer ones");
+}
+
+/// What enters a place is what the rest of the program uses of the blocks in it: the interface of the closed block, but for what
+/// stands in none of the blocks inside.
+#[test]
+fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
+    on_every_program(|g, blocks| {
+        let h = Hierarchy::of(g);
+        for b in &blocks.blocks {
+            let [id] = b.holds.as_slice() else { continue };
+            let Ok(inside) = h.inside(id) else { continue };
+            // the block closed, everything else around it
+            let closed = Blocks { of: String::new(), blocks: vec![Block { name: "it".into(), holds: vec![id.clone()] }], ..inside.clone() };
+            let (o, i) = (Outline::of(g, &closed), Outline::of(g, &inside));
+            let names = |o: &Outline, to: &dyn Fn(&str) -> bool| {
+                let mut out: BTreeMap<String, usize> = BTreeMap::new();
+                let rest: HashSet<&str> = o.blocks.iter().filter(|b| b.rest).map(|b| b.name.as_str()).collect();
+                for l in o.lines.iter().filter(|l| rest.contains(l.from.as_str()) && to(&l.to)) {
+                    for n in &l.names {
+                        *out.entry(n.id.clone()).or_default() += n.uses;
+                    }
+                }
+                out
+            };
+            let mut whole = names(&o, &|_| true);
+            whole.retain(|n, _| home(g, &inside, n).is_some());
+            let open = names(&i, &|_| true);
+            if whole != open {
+                return Err(format!("`{}` closed offers {whole:?}, open {open:?}", b.name));
+            }
+        }
+        Ok(())
+    });
+}
+
+/// The text and the diagram say the outline and no other: every block, every line with how often, and every cycle. The rest and
+/// the blocks stand in the text in the order the outline gives them.
+#[test]
+fn the_text_and_the_diagram_say_the_outline() {
+    on_every_program(|g, blocks| {
+        let o = Outline::of(g, blocks);
+        let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
+        let mut at = 0;
+        for b in &o.blocks {
+            let head = format!("\n\n{}", b.name);
+            let ends = |i: usize| ["\n", " · "].iter().any(|after| text[i + head.len()..].starts_with(after));
+            let next = text[at..].match_indices(&head).map(|(i, _)| at + i).find(|i| ends(*i));
+            at = next.ok_or(format!("the text does not say `{}` in its place:\n{text}", b.name))?;
+            let said = text[at + 2..].split("\n\n").next().unwrap_or_default();
+            let uses = said.lines().find_map(|l| l.strip_prefix("  uses ")).unwrap_or_default();
+            let said: BTreeSet<&str> = uses.trim().split(", ").filter(|u| !u.is_empty()).collect();
+            let lines: Vec<String> = o.lines.iter().filter(|l| l.from == b.name).map(|l| format!("{} {}", l.to, l.uses)).collect();
+            if said != lines.iter().map(String::as_str).collect() {
+                return Err(format!("`{}` uses {lines:?}, and the text says {said:?}", b.name));
+            }
+        }
+        let count = |what: &str| diagram.lines().filter(|l| l.contains(what)).count();
+        let against = o.cycles.iter().flat_map(|c| &c.links).filter(|l| l.against).count();
+        if (count("[\""), count("-->"), count("linkStyle")) != (o.blocks.len(), o.lines.len(), against) {
+            return Err(format!("the diagram draws another outline:\n{diagram}"));
+        }
+        match o.cycles.iter().find(|c| !text.contains(&c.blocks.join(" ⇄ "))) {
+            Some(c) => Err(format!("the text does not say the cycle {:?}:\n{text}", c.blocks)),
+            None => Ok(()),
+        }
+    });
+}

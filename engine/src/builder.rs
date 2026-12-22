@@ -184,6 +184,11 @@ impl GraphBuilder {
         self.add_call(src, dst, kind, via, vec![]);
     }
 
+    /// The import of `dst` by the module `src`, written on `line`; the first is the one kept.
+    pub fn add_import(&mut self, src: &str, dst: &str, line: u32) {
+        self.add(src, dst, EdgeKind::Imports, None, vec![], Some(line));
+    }
+
     /// The union of two or more resolved `variants` that a signature writes in place, by the id its variants give it
     /// (`sum::of`), which a line drawn to it (`add_edge`) says it is written in place by. A union of the same types is the same
     /// type however and wherever it is written (`mathematics.md`, "Coproducts"), so where the program gives those types one
@@ -231,6 +236,10 @@ impl GraphBuilder {
     /// changing `other`, both Graphs, are two. A line to a union written in place goes to the sum the program names for it
     /// (`written_sum`), and says that it is spelled in place.
     pub fn add_call(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>) {
+        self.add(src, dst, kind, via, arms, None);
+    }
+
+    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, line: Option<u32>) {
         if src == dst {
             return;
         }
@@ -238,7 +247,7 @@ impl GraphBuilder {
         let dst = self.names_of_sums.get(dst).map_or(dst, String::as_str).to_string();
         let input = via.clone().filter(|_| kind == EdgeKind::Mutates);
         if self.edge_set.insert((src.to_string(), dst.clone(), kind, input)) {
-            self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled });
+            self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled, line });
         } else if self.names_of_sums.values().any(|name| *name == dst) {
             // one type, of which the signature may write one place by its name and another in place
             for e in self.edges.iter_mut().filter(|e| e.src == src && e.dst == dst && e.kind == kind) {
@@ -742,6 +751,7 @@ fn compositions(
                 arms: s.arms.clone(),
                 uses: true,
                 spelled: Spelled::ByName,
+                line: None,
             });
         }
         nodes.insert(n.id.clone(), n);
@@ -774,7 +784,17 @@ fn compositions(
         }
     }
     for (src, dst, arms) in called {
-        edges.push(Edge { src, dst, kind: EdgeKind::Calls, via: None, weight: None, arms, uses: true, spelled: Spelled::ByName });
+        edges.push(Edge {
+            src,
+            dst,
+            kind: EdgeKind::Calls,
+            via: None,
+            weight: None,
+            arms,
+            uses: true,
+            spelled: Spelled::ByName,
+            line: None,
+        });
     }
 }
 

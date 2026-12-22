@@ -190,6 +190,19 @@ impl<'g> Starts<'g> {
         }
     }
 
+    /// What of the program a folder holds, for each part it holds code of: the coarsest blocks of the part wholly inside the
+    /// folder, and whether they are all of the part.
+    pub fn held(&self, inside: &dyn Fn(&str) -> bool) -> Vec<(String, Vec<String>, bool)> {
+        let own = self.g.nodes.iter().filter(|n| n.kind != NodeKind::External && !n.library && inside(&n.file));
+        let parts: BTreeSet<&str> = own.map(|n| self.part_of(n)).collect();
+        let held = |part: &str| {
+            let blocks = self.blocks(part, inside);
+            let whole = self.is_whole(part, &blocks);
+            (part.to_string(), blocks, whole)
+        };
+        parts.into_iter().map(held).collect()
+    }
+
     /// The part a node of the program lies in: the first where the graph does not say.
     fn part_of(&self, n: &'g Node) -> &str {
         let first = || self.units.tops.first().map_or("", |(part, _)| part.as_str());
