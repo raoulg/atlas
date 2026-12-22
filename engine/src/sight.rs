@@ -1,5 +1,6 @@
-//! What a picture has in sight: the fibers it keeps and the boxes it opens (`design.md` §1, "A
-//! view is data"). The fibers are the route, the kind of route, the part, the packages in focus
+//! What a picture has in sight: the question it asks, the fibers it keeps and the boxes it opens (`design.md` §1, "A
+//! view is data"). The question is what flows, the flowchart, or what uses what, the outline (`outline`; `mathematics.md`,
+//! "Outline"), and both are asked of one place. The fibers are the route, the kind of route, the part, the packages in focus
 //! and, in the overview, the code that is no test code unless `tests` keeps it; the boxes opened are an order ideal of each forest the code is read into (parts into packages,
 //! a route's steps into their bodies, families into their members, a place into the places it
 //! stands for, a directory into its files). The page applies the fibers first, then the quotients
@@ -7,9 +8,9 @@
 //! picture is a link; `atlas-code view --view`, `atlas-code mcp`'s `view` and `look` hand a page the sight an
 //! agent wrote.
 //!
-//! Its serde form is the page's: `{route, kind, part, focus, tests, errors, receivers, compact, open: {parts, units, steps,
-//! functions, families, places, dirs, classes, bases, flat, libraries}}`, every member optional, an empty one left out: what no
-//! member names is closed. A member the page does not know is refused, so that a sight misspelt is said, not drawn as no
+//! Its serde form is the page's: `{outline, route, kind, part, focus, tests, errors, receivers, compact, open: {parts, units,
+//! steps, functions, families, places, dirs, classes, bases, flat, libraries}}`, every member optional, an empty one left out:
+//! what no member names is closed, and a sight without `outline` is of the flowchart. A member the page does not know is refused, so that a sight misspelt is said, not drawn as no
 //! sight at all; but `closed`, which a link can hold, is read and says nothing.
 
 use std::collections::BTreeSet;
@@ -23,6 +24,11 @@ use crate::model::EntryKind;
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Sight {
+    /// The outline of the place `part` and `focus` name, instead of its flowchart: its blocks and what uses what among them,
+    /// those of `open.parts` and `open.units` opened into their own (`mathematics.md`, "Outline"). It reads `tests` too; a
+    /// route and a kind of route are fibers of the flowchart, and so are the other folds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub outline: bool,
     /// One route, by its entry's id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub route: Option<String>,
@@ -33,7 +39,7 @@ pub struct Sight {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
     /// What is in focus: a package by its id, a class or a base class by its block (`cls:…`, `fam:…`). A package that is no
-    /// block of the picture (a part's own package) names the blocks it is made of.
+    /// block of the picture (a part's own package) names the blocks it is made of, and so does a part by its id.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub focus: BTreeSet<String>,
     /// The overview keeps the test code. Without it, the overview is the fiber of the code that is no
@@ -150,6 +156,10 @@ mod tests {
         assert_eq!((kind.kind, kind.focus.len()), (Some(EntryKind::Cli), 1), "a set holds a package once");
         let compact = r#"{"route":"fixture.cli.build","compact":true}"#;
         assert_eq!(serde_json::to_string(&compact.parse::<Sight>().unwrap()).unwrap(), compact, "a route drawn compact says so");
+        let outline = r#"{"outline":true,"focus":["a"],"open":{"units":["a.b"]}}"#;
+        assert_eq!(serde_json::to_string(&outline.parse::<Sight>().unwrap()).unwrap(), outline, "an outline says so");
+        let flowchart: Sight = r#"{"focus":["a"],"open":{"units":["a.b"]}}"#.parse().unwrap();
+        assert!(!flowchart.outline, "a sight that does not say which is of the flowchart");
     }
 
     /// A box is closed where `open` does not name it, so a link that names what is closed is the link without it.

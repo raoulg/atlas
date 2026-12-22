@@ -705,18 +705,18 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// The folders of each of the `projects` of `repo` whose picture is another in the whole than where their project is read
-/// alone, with the difference. Each reading draws the view the folder opens on, in the whole the one that names its part;
+/// alone, with the difference. Each reading draws the folder as it stands in the flowchart, in the whole by the view that names its part;
 /// the whole holds a name that two parts hold under where each lies, and says it so.
 fn drawn_otherwise(repo: &Path, projects: &[&str]) -> Vec<String> {
     use atlas_engine::sight::Sight;
-    use atlas_engine::story::{start, Start};
+    use atlas_engine::story::{Start, Starts};
     let read = |dir: &Path| parts::analyze_repo(&[dir.to_path_buf()], &Options::default()).expect("reads the program");
     let whole = read(repo);
     assert_eq!(whole.parts.len(), projects.len(), "{}: {:?}", repo.display(), whole.parts.iter().map(|p| &p.id).collect::<Vec<_>>());
-    // the view a folder opens on, none where it is a route
+    // the view a folder is in the flowchart, none where it is a route
     let opens = |g: &atlas_engine::Graph, folder: &Path| {
         let folder = std::fs::canonicalize(folder).unwrap();
-        match start(g, &|f| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&folder)), false) {
+        match Starts::of(g).flowchart(&|f| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&folder)), false) {
             Start::View(view) | Start::Box { view, .. } => Some(view),
             Start::Overview => Some(Sight::default()),
             Start::Route(_) => None,

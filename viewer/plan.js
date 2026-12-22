@@ -569,7 +569,9 @@ const blocksNamed = name => {
     const kids = unitsBelow(u), found = kids.flatMap(blocks);
     return kids.length && kids.every((k, i) => found[i] === k) ? [u] : found;
   };
-  return [...new Set(UNITS.tops.flatMap(([, us]) => us.flatMap(blocks)))];
+  const found = [...new Set(UNITS.tops.flatMap(([, us]) => us.flatMap(blocks)))];
+  // a part goes by its manifest's name, which its code need not
+  return found.length ? found : UNITS.tops.find(([part]) => part === name)?.[1] || [];
 };
 const focusBlocks = () => new Set([...V.focus].flatMap(blocksNamed));
 const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
@@ -3635,7 +3637,8 @@ const outsideOf = (ids, tests) => {
 // the blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program
 const outlinePlace = () => {
   const isPart = n => CUT.parts[`part:${n}`];
-  const named = [...new Set([...V.focus].flatMap(n => (isPart(n) ? [`part:${n}`] : blocksNamed(n).map(b => b.replace(/^cls:/, "")))))].filter(b => CUT.known.has(b));
+  // a name that is a part's is the part, but inside that part, where it is the module of that name
+  const named = [...new Set([...V.focus].flatMap(n => (isPart(n) && V.part !== n ? [`part:${n}`] : blocksNamed(n).map(b => b.replace(/^cls:/, "")))))].filter(b => CUT.known.has(b));
   const asked = named.length ? named : isPart(V.part) ? [`part:${V.part}`] : null;
   const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
   return {...level, asked, rest: outsideOf(level.blocks, level.tests)};

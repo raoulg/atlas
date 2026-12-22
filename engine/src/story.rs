@@ -77,8 +77,8 @@ pub fn folder_route(g: &Graph, inside: &dyn Fn(&str) -> bool) -> Option<String> 
 pub enum Start {
     /// A route, by the id of its entry.
     Route(String),
-    /// A view of the program: the fiber over one of its parts, the focus on the blocks the place holds, or the one and then
-    /// the other.
+    /// A view of the program: the outline of a place, or in the flowchart the fiber over one of its parts, the focus on the
+    /// blocks the place holds, or the one and then the other.
     View(Sight),
     /// A box pointed at, in the view it stands in: the overview, of the program or of one part.
     Box { view: Sight, at: String },
@@ -153,14 +153,46 @@ impl<'g> Starts<'g> {
     }
 
     /// Where the reading of the place whose files `inside` holds starts. A folder and a file alike open on the module their
-    /// scripts run (`folder_route`), and a file that runs none on the route of an entry it defines, one that is run from the
-    /// file (an export is a route into the package from outside). Else a place opens on the view of its blocks, the coarsest
+    /// scripts run (`folder_route`). Else a folder opens on its outline (`outline`), which says what each of its blocks is for
+    /// and which uses which, and a file, which is one piece of the program, where it stands in the flowchart (`flowchart`).
+    pub fn at(&self, inside: &dyn Fn(&str) -> bool, file: bool) -> Start {
+        match folder_route(self.g, inside).filter(|_| !file) {
+            Some(route) => Start::Route(route),
+            None if file => self.flowchart(inside, true),
+            None => Start::View(self.outline(inside)),
+        }
+    }
+
+    /// The outline of the folder whose files `inside` holds: of the program where it holds all of it or no code, of a part where
+    /// it holds all of that one, else of the coarsest blocks that lie wholly inside it, with the rest of the program around
+    /// them. It is the place the flowchart of the folder is a focus on, so that going from the one to the other keeps the place.
+    pub fn outline(&self, inside: &dyn Fn(&str) -> bool) -> Sight {
+        let (held, tops) = (self.held(inside), &self.units.tops);
+        let of = match held.as_slice() {
+            [(part, blocks, whole)] => {
+                let of = if *whole { vec![] } else { blocks.clone() };
+                let focus = self.focus(&of, false).unwrap_or_else(|| Sight { focus: of.into_iter().collect(), ..Sight::default() });
+                Sight { part: (tops.len() > 1).then(|| part.clone()), ..focus }
+            }
+            parts if parts.len() == tops.len() && parts.iter().all(|(.., whole)| *whole) => Sight::default(),
+            parts => {
+                let of = parts.iter().flat_map(|(part, blocks, whole)| if *whole { vec![part.clone()] } else { blocks.clone() });
+                Sight { focus: of.collect(), ..Sight::default() }
+            }
+        };
+        Sight { outline: true, ..of }
+    }
+
+    /// Where the place whose files `inside` holds stands in the flowchart, on which the picture of two readings opens, whose
+    /// outline is not derived. A folder and a file alike open on the module their scripts run (`folder_route`), and a file that
+    /// runs none on the route of an entry it defines, one that is run from the file (an export is a route into the package from
+    /// outside). Else a place opens on the view of its blocks, the coarsest
     /// that lie wholly inside it, looked for from the parts down (`mathematics.md`, "One fine plan, every picture its image",
     /// the focus): a folder that holds all of a part on that part, a place with some of the code of one part on the focus on
     /// its blocks in it, and one with code of several parts on the overview, whose boxes the parts are. A place whose blocks
     /// run nothing is no focus: it is pointed at in the overview, a file at the module it is and a folder at the box of its
     /// block where that is one.
-    pub fn at(&self, inside: &dyn Fn(&str) -> bool, file: bool) -> Start {
+    pub fn flowchart(&self, inside: &dyn Fn(&str) -> bool, file: bool) -> Start {
         if let Some(route) = folder_route(self.g, inside) {
             return Start::Route(route);
         }

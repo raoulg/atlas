@@ -100,7 +100,7 @@ svg#canvas:active{cursor:grabbing}
 #legend .k.wrap{display:flex;flex-wrap:wrap;gap:3px 10px}
 #legend svg{overflow:visible}
 #hint{position:absolute;right:14px;bottom:14px;font-size:11px;color:var(--ink-3)}
-#hint button{all:unset;cursor:pointer;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
+#hint button{all:unset;pointer-events:auto;cursor:pointer;color:var(--ink-2);text-decoration:underline;text-underline-offset:2px}
 #hint button:hover{color:var(--ink)}
 /* every key and click, on a card over the picture */
 #keys{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:color-mix(in oklab, var(--bg) 55%, transparent);z-index:40}
@@ -397,7 +397,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
     <div id="resizer" title="drag to resize the inspector"></div>
     <div id="legend"></div>
-    <div id="hint"><kbd>shift</kbd>-click a package: focus · double-click: pin · <kbd>space</kbd>: code · <button id="keyshelp" type="button">? more</button></div>
+    <div id="hint"><kbd>shift</kbd>-click <span id="shiftclick">a package: focus</span> · double-click: pin · <kbd>space</kbd>: code · <button id="keyshelp" type="button">? more</button></div>
   </main>
   <aside id="inspector"><div class="empty"><b>Nothing selected</b>Click a module, a class or a function.<br>Hover a block to see what it talks to.</div></aside>
   <div id="keys" role="dialog" aria-label="keys and clicks" hidden><div class="card">
@@ -405,6 +405,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <div class="sub">what the page does not show by itself</div>
     <dl>
       <dt><kbd>shift</kbd>-click a package</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
+      <dt><kbd>shift</kbd>-click a block</dt><dd>its flowchart: the same place, asked what flows (Outline)</dd>
       <dt>double-click a box</dt><dd>pin its lines; a second box adds its own. In the Type lattice: light its values in the Flowchart</dd>
       <dt>double-click empty space · <kbd>Esc</kbd></dt><dd>let go of the pinned lines</dd>
       <dt><kbd>space</kbd> over a box</dt><dd>its details and code over the picture; <kbd>space</kbd>, <kbd>Esc</kbd> or a click on the picture puts them away</dd>
@@ -1982,7 +1983,7 @@ async function renderOutline(mine) {
   OUTLINE = {...O, cards, links};
   const said = k => cards.get(k).title;
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = `Outline · ${outlineTitle(O)}`;
-  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = [orderSaid(O), `${[...O.blocks.values()].some(b => b.opens) ? "click a block to open it, " : ""}shift-click it for its flowchart, point at a line for the names it uses`].filter(Boolean).join(" · ");
+  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = [orderSaid(O), `${[...O.blocks.values()].some(b => b.opens) ? "click a block to open it, " : ""}shift-click it for its flowchart`].filter(Boolean).join(" · ");
   const fg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
   const within = (x, f) => { for (let p = parentOf.get(x); p && p !== "root"; p = parentOf.get(p)) if (p === f) return true; return false; };
   // pointing at a block or at the title of an opened one lights its lines and what is at their other ends
@@ -2074,9 +2075,17 @@ const outlineSteps = () => {
   for (const id of through.filter(id => !asked?.includes(id))) if (lastBlock(id) !== D.root) steps.push([lastBlock(id), "the only block here: the outline opens on what stands in it", () => {}]);
   return steps;
 };
+// the package a focus is all of: what stands in it goes by its name; none where the focus is of less, or of more
+const packageOfFocus = () => {
+  const around = [...V.focus].sort()[0]?.split(".").slice(0, -1).join(".");
+  if (V.focus.size < 2 || !around) return null;
+  const held = focusBlocks(), all = blocksNamed(around);
+  return all.length === held.size && all.every(b => held.has(b)) ? around : null;
+};
 const outlineTitle = O => {
-  const {asked, through} = O.place;
-  if (asked) return V.focus.size ? [...V.focus].sort().map(n => (/^cls:/.test(n) ? lastName(n.slice(4)) : lastName(n))).join(", ") : V.part;
+  const {asked, through} = O.place, names = [...V.focus].map(n => n.replace(/^cls:/, "")).sort(), whole = packageOfFocus();
+  if (whole) return lastName(whole);
+  if (asked) return names.length ? names.map(lastName).join(", ") : V.part;
   return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
 };
 const lastBlock = id => (id.startsWith("part:") ? id.slice(5) : lastName(id));
@@ -2091,6 +2100,9 @@ function toFlowchart(id) {
   V.route = null; V.kind = null;
   if (id.startsWith("part:")) { V.part = id.slice(5); V.focus.clear(); }
   else { const names = byId.get(id)?.kind === "class" ? ["cls:" + id] : [id, id.replace(/\$$/, "")]; V.focus = new Set([names.find(n => blocksNamed(n).length) || names[0]]); }
+  // what was opened in the block stays open, what was opened beside it is not in this picture
+  const all = [...focusBlocks()], inBlock = u => (V.focus.size ? all.some(b => idStandsIn(u, b)) : partOfUnit(u) === V.part);
+  for (const id of [...V.open.units]) if (!inBlock(id)) V.open.units.delete(id);
   entrySel.value = V.part ? "part:" + V.part : "";
   turnTo("plaat"); render(); focusPanel();
 }
@@ -2204,7 +2216,9 @@ function crumbs() {
   if (V.kind && !outlined) steps.push([`all ${KIND_LABEL[V.kind]} routes`, "every route of this kind", () => { V.route = null; V.open.steps.clear(); entrySel.value = "kind:" + V.kind; }]);
   if (outlined) ; else if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
   else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
-  const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort() : []) : !V.route ? [...V.focus].sort() : [];
+  const whole = outlined && packageOfFocus();
+  if (whole) steps.push([lastName(whole), "all that stands in it", () => {}]);
+  const focus = outlined ? (V.focus.size > 1 && !whole ? [...V.focus].sort() : []) : !V.route ? [...V.focus].sort() : [];
   if (focus.length === 1) {
     for (const u of [...(FOCUS.above.get(focus[0]) || [])].reverse()) steps.push([unitLabel(u), `focus on ${unitLabel(u)}`, () => { V.focus = new Set([u]); }]);
     steps.push([unitLabel(focus[0]), "in focus", () => {}]);
@@ -2590,12 +2604,31 @@ async function lightIn(id) {
   if (await shown()) return;
   for (const r of routes.slice(0, 8)) if (await shown(r)) return;
 }
+// in the outline a symbol is found at its block: the package, the module or the class it is, or the one it is written in. The
+// blocks around it open; one the place does not hold is found in the whole program. It says which box that is
+async function jumpToBlock(n) {
+  const of = n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module;
+  if (testCode(n)) V.tests = true;
+  for (let level = 0; level < 64; level++) {
+    const O = outlineOf(), own = [...O.frames.values()].find(F => F.id === of && F.key), b = [...O.blocks.values()].find(b => !b.rest && b.holds.some(h => idStandsIn(of, h) || h === of + "$"));
+    if (own || (b && (b.id === of || !b.opens || !CUT.known.has(of)))) {
+      const key = own ? own.key : b.key;
+      await render();
+      select(n.id);
+      setTimeout(() => centre(key), SETTLED);
+      return key;
+    }
+    if (b) openOutline(b.id);
+    else if (V.focus.size || V.part) { V.focus.clear(); V.part = null; entrySel.value = ""; plaatFit = true; } else return null;
+  }
+}
 // jumping to a symbol opens the way to it and centres on it. A package is found in the overview.
 // In a route a class is its box, which stands in its family until the family is opened, else the
 // call that builds it. A symbol the view does not hold is shown in the first route that reaches
 // it, else in a route of its own; what was opened looking for it in this view closes again.
 async function jumpTo(n) {
   select(n.id);
+  if (view === "outline" && CUT) return jumpToBlock(n);
   if (view !== "plaat") return centre(n.id);
   if (nowhere()) V.route = null;
   const kept = Object.fromEntries(Object.entries(V.open).map(([k, s]) => [k, new Set(s)]));
@@ -2662,6 +2695,7 @@ async function render() {
   hideAsks();
   shownUnits = new Set();
   entrySel.style.display = isPicture() ? "" : "none";
+  document.getElementById("shiftclick").textContent = view === "outline" ? "a block: its flowchart" : "a package: focus";
   scene.node().classList.toggle("outline", view === "outline");
   sayDensity();
   crumbs();
@@ -2837,13 +2871,14 @@ async function point(at) {
   const find = () => (a
     ? scene.node().querySelector(`path[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`)
     : scene.node().querySelector(`[data-id="${CSS.escape(at)}"]`));
-  if (!a && !find() && byId.has(at)) await jumpTo(byId.get(at));
-  const target = find();
+  let to = null;
+  if (!a && !find() && byId.has(at)) to = await jumpTo(byId.get(at));
+  const target = (view === "outline" && to && PICTURE.boxes.get(to)) || find();
   if (!target) return;
   if (!a && byId.has(at)) select(at);
   target.classList.remove("pointed"); void target.getBBox(); target.classList.add("pointed");
   setTimeout(() => target.classList.remove("pointed"), 2400);
-  if (!a && !lessonEmbed) setTimeout(() => centre(at), SETTLED);
+  if (!a && !to && !lessonEmbed) setTimeout(() => centre(at), SETTLED);
 }
 // A served reading installs its own model and event handlers; the view survives a new reading.
 let back = null;

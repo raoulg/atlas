@@ -465,8 +465,8 @@ fn facts(root: &Path, graph: &atlas_engine::model::Graph, places: &Places) -> Fa
 /// Where the reading of each file the graph defines something in starts, and of each folder around one of those or of
 /// the `listed` files, by its path from `root`: what `atlas-code view <path>` opens (`Places::start`), a route by its entry, or a view, or a box pointed at in
 /// one. The tree is of every part of the repository, so a view names the part it is of where there are several; the
-/// command line reads the project the path lies in, and has no part to name. A folder that opens on the overview is left
-/// out, as the listing's root is.
+/// command line reads the project the path lies in, and has no part to name. Of two readings drawn as one, a folder that opens
+/// on the overview is left out, as the listing's root is.
 fn starts(root: &Path, places: &Places, facts: &Facts, listed: &Stamps) -> Starts {
     let files = facts.keys().map(PathBuf::from).chain(listed.keys().filter(|p| p.is_relative()).cloned());
     let around = files.flat_map(|f| f.ancestors().skip(1).filter(|d| !d.as_os_str().is_empty()).map(slashed).collect::<Vec<_>>());

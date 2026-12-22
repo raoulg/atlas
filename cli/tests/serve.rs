@@ -675,8 +675,8 @@ fn a_click_on_a_place_in_the_tree_opens_what_view_opens_for_it() {
     let _ = std::fs::remove_dir_all(&top);
 }
 
-/// Where a place opens: a route, a view and a box pointed at, each left out where there is none, the view too where it is
-/// the overview.
+/// Where a place opens: a route, a view and a box pointed at, each left out where there is none, the view too where it says
+/// nothing.
 fn opening(route: &Value, view: &Value, at: &Value) -> Value {
     let said = |v: &Value| !v.is_null() && *v != json!({});
     [("route", route), ("view", view), ("at", at)].into_iter().filter(|(_, v)| said(v)).map(|(k, v)| (k.to_string(), v.clone())).collect()
@@ -735,9 +735,8 @@ fn subjects() -> PathBuf {
 
 /// A click on any folder of a program opens what `atlas-code view <folder>` opens (`docs/reference/mathematics.md`,
 /// "One fine plan, every picture its image", the focus): both read the folder as a place in its program and start it at
-/// its coarsest blocks (`story::start`), a package, a package in a package, a folder of packages and one of scripts
-/// alike. A package of types alone opens on its box; a folder without code, and one that holds all of the program, on the
-/// overview: the tree lists no start for them, and the page names no view.
+/// the outline of its coarsest blocks (`story::start`), a package, a package in a package, a folder of packages, one of
+/// scripts and one of types alike; a folder without code, and one that holds all of the program, on the outline of the whole.
 #[test]
 fn a_click_on_a_folder_opens_what_the_command_line_opens() {
     let top = std::env::temp_dir().join(format!("atlas-serve-{}-folders", std::process::id()));
@@ -749,9 +748,14 @@ fn a_click_on_a_folder_opens_what_the_command_line_opens() {
         for (place, (clicked, viewed)) in &opened {
             assert_eq!(clicked, viewed, "{language}/{side}/{place}: the click and the command line open one view");
         }
-        assert_eq!(opened["src"].0["view"].is_object(), side == "clean", "{language}/{side}: the shortcut's `src` is the whole program");
-        let model = opened.iter().find(|(place, _)| place.ends_with("/model")).map(|(_, (clicked, _))| clicked);
-        assert_eq!(model.map(|m| m["at"].is_string()), (side == "clean").then_some(true), "{language}/{side}: the types are a box");
+        for (place, (clicked, _)) in &opened {
+            assert_eq!(clicked["view"]["outline"], true, "{language}/{side}/{place} opens on its outline: {clicked}");
+        }
+        let of_blocks = |place: &str| opened[place].0["view"]["focus"].is_array();
+        assert!(!of_blocks("data"), "{language}/{side}: a folder without code is no place in the program");
+        assert_eq!(of_blocks("src"), side == "clean", "{language}/{side}: the shortcut's `src` is the whole program");
+        let model = opened.keys().find(|place| place.ends_with("/model")).map(|place| of_blocks(place));
+        assert_eq!(model, (side == "clean").then_some(true), "{language}/{side}: a package of types is a place too");
     }
     let _ = std::fs::remove_dir_all(&top);
 }
@@ -760,8 +764,8 @@ fn a_click_on_a_folder_opens_what_the_command_line_opens() {
 /// plan, every picture its image", the focus), so the click opens the command line's view with the part named. The tree is
 /// of the whole repository, and the command line reads the one project the folder lies in, by the names it has alone: where
 /// two parts hold one name, the whole holds each under where its part lies. A folder that is a part opens on that part
-/// alone, one inside a part on the focus in it, and one that holds several on the overview, where the command line, which
-/// reads those, opens too. Asked of two Python projects, of a project in each of two languages, and of a project in
+/// alone, one inside a part on its blocks in it, and one that holds every part on the whole program, where the command line,
+/// which reads those, opens too. Asked of two Python projects, of a project in each of two languages, and of a project in
 /// another, whose part requests its routes.
 #[test]
 fn a_click_in_a_repository_of_parts_opens_the_command_lines_view_with_the_part_named() {
@@ -817,7 +821,8 @@ fn a_click_in_a_repository_of_parts_opens_the_command_lines_view_with_the_part_n
         }
         assert!(alone > 1 && (focused > 1 || name == "joined"), "{name}: folders that are a part and folders in one: {opened:?}");
         if name != "joined" {
-            assert_eq!(opened["services"], (json!({}), json!({})), "{name}: a folder of several parts opens on the overview");
+            let whole = json!({"view": {"outline": true}});
+            assert_eq!(opened["services"], (whole.clone(), whole), "{name}: a folder of every part opens on the whole program");
         }
     }
     let _ = std::fs::remove_dir_all(&top);

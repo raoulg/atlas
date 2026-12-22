@@ -72,7 +72,7 @@ fn a_page_holds_what_check_finds() {
         }
         // what the page holds beside the graph: what Atlas derives from it, and where the page opens
         let g = page.as_object_mut().unwrap();
-        for k in ["flow", "uses", "findings", "open", "view"] {
+        for k in ["flow", "uses", "outline", "findings", "open", "view"] {
             g.remove(k);
         }
         assert!(Value::Object(g.clone()) == analyzed(repo), "{repo}: the page draws the graph `atlas-code analyze` reads");
@@ -182,9 +182,9 @@ fn files_below(dir: &std::path::Path) -> Vec<PathBuf> {
 }
 
 /// A file of a revision is asked about by its place in the tree, wherever the revision was read from
-/// (`docs/reference/mathematics.md`, "One fine plan, every picture its image", the focus). So a diff opens where the
-/// reading of the same folder starts: the root on the overview, and each folder on the view it opens without a diff, where
-/// the two revisions have the same modules. A folder whose module was deleted holds that module, which one revision has
+/// (`docs/reference/mathematics.md`, "One fine plan, every picture its image", the focus). So a diff opens at the place the
+/// folder is without one, where the two revisions have the same modules: the folder is asked its outline, and a comparison,
+/// whose outline is not derived, its flowchart, on the same blocks; the root on the whole program. A folder whose module was deleted holds that module, which one revision has
 /// and the tree does not: it is among the blocks in focus, and never in the rest. Asked of a diff with the working tree
 /// and of one of two commits.
 #[test]
@@ -221,10 +221,19 @@ fn a_diff_opens_where_the_folder_does() {
         assert_eq!(page["diff"].is_object(), !range.is_empty(), "{folder} {range:?}");
         json!([page["open"], page["view"], page["at"]])
     };
+    // the blocks a page is of: those in focus, or the one it points at; none for the whole program
+    let place = |opens: &Value| match (&opens[1]["focus"], &opens[2]) {
+        (Value::Null, Value::Null) => json!([]),
+        (Value::Null, at) => json!([at]),
+        (focus, _) => focus.clone(),
+    };
     let ranges: [&[&str]; 2] = [&["--since", "HEAD~1"], &["--since", "HEAD~1", "--until", "HEAD"]];
     for range in ranges {
         for folder in ["", "src/shop", "src/shop/stock", "src/shop/model", "src/shop/sales", "src/shop/sales/price", "tools", "data"] {
-            assert_eq!(opens(folder, range), opens(folder, &[]), "{folder:?} {range:?}: the diff opens where the folder does");
+            let (diff, alone) = (opens(folder, range), opens(folder, &[]));
+            assert_eq!(alone[1]["outline"], true, "{folder:?} opens on its outline");
+            assert_eq!(diff[1]["outline"], Value::Null, "{folder:?} {range:?}: a comparison opens in the flowchart");
+            assert_eq!(place(&diff), place(&alone), "{folder:?} {range:?}: the diff opens where the folder does");
         }
         assert_eq!(opens("", range), json!([null, null, null]), "{range:?}: the root opens on the overview");
     }
@@ -247,7 +256,7 @@ fn a_diff_opens_where_the_folder_does() {
 
 /// A folder of the project with no file in its reading is no place in the picture: the command says so by the folder's
 /// name, with the rule that leaves its files out, and draws no other page in its place. A folder with files and no code is
-/// read, and opens on the overview.
+/// read, and opens on the whole program.
 #[test]
 fn a_folder_the_reading_leaves_out_is_refused_by_name() {
     let repo = scratch("left-out");

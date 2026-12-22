@@ -1,8 +1,9 @@
 //! The outline the page draws, held to the engine's (docs/reference/mathematics.md, "Outline"). The page takes the quotient
 //! itself, from the finest cut the engine hands it (`outline::Cut`), so that opening a block needs no server: `outlineOf` in
 //! `viewer/plan.js`, run in node (`outlines.mjs`). Every program under `pairs` and `plans` is asked, for the program, for each
-//! of its folders, and for the sets of open blocks reached by opening one block after another: each block, each line and the
-//! order in each frame are those of `Outline::of`.
+//! of its blocks, and for the sets of open blocks reached by opening one block after another: each block, each line and the
+//! order in each frame are those of `Outline::of`. And each folder on the disk opens on the outline `atlas-code outline` tells
+//! of it (`Hierarchy::folder`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,8 @@ use std::sync::OnceLock;
 
 use atlas_engine::outline::{Block, Blocks, Cut, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
+use atlas_engine::sight::Sight;
+use atlas_engine::story::{Start, Starts};
 use atlas_engine::{flow, Graph, Options};
 use serde_json::{json, Value};
 
@@ -217,16 +220,20 @@ fn through(h: &Hierarchy, g: &Graph, level: Blocks) -> Blocks {
     }
 }
 
-/// What stands in the block `id`; a block that holds nothing but itself is the one block of its place.
+/// What stands in the block `id`.
 fn inside(h: &Hierarchy, g: &Graph, id: &str) -> Place {
     let level = within(h, g, id).unwrap_or_else(|e| panic!("{id}: {e}"));
-    let mut inside = Place::of(through(h, g, level), false);
-    if let [one] = inside.blocks.as_mut_slice() {
+    itself(Place::of(through(h, g, level), false), id)
+}
+
+/// A block `id` that holds nothing but its own code is the one block of its place.
+fn itself(mut place: Place, id: &str) -> Place {
+    if let [one] = place.blocks.as_mut_slice() {
         if one.holds == [format!("{id}$")] {
             *one = Block { name: id.to_string(), holds: vec![id.to_string()] };
         }
     }
-    inside
+    place
 }
 
 /// The parts of a program of several.
@@ -264,6 +271,10 @@ fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
     if page["blocks"] != blocks {
         let (a, b) = (page["blocks"].as_object()?, blocks.as_object()?);
         let differs = a.keys().chain(b.keys()).find(|k| a.get(*k) != b.get(*k))?;
+        let (theirs, ours) = (a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
+        if theirs != ours {
+            return Some(format!("blocks: the page has {theirs:?}, the engine {ours:?}"));
+        }
         return Some(format!("block `{differs}`: the page says {}, the engine {}", json!(a.get(differs)), json!(b.get(differs))));
     }
     let theirs = json!(sorted(page["lines"].as_array()?.clone()));
@@ -347,6 +358,57 @@ fn the_outline_the_page_draws_is_the_engines() {
         faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
     );
     assert!(opened > 200, "{opened} blocks opened in {views} views");
+}
+
+/// The folders the program's files lie in, but for those above them all.
+fn folders(g: &Graph) -> BTreeSet<PathBuf> {
+    let files: Vec<&Path> = g.nodes.iter().filter(|n| !n.library && !n.file.is_empty()).map(|n| Path::new(&n.file)).collect();
+    let above = |d: &&Path| !d.as_os_str().is_empty() && !files.iter().all(|f| f.starts_with(d));
+    files.iter().flat_map(|f| f.ancestors().skip(1)).filter(above).map(Path::to_path_buf).collect()
+}
+
+/// A folder is one place, whichever way it is asked about: the outline a page opens on for it (`Starts::outline`) is the one
+/// `atlas-code outline` tells of it, of the same blocks with the same rest around them, but that the page passes through a
+/// level of one block. Going on to the flowchart keeps the place: where the folder is a focus there, its outline is of those
+/// blocks, in the same part.
+#[test]
+fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
+    let (mut asked, mut focused) = (vec![], 0);
+    for (name, g) in graphs() {
+        let (h, starts) = (Hierarchy::of(g), Starts::of(g));
+        let mut views: Vec<(Value, Opened)> = vec![];
+        for folder in folders(g) {
+            let lies = |f: &str| Path::new(f).starts_with(&folder);
+            let view = starts.outline(&lies);
+            if let Start::View(flowchart) = starts.flowchart(&lies, false) {
+                assert_eq!(
+                    Sight { outline: true, ..flowchart },
+                    view,
+                    "{name}: {}: the flowchart of the folder is of its place",
+                    folder.display()
+                );
+                focused += 1;
+            }
+            let level = through(&h, g, h.folder(&lies));
+            let are_parts = level.of().is_empty() && !parts(g).is_empty();
+            let of = level.of().to_string();
+            let place = Place::of(level, are_parts);
+            let place = if view.focus.is_empty() { place } else { itself(place, &of) };
+            views.push((serde_json::to_value(&view).expect("a view is data"), Opened { place, open: BTreeMap::new() }));
+        }
+        asked.push((name, g, views));
+    }
+    let questions: Vec<(&Graph, Vec<Value>)> =
+        asked.iter().map(|(_, g, views)| (*g, views.iter().map(|(v, _)| v.clone()).collect())).collect();
+    let mut faults = vec![];
+    for ((name, g, views), answers) in asked.iter().zip(drawn(&questions)) {
+        for ((view, place), answer) in views.iter().zip(&answers) {
+            faults.extend(broken(g, place, answer).map(|why| format!("{name} {view}: {why}")));
+        }
+    }
+    let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} folders open on another outline than the text tells:\n{shown}", faults.len());
+    assert!(focused > 20, "{focused} folders are a focus");
 }
 
 /// What the picture says by where a thing stands is what the outline says: in every frame the layers of the order stand one below

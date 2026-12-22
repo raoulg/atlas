@@ -3677,7 +3677,7 @@ fn a_folder_opens_on_the_outer_module() {
 /// A folder and a file open where their reading starts (`story::start`), the file as a folder of one. A lesson whose head
 /// is a module of its own opens on that module from its folder and from the file that defines and runs it, and its study,
 /// which defines no module, on its own script. A lesson that builds its head in place names no module: its folder opens
-/// on the overview and its file on its script, so the picture shows that the code gives the head no name.
+/// on its outline and its file on its script, so the picture shows that the code gives the head no name.
 #[test]
 fn a_lesson_opens_on_the_module_its_code_names() {
     use atlas_engine::story::{start, Start};
@@ -3696,7 +3696,7 @@ fn a_lesson_opens_on_the_module_its_code_names() {
         Start::Route("exercises.study".into()),
         "a file that defines no module opens on its script"
     );
-    assert_eq!(at("inline", "exercises"), Start::Overview, "a head built in place is no module to open on");
+    assert!(matches!(at("inline", "exercises"), Start::View(view) if view.outline), "a head built in place is no module to open on");
     assert_eq!(at("inline", "exercises/designs.py"), Start::Route("exercises.designs".into()));
 }
 

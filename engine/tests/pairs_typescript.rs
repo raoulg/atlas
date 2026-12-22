@@ -2253,11 +2253,11 @@ fn a_package_of_types_opens_on_its_box() {
     common::a_package_of_types_opens_on_its_box("typescript", "src/model");
 }
 
-/// A folder is pointed at where one box is all of it: of two modules of types side by side in it neither is, and a folder
-/// of constants alone defines nothing a block is made of. Both open on the overview (`docs/reference/mathematics.md`, the focus).
+/// In the flowchart a folder is pointed at where one box is all of it: of two modules of types side by side in it neither is, and
+/// a folder of constants alone defines nothing a block is made of. Both stand in the overview (`docs/reference/mathematics.md`, the focus).
 #[test]
 fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
-    use atlas_engine::story::{start, Start};
+    use atlas_engine::story::{Start, Starts};
     let dir = std::env::temp_dir().join(format!("atlas-types-side-by-side-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for (file, text) in [
@@ -2275,7 +2275,7 @@ fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
     assert!(g.node("shop.tools.bill.bill").is_some() && g.node("shop.limits.most").is_some(), "the code around the types is read");
     let started = |place: &str| {
         let place = std::fs::canonicalize(dir.join(place)).unwrap();
-        start(&g, &|f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place)), place.is_file())
+        Starts::of(&g).flowchart(&|f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place)), place.is_file())
     };
     assert!(matches!(started("src/goods.ts"), Start::Box { .. }), "one module of types is one box");
     assert_eq!(started("src"), Start::Overview, "two modules of types are two boxes");

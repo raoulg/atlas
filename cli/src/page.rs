@@ -222,6 +222,8 @@ pub(crate) struct Places<'g> {
     graph: &'g Graph,
     lies: HashMap<&'g str, PathBuf>,
     starts: Starts<'g>,
+    /// The graph is the union of two readings, whose outline is not derived: each place opens in its flowchart.
+    compared: bool,
 }
 
 impl<'g> Places<'g> {
@@ -233,7 +235,7 @@ impl<'g> Places<'g> {
         for n in graph.nodes.iter().filter(|n| !n.library && !n.file.is_empty()) {
             lies.entry(n.file.as_str()).or_insert_with(|| tree.place(&n.file));
         }
-        Places { graph, lies, starts: Starts::of(graph) }
+        Places { graph, lies, starts: Starts::of(graph), compared: compared.is_some() }
     }
 
     /// Where a file its nodes name lies in the tree; none for a library's.
@@ -242,14 +244,22 @@ impl<'g> Places<'g> {
     }
 
     /// Where the reading of `place` starts, a file or a folder as the file system resolves it. A folder without code
-    /// opens on the overview of the part it lies in, as one whose code runs nothing does; most folders of a repository
-    /// hold none, so that is asked first.
+    /// opens on the part it lies in; most folders of a repository hold none, so that is asked first.
     pub(crate) fn start(&self, place: &Path, file: bool) -> Start {
         if !file && !self.lies.values().any(|f| f.starts_with(place)) {
-            let part = self.part_around(place).map(|part| Sight { part: Some(part), ..Sight::default() });
-            return part.map_or(Start::Overview, Start::View);
+            let view = Sight { part: self.part_around(place), ..self.whole() };
+            return if view == Sight::default() { Start::Overview } else { Start::View(view) };
         }
-        self.starts.at(&|f| self.place(f).is_some_and(|f| f.starts_with(place)), file)
+        let inside = |f: &str| self.place(f).is_some_and(|f| f.starts_with(place));
+        match self.compared {
+            true => self.starts.flowchart(&inside, file),
+            false => self.starts.at(&inside, file),
+        }
+    }
+
+    /// The view a page opens in that is asked for no place: the outline of the program, and of two readings their flowchart.
+    pub(crate) fn whole(&self) -> Sight {
+        Sight { outline: !self.compared, ..Sight::default() }
     }
 
     /// The part `place` lies in, by the innermost project around it: none in a program of one part, which is no part of
@@ -272,9 +282,10 @@ impl<'g> Places<'g> {
 }
 
 impl Opens {
-    /// A page of the first of `places`, folders and files on the disk, whose reading starts somewhere (`Places::start`)
-    /// opens there: on a route, or, where no `sight` is asked for, on the view of what the place holds or at its box. Where
-    /// that place is a file the graph defines something in, the page opens on that file, as the graph names it.
+    /// A page of the first of `places`, folders and files on the disk, whose reading starts somewhere in the program
+    /// (`Places::start`) opens there: on a route, or, where no `sight` is asked for, on the view of what the place holds or at
+    /// its box. Where that place is a file the graph defines something in, the page opens on that file, as the graph names it.
+    /// A page of no such place opens on the whole of the program: on its outline, but for a file, which stands in the flowchart.
     pub(crate) fn at(
         graph: &Graph,
         compared: Option<&Compared>,
@@ -283,13 +294,14 @@ impl Opens {
         served: Option<String>,
     ) -> Opens {
         let read = Places::of(graph, compared);
-        let started = places
-            .iter()
-            .filter_map(|p| Repo::resolved(p))
-            .map(|p| (read.start(&p, p.is_file()), p))
-            .find(|(start, _)| *start != Start::Overview);
-        let Some((start, place)) = started else { return Opens { sight, served, ..Opens::default() } };
-        let opens = Opens { file: read.defined_in(&place), served, ..Opens::default() };
+        let places: Vec<PathBuf> = places.iter().filter_map(|p| Repo::resolved(p)).collect();
+        let whole = Start::View(read.whole());
+        let mut starts = places.iter().map(|p| (read.start(p, p.is_file()), p));
+        let Some((start, place)) = starts.find(|(start, _)| *start != Start::Overview && *start != whole) else {
+            let whole = Some(read.whole()).filter(|v| *v != Sight::default() && !places.iter().any(|p| p.is_file()));
+            return Opens { sight: sight.or(whole), served, ..Opens::default() };
+        };
+        let opens = Opens { file: read.defined_in(place), served, ..Opens::default() };
         match start {
             Start::Route(route) => Opens { route: Some(route), sight, ..opens },
             Start::View(view) if sight.is_none() => Opens { sight: Some(view), ..opens },
