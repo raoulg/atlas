@@ -727,6 +727,26 @@ fn the_union_of_two_readings_uses_what_either_uses() {
     done(&repo);
 }
 
+/// The union uses what either uses also of what a package hands on: where one reading's `__init__.py` only gives a name to
+/// others and the other's reads it, the package uses it (`Graph::dependences`, `mathematics.md`, "Uses"), whichever came first.
+#[test]
+fn the_union_uses_what_only_one_reading_hands_on() {
+    let repo = repository("own-module", "");
+    std::fs::write(repo.join("src/spots/words.py"), "FOUND = 1\n").unwrap();
+    for text in ["from spots.words import FOUND\n", "from spots.words import FOUND\n\nKEPT = FOUND + 1\n"] {
+        std::fs::write(repo.join("src/spots/__init__.py"), text).unwrap();
+        commit(&repo, "", text);
+    }
+    let (before, after) = readings(&repo);
+    let own = |g: &Graph| g.dependences(false).iter().filter(|u| u.src == "spots").map(|u| u.dst.to_string()).collect::<Vec<_>>();
+    let (a, b) = (own(&parts::joined("spots", before.clone())), own(&parts::joined("spots", after.clone())));
+    assert_eq!((a, b), (vec![], vec!["spots.words".to_string()]));
+    for (first, second) in [(before.clone(), after.clone()), (after, before)] {
+        assert_eq!(own(&diff::union("spots", first, second).0), ["spots.words"]);
+    }
+    done(&repo);
+}
+
 /// The history as the page lists it: a commit above its parents, and of two where neither is the other's
 /// ancestor the newer above, so a branch worked on now stands at the top however old the commit it
 /// starts from.

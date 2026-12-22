@@ -249,7 +249,7 @@ fn literal_members(n: TsNode) -> Option<Vec<TsNode>> {
 
 /// Whether the function or lambda `at` stands in binds `name` itself: a parameter, an assignment, a loop, a `with .. as`, a
 /// walrus, or a `global` that hands the binding to the function. At the top of a module, nothing.
-fn bound_in_scope(at: TsNode, name: &str, src: &[u8]) -> bool {
+pub(super) fn bound_in_scope(at: TsNode, name: &str, src: &[u8]) -> bool {
     let mut scope = at;
     while let Some(p) = parent(scope) {
         scope = p;

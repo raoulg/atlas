@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use indexmap::IndexMap;
 use tree_sitter::{Node as TsNode, Parser, Tree};
 
-use crate::builder::SigInfo;
+use crate::builder::{brought, Import, SigInfo};
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
 use crate::tree::{first_sentence, named_children, parent, text, walk, Wrappers};
@@ -36,9 +36,8 @@ pub(super) struct Module {
     pub(super) tree: Tree,
     pub(super) bindings: HashMap<String, String>,
     pub(super) wildcards: Vec<String>,
-    /// What each `use` of the workspace's own code names, by its dotted path, with the line it is written on; a test's is not
-    /// the module's.
-    pub(super) uses: Vec<(String, u32)>,
+    /// The `use`s of the workspace's own code, one for each name; a test's is not the module's.
+    pub(super) uses: Vec<Import>,
     /// The libraries' modules a glob import brings every name of: `ext:plotters.prelude` for
     /// `use plotters::prelude::*`.
     pub(super) globs: Vec<String>,
@@ -57,6 +56,13 @@ pub(super) struct Module {
     /// The libraries its crate calls by another name than the library's own: the name the code
     /// writes, with the library's root (`notekit` is `notekit-0_2_0`).
     pub(super) externs: HashMap<String, String>,
+}
+
+impl Module {
+    /// Whether others can take the name `name` from the module by a `use` of its own (`pub use`).
+    pub(super) fn gives(&self, name: &str) -> bool {
+        self.uses.iter().any(|u| u.given.as_deref() == Some(name))
+    }
 }
 
 /// A path whose head names a library, as the library's: the head the module's crate calls it by
@@ -413,8 +419,8 @@ pub(super) fn resolve(
         (s.clone(), &parts[1..])
     } else if let Some(b) = m.bindings.get(head).filter(|b| !value(b)) {
         (b.clone(), &parts[1..])
-    } else if let Some(w) = m.wildcards.iter().find(|w| nodes.contains_key(&format!("{w}.{head}"))) {
-        (format!("{w}.{head}"), &parts[1..])
+    } else if let Some(t) = globbed(m, head, modules, nodes) {
+        (t, &parts[1..])
     } else if nodes.get(&format!("{}.{head}", m.id)).map_or(false, |n| n.kind == NodeKind::Module) {
         // a child module declared with `mod x;`, addressed as `x::f`
         (format!("{}.{head}", m.id), &parts[1..])
@@ -435,10 +441,25 @@ pub(super) fn resolve(
     if nodes.contains_key(&target) {
         return Some(Resolved::Code(target));
     }
-    // a re-export through another module's `pub use`
-    let (modid, nm) = target.rsplit_once('.')?;
-    let re = modules.get(modid)?.bindings.get(nm)?;
-    nodes.contains_key(re).then(|| Resolved::of_id(re.clone()))
+    // a name another module hands on, by its `use` or by a glob, through however many do
+    let mut met: HashSet<String> = HashSet::new();
+    while met.insert(target.clone()) {
+        let (home, name) = target.rsplit_once('.')?;
+        let home = modules.get(home)?;
+        let next = home.bindings.get(name).cloned().or_else(|| globbed(home, name, modules, nodes))?;
+        if nodes.contains_key(&next) {
+            return Some(Resolved::of_id(next));
+        }
+        target = next;
+    }
+    None
+}
+
+/// What a glob of `m` brings by the name `name`, as an item of the first module that has it: that writes it, or hands it on.
+fn globbed(m: &Module, name: &str, modules: &IndexMap<String, Module>, nodes: &IndexMap<String, Node>) -> Option<String> {
+    let has = |w: &str| nodes.contains_key(&format!("{w}.{name}")) || modules.get(w).is_some_and(|w| w.gives(name));
+    let from = brought(&m.wildcards, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards))?;
+    Some(format!("{from}.{name}"))
 }
 
 /// The item of a library's code Atlas read that a library's path names (`serde_json.from_str`):

@@ -88,6 +88,7 @@ impl<F: Fn(&Node) -> Option<Node>> View for Quotient<F> {
                     uses: false,
                     spelled: Spelled::ByName,
                     line: None,
+                    hands_on: false,
                 })
                 .collect(),
             libraries: g.libraries.clone(),
@@ -515,6 +516,7 @@ impl View for Reached {
                         uses: false,
                         spelled: Spelled::ByName,
                         line: None,
+                        hands_on: false,
                     });
                 }
             }

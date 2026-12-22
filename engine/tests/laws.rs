@@ -41,6 +41,7 @@ fn edge(src: &str, dst: &str, kind: EdgeKind) -> Edge {
         uses: false,
         spelled: Spelled::ByName,
         line: None,
+        hands_on: false,
     }
 }
 

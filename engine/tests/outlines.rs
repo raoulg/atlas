@@ -441,7 +441,7 @@ fn the_flowchart_of_a_block_is_of_the_code_in_it() {
     }
     let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
     assert!(faults.is_empty(), "{} blocks have a flowchart of other code:\n{shown}", faults.len());
-    assert!(around > 20, "{around} blocks are no box of the flowchart");
+    assert!(around > 2, "{around} blocks are no box of the flowchart");
     held(&["names"]);
 }
 

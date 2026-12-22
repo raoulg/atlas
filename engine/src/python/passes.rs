@@ -9,19 +9,19 @@ use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
 use super::body::{
-    by_name, changed, changed_params, changed_whole, field_default, handed, library_change, link_calls, positional, root_name, sites, Arg,
-    Changing, Evaluated, Seen, OWN,
+    bound_in_scope, by_name, changed, changed_params, changed_whole, field_default, handed, library_change, link_calls, positional,
+    root_name, sites, Arg, Changing, Evaluated, Seen, OWN,
 };
 use super::module::{
     call_path, declared, def_node, defined, doc_of, dotted, iter_defs, lib_of, package_of, private, resolve, signature, top_assignments,
     type_names, Module, Own,
 };
 use super::paths::{self, At, Built, Eval};
-use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder};
+use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder, Import};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Methods, Node, NodeKind, Resolved, Route, Touch, World};
 use crate::pytypes::{Target, Types};
-use crate::tree::{field_children, literals, named_children, span, text, unquote, walk};
+use crate::tree::{field_children, literals, named_children, parent, span, text, unquote, walk};
 
 /// A web app's routes at the paths a client asks for: under the prefix an app is mounted at
 /// (`app.mount("/api", sub)`), a router is included with (`app.include_router(r, prefix="/v1")`,
@@ -289,33 +289,83 @@ fn add_imports(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, own
         let starred = || brought(&m.stars, &has, &|s| modules.get(s).map_or(&[], |s| &s.stars)).map(|s| format!("{s}.{name}"));
         bound.cloned().or_else(starred).filter(|t| own.holds(t))
     };
-    for m in modules.values() {
-        for (path, line) in m.imports.iter().filter(|(path, _)| own.holds(path)) {
-            store.add_import(&m.id, path, *line, &handed);
+    let has = |s: &str, name: &str| {
+        let holds = |s: &Module| s.symbols.contains_key(name) || s.bindings.contains_key(name);
+        assigns(s, name) || modules.get(s).is_some_and(holds)
+    };
+    for m in modules.values().filter(|m| m.imports.iter().any(|i| own.holds(&i.path))) {
+        // the names the author gives others, where the module is not the package's own, which gives every name it has
+        let offers: Vec<String> = declared_all(m).into_iter().flatten().chain(m.offers.iter().cloned()).collect();
+        let whole = m.package == m.id;
+        let read = if whole || !offers.is_empty() { names_read(m) } else { HashSet::new() };
+        let own_name = |name: &str| assigns(&m.id, name) || m.symbols.contains_key(name);
+        for import in m.imports.iter().filter(|i| own.holds(&i.path)) {
+            let star = import.path.ends_with(".*");
+            // no star brings a name that the module writes, or imports by itself
+            let named = |name: &str| own_name(name) || m.imports.iter().any(|i| i.given.as_deref() == Some(name));
+            let brings = |name: &str| {
+                !(star && named(name)) && import.brings(name, &|s| has(s, name), &|s| modules.get(s).map_or(&[], |s| &s.stars))
+            };
+            let anew = import.given.as_deref().is_some_and(own_name);
+            let gives = (whole || offers.iter().any(|n| brings(n))) && !anew && !read.iter().any(|n| brings(n));
+            store.add_import(&m.id, import, gives, &handed);
         }
     }
+}
+
+/// The names the code of a module reads: every name in it but one an import or a definition writes, a name after a point, the name
+/// of an argument, and one the function it stands in binds itself.
+fn names_read(m: &Module) -> HashSet<&str> {
+    let mut read = HashSet::new();
+    let mut todo = vec![m.tree.root_node()];
+    while let Some(n) = todo.pop() {
+        let field = match n.kind() {
+            "import_statement" | "import_from_statement" => continue,
+            "attribute" => "attribute",
+            _ => "name",
+        };
+        // what a node goes by is no name it reads: an attribute, an argument, a definition
+        let goes_by = n.child_by_field_name(field).filter(|_| n.kind() != "named_expression").map(|x| x.id());
+        for x in named_children(n).into_iter().filter(|x| Some(x.id()) != goes_by) {
+            match x.kind() {
+                "identifier" => {
+                    let name = text(x, &m.src);
+                    if !read.contains(name) && !bound_in_scope(x, name, &m.src) {
+                        read.insert(name);
+                    }
+                }
+                _ => todo.push(x),
+            }
+        }
+    }
+    read
 }
 
 pub(super) fn collect_imports(m: &mut Module) {
     let tree_root = m.tree.root_node();
     let mut bindings: Vec<(String, String)> = vec![];
-    let mut imports: Vec<(String, u32)> = vec![];
+    let (mut imports, mut offers): (Vec<Import>, Vec<String>) = (vec![], vec![]);
     for st in walk(tree_root, &["import_statement", "import_from_statement"]) {
         let src = &m.src;
         let line = st.start_position().row as u32 + 1;
+        // what a function or a class imports is a name of its own, and no name of the module
+        let inner =
+            std::iter::successors(parent(st), |p| parent(*p)).any(|p| matches!(p.kind(), "function_definition" | "class_definition"));
+        let mut import = |path: String, given: Option<String>| imports.push(Import { path, line, given: given.filter(|_| !inner) });
         if st.kind() == "import_statement" {
             for n in field_children(st, "name") {
                 if n.kind() == "aliased_import" {
                     let target = n.child_by_field_name("name").map(|x| text(x, src)).unwrap_or("").to_string();
                     let alias = n.child_by_field_name("alias").map(|x| text(x, src)).unwrap_or("").to_string();
-                    bindings.push((alias, target.clone()));
-                    imports.push((target, line));
+                    bindings.push((alias.clone(), target.clone()));
+                    import(target, Some(alias));
                 } else {
+                    // `import shop.views` names the module by the address it has
                     let target = text(n, src).to_string();
                     let head = target.split('.').next().unwrap_or("").to_string();
                     bindings.push((head.clone(), head));
                     bindings.push((target.clone(), target.clone()));
-                    imports.push((target, line));
+                    import(target, None);
                 }
             }
         } else {
@@ -333,11 +383,12 @@ pub(super) fn collect_imports(m: &mut Module) {
                 if named_children(st).iter().any(|n| n.kind() == "wildcard_import") {
                     m.stars.push(modname.clone());
                 }
-                imports.push((format!("{modname}.*"), line));
+                import(format!("{modname}.*"), Some("*".to_string()));
                 continue;
             }
             for n in names {
                 let (nm, alias) = if n.kind() == "aliased_import" {
+                    offers.extend(same_name(n, src));
                     (
                         n.child_by_field_name("name").map(|x| text(x, src)).unwrap_or("").to_string(),
                         n.child_by_field_name("alias").map(|x| text(x, src)).unwrap_or("").to_string(),
@@ -347,8 +398,8 @@ pub(super) fn collect_imports(m: &mut Module) {
                     (t.clone(), t)
                 };
                 let target = format!("{modname}.{nm}");
-                bindings.push((alias, target.clone()));
-                imports.push((target, line));
+                bindings.push((alias.clone(), target.clone()));
+                import(target, Some(alias));
             }
         }
     }
@@ -372,7 +423,13 @@ pub(super) fn collect_imports(m: &mut Module) {
         })
         .collect();
     m.bindings.extend(renamed);
-    m.imports = imports;
+    (m.imports, m.offers) = (imports, offers);
+}
+
+/// The name an import gives by the name it has (`price as price`): so an author says that the module offers it.
+fn same_name(n: TsNode, src: &[u8]) -> Option<String> {
+    let (name, alias) = (n.child_by_field_name("name")?, n.child_by_field_name("alias")?);
+    (text(name, src) == text(alias, src)).then(|| text(alias, src).to_string())
 }
 
 /// What `from module import *` binds where it is written: each name the module declares in

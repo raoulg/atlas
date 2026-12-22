@@ -183,6 +183,7 @@ fn holding(i: usize, ids: &[String]) -> Graph {
         uses: false,
         spelled: atlas_engine::Spelled::ByName,
         line: None,
+        hands_on: false,
     };
     Graph { nodes: ids.iter().map(node).collect(), edges: ids.windows(2).map(line).collect(), ..Default::default() }
 }

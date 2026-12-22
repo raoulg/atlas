@@ -208,16 +208,17 @@ pub fn union(name: &str, before: Vec<Graph>, after: Vec<Graph>) -> (Graph, Diff)
     }
 
     // the edges of B, then A's that B no longer has; an edge is its ends, its kind and what it is via. One that both have
-    // spells its type as either spells it, so that the union uses what either uses (`Graph::uses`)
+    // spells its type as either spells it, and only hands on what neither uses, so that the union uses what either uses
+    // (`Graph::uses`, `Graph::dependences`)
     let key = |e: &crate::model::Edge| (e.src.clone(), e.dst.clone(), e.kind, e.via.clone());
-    let mut in_a: HashMap<_, Vec<Spelled>> = HashMap::new();
+    let mut in_a: HashMap<_, Vec<(Spelled, bool)>> = HashMap::new();
     for e in &a.edges {
-        in_a.entry(key(e)).or_default().push(e.spelled);
+        in_a.entry(key(e)).or_default().push((e.spelled, e.hands_on));
     }
     for e in &b.edges {
         let mut e = e.clone();
         match in_a.get_mut(&key(&e)).and_then(Vec::pop) {
-            Some(spelled) => e.spelled = spelled.and(e.spelled),
+            Some((spelled, hands_on)) => (e.spelled, e.hands_on) = (spelled.and(e.spelled), hands_on && e.hands_on),
             None => {
                 diff.edges.insert(out.edges.len(), Status::Added);
             }

@@ -13,7 +13,7 @@ use ruff_python_parser::{Mode, ParseOptions};
 use ruff_text_size::{Ranged, TextRange};
 use tree_sitter::{Node as TsNode, Parser, Tree};
 
-use crate::builder::{Declared, SigInfo};
+use crate::builder::{Declared, Import, SigInfo};
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
 use crate::tree::{field_children, first_sentence, named_children, text, unquote, walk, Wrappers};
@@ -63,8 +63,10 @@ pub(super) struct Module {
     pub(super) symbols: HashMap<String, String>,
     /// The modules it imports every public name of: `from .core import *`.
     pub(super) stars: Vec<String>,
-    /// What each of its imports names, by its dotted path, with the line it is written on.
-    pub(super) imports: Vec<(String, u32)>,
+    /// Its imports, one for each name.
+    pub(super) imports: Vec<Import>,
+    /// The names it imports by the name they have, which its author so offers others (`from shop.core import price as price`).
+    pub(super) offers: Vec<String>,
     /// Where each definition is, by its first line and its name: its byte range.
     pub(super) defs: std::cell::OnceCell<HashMap<(u32, String), (usize, usize)>>,
 }
@@ -438,6 +440,7 @@ pub(super) fn load_module(parser: &mut Parser, id: &str, path: &Path, is_pkg: bo
         symbols: HashMap::new(),
         stars: vec![],
         imports: vec![],
+        offers: vec![],
         defs: std::cell::OnceCell::new(),
     })
 }

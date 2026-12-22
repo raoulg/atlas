@@ -179,8 +179,8 @@ fn an_import_counts_where_it_is_the_only_trace_in_rust() {
 /// What a package hands on is one name with where it is written, however it hands it on: by its name, by a star or a glob, and
 /// through as many modules as do. The till asks the shop's core for all it needs, and each name stands in the core's interface
 /// once, by where it is written. `settings` is the value and no module, though the module it is written in has the same name: the
-/// door names it there, the till where it is handed on, and it is one name with two uses. The shortcut's door takes every name
-/// of that module by a star, which names the module and no more. A name the package brings in and then sets itself is its own.
+/// shop's door names it there, the till where it is handed on, and it is one name with two uses. A name the package brings in and
+/// then sets itself is its own.
 #[test]
 fn a_name_handed_on_is_where_it_is_written() {
     let written = |g: &Graph| -> BTreeMap<String, usize> {
@@ -200,21 +200,23 @@ fn a_name_handed_on_is_where_it_is_written() {
 }
 
 /// The blocks of a place cover every end of every use in it, so a package's own module is one where a use starts or ends in it,
-/// also where it holds no code. The core of the clean shop only hands on: its module uses what it hands on, stands above it and
-/// is used by nothing. The shortcut's writes two values as well, of which its own `money` takes one back: they use one another,
-/// which `layers` asks about. Such a block holds no functions and says the purpose of its package. The shop's own module writes a
-/// version that only a test takes, so in the clean shop it is no block; the shortcut's writes the name the till says, and is one.
+/// also where it holds no code. The core of the clean shop only hands on, and is none. The shortcut's writes two values, one it
+/// makes of what `money` writes, and `money` takes the other back: they use one another, which `layers` asks about. Such a block
+/// holds no functions and says the purpose of its package. The shop's own module writes a version that only a test takes, so in
+/// the clean shop it is no block; the shortcut's writes the name the till says, and is one.
 #[test]
 fn a_package_s_own_module_is_a_block_where_a_use_ends_in_it() {
     let shop = common::pair("outline/handed/python");
     let core = |g: &Graph| Outline::of(g, &Hierarchy::of(g).inside("core").expect("the core"));
     let (c, s) = (core(&shop.clean), core(&shop.shortcut));
-    for o in [&c, &s] {
-        let own = block(o, "core itself");
-        assert_eq!((own.doc.as_str(), own.open.of), ("What the whole shop agrees on.", 0));
+    // in Rust the core hands on a name of a module that goes by the same name (`pub mod settings; pub use settings::settings`)
+    for c in [&c, &core(&common::pair("outline/handed/rust").clean)] {
+        assert!(!names_of(&c.blocks).contains(&"core itself"), "{:?}", names_of(&c.blocks));
     }
-    assert!(interface(&c, "core itself").is_empty() && layer(&c, "core itself") < layer(&c, "money"));
+    let own = block(&s, "core itself");
+    assert_eq!((own.doc.as_str(), own.open.of), ("What the whole shop agrees on.", 0));
     assert_eq!(interface(&s, "core itself"), BTreeSet::from(["PLACES".to_string(), "VAT".to_string()]));
+    assert_eq!(s.lines.iter().filter(|l| l.from == "core itself").map(|l| l.to.as_str()).collect::<Vec<_>>(), ["money"]);
     let cycles = |o: &Outline| o.cycles.iter().map(|c| c.blocks.clone()).collect::<Vec<_>>();
     assert_eq!((cycles(&c), cycles(&s)), (vec![], vec![vec!["core itself".to_string(), "money".to_string()]]));
     let asks = |g: &Graph| check(g).iter().filter(|f| f.principle == "layers").count();
@@ -222,6 +224,265 @@ fn a_package_s_own_module_is_a_block_where_a_use_ends_in_it() {
     let blocks = |g: &Graph| top(g).blocks.into_iter().map(|b| b.name).collect::<BTreeSet<_>>();
     assert_eq!(blocks(&shop.clean), BTreeSet::from(["core", "door", "till"].map(String::from)));
     assert_eq!(blocks(&shop.shortcut), BTreeSet::from(["core", "door", "shop itself", "till"].map(String::from)));
+}
+
+/// The post office in one language, with the doors of its two packages: where the tariff's own module is written and what stands
+/// above its body, and, file by file, the text that names the packages at their doors with the text that names each thing where it
+/// is written, and leaves the parcels no door. `forms` are the bodies that hand on what the tariff offers, each with the body that
+/// says the same and hands nothing on: none, or the code beside it, which uses one of the names.
+struct Doors {
+    language: &'static str,
+    tariff: (&'static str, &'static str),
+    past: &'static [(&'static str, &'static [(&'static str, &'static str)])],
+    forms: &'static [(&'static str, &'static str)],
+}
+
+const DOORS: [Doors; 3] = [
+    Doors {
+        language: "python",
+        tariff: ("src/post/tariff/__init__.py", "\"\"\"What a parcel costs.\"\"\"\n\n"),
+        past: &[
+            (
+                "src/post/desk/counter.py",
+                &[
+                    ("post.parcels import Parcel, ", "post.parcels.parcel import Parcel\nfrom post.parcels.reader import "),
+                    ("post.tariff import", "post.tariff.table import"),
+                ],
+            ),
+            ("src/post/parcels/parcel.py", &[("post.tariff import", "post.tariff.table import")]),
+            (
+                "src/post/parcels/__init__.py",
+                &[
+                    ("from post.parcels.parcel import Parcel\nfrom post.parcels.reader import read_parcel\n", ""),
+                    ("__all__ = [\"Parcel\", \"read_parcel\"]\n", ""),
+                ],
+            ),
+        ],
+        forms: &[
+            ("from post.tariff.table import CURRENCY, Tariff\n\n__all__ = [\"CURRENCY\", \"Tariff\"]\n", ""),
+            ("from .table import CURRENCY, Tariff\n", ""),
+            ("from .table import *\n", ""),
+            ("from .table import CURRENCY as CURRENCY, Tariff as Tariff\n", ""),
+            (
+                "from .table import CURRENCY, Tariff\n\n\ndef said() -> str:\n    return f\"in {CURRENCY}\"\n",
+                "from .table import CURRENCY\n\n\ndef said() -> str:\n    return f\"in {CURRENCY}\"\n",
+            ),
+        ],
+    },
+    Doors {
+        language: "rust",
+        tariff: ("src/tariff/mod.rs", "//! What a parcel costs.\n\npub mod limits;\npub mod table;\n\n"),
+        past: &[
+            (
+                "src/desk/counter.rs",
+                &[
+                    ("crate::parcels::{read_parcel, Parcel}", "crate::parcels::{parcel::Parcel, reader::read_parcel}"),
+                    ("crate::tariff::{", "crate::tariff::table::{"),
+                ],
+            ),
+            ("src/parcels/parcel.rs", &[("crate::tariff::Tariff", "crate::tariff::table::Tariff")]),
+            (
+                "src/parcels/mod.rs",
+                &[
+                    ("mod parcel;\nmod reader;", "pub mod parcel;\npub mod reader;"),
+                    ("pub use parcel::Parcel;\npub use reader::read_parcel;\n", ""),
+                ],
+            ),
+        ],
+        forms: &[
+            ("pub use table::{Tariff, CURRENCY};\n", ""),
+            ("pub(crate) use table::{Tariff, CURRENCY};\n", ""),
+            ("pub use table::*;\n", ""),
+            (
+                "pub use table::{Tariff, CURRENCY};\n\npub fn said() -> String {\n    format!(\"in {CURRENCY}\")\n}\n",
+                "use table::CURRENCY;\n\npub fn said() -> String {\n    format!(\"in {CURRENCY}\")\n}\n",
+            ),
+        ],
+    },
+    Doors {
+        language: "typescript",
+        tariff: ("src/tariff/index.ts", "/** What a parcel costs. */\n"),
+        past: &[
+            (
+                "src/desk/counter.ts",
+                &[
+                    (
+                        "{ type Parcel, readParcel } from \"../parcels/index.js\"",
+                        "type { Parcel } from \"../parcels/parcel.js\";\nimport { readParcel } from \"../parcels/reader.js\"",
+                    ),
+                    ("tariff/index.js", "tariff/table.js"),
+                ],
+            ),
+            ("src/parcels/parcel.ts", &[("tariff/index.js", "tariff/table.js")]),
+            (
+                "src/parcels/index.ts",
+                &[("export { Parcel } from \"./parcel.js\";\nexport { readParcel } from \"./reader.js\";\n", "")],
+            ),
+        ],
+        forms: &[
+            ("export { Tariff } from \"./table.js\";\n", ""),
+            ("export * from \"./table.js\";\n", ""),
+            ("import { Tariff } from \"./table.js\";\n\nexport { Tariff };\n", ""),
+            (
+                "import { Tariff } from \"./table.js\";\n\nexport { Tariff };\n\nexport function usual(): Tariff {\n  return new Tariff(1);\n}\n",
+                "import { Tariff } from \"./table.js\";\n\nexport function usual(): Tariff {\n  return new Tariff(1);\n}\n",
+            ),
+        ],
+    },
+];
+
+impl Doors {
+    /// The post office with `body` in the tariff's own module, which who uses the packages asks at their doors, or, `past` them,
+    /// where each name is written.
+    fn read(&self, body: &str, past: bool) -> Graph {
+        let pair = format!("outline/{}", self.language);
+        let clean = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs").join(&pair).join("clean");
+        let mut files = vec![(self.tariff.0, format!("{}{body}", self.tariff.1))];
+        for (file, edits) in self.past.iter().filter(|_| past) {
+            let text = std::fs::read_to_string(clean.join(file)).expect("reads a file of the pair");
+            let edited = edits.iter().fold(text, |text, (at_door, inside)| {
+                assert!(text.contains(at_door), "{file} says {at_door:?}");
+                text.replace(at_door, inside)
+            });
+            files.push((file, edited));
+        }
+        common::pair_with(&pair, "clean", &files)
+    }
+}
+
+/// To hand a name on is no use, on either side: a door is an identity, which a composition passes by. The post office asked at the
+/// doors of its packages, and the same one asked where each name is written, have one outline at every level: the uses between the
+/// other blocks, what each offers, how much of each is open, and no block for the door. They differ in the names the packages
+/// export and in nothing else, whichever of its language's forms a door is written in, and also where the door holds code of its
+/// own: that uses what it uses, and what is handed on beside it adds nothing.
+#[test]
+fn a_door_that_hands_names_on_changes_no_use() {
+    // every outline of the program but for its entries, and the names it exports
+    let told = |g: &Graph| -> (BTreeMap<String, serde_json::Value>, BTreeSet<String>) {
+        let h = Hierarchy::of(g);
+        let levels = h.levels();
+        let ids: BTreeSet<&String> = levels.iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).collect();
+        let inside: Vec<Blocks> = ids.iter().filter_map(|id| h.inside(id).ok()).collect();
+        let outlines = levels.iter().chain(&inside).map(|blocks| {
+            let mut o = Outline::of(g, blocks);
+            o.blocks.iter_mut().for_each(|b| b.entries.clear());
+            (format!("{} {:?}", o.of, names_of(&o.blocks)), serde_json::to_value(o).expect("an outline is data"))
+        });
+        let exports = g.nodes.iter().filter(|n| n.entry.as_ref().is_some_and(|e| e.kind == EntryKind::Export)).map(|n| n.id.clone());
+        (outlines.collect(), exports.collect())
+    };
+    // the first place two pieces of data differ at
+    fn apart(a: &serde_json::Value, b: &serde_json::Value, at: &str) -> Option<String> {
+        use serde_json::Value::{Array, Object};
+        match (a, b) {
+            _ if a == b => None,
+            (Object(x), Object(y)) if x.keys().eq(y.keys()) => x.iter().find_map(|(k, v)| apart(v, &y[k], &format!("{at}/{k}"))),
+            (Array(x), Array(y)) if x.len() == y.len() => (0..x.len()).find_map(|i| apart(&x[i], &y[i], &format!("{at}/{i}"))),
+            _ => Some(format!("{at}: with the door {a}, without {b}")),
+        }
+    }
+    let mut broken = vec![];
+    for doors in &DOORS {
+        let language = doors.language;
+        for (door, without) in doors.forms {
+            let ((with, exported), (without, fewer)) = (told(&doors.read(door, false)), told(&doors.read(without, true)));
+            for at in with.keys().chain(without.keys()).collect::<BTreeSet<_>>() {
+                let why = with.get(at).zip(without.get(at)).map_or(Some("not in both".to_string()), |(a, b)| apart(a, b, ""));
+                broken.extend(why.map(|why| format!("{language}, {door:?}, inside {at}{why}")));
+            }
+            assert!(fewer.is_subset(&exported), "{language}: {fewer:?} of {exported:?}");
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// What an import of a package's own module is, by what the module does with it (`mathematics.md`, "Uses"). It hands on what it
+/// gives a second address and neither reads nor sets anew. Where the module reads the name, sets it anew or keeps it to itself,
+/// and where the import names a module by the address it has, the import is a use, told by what it names. In a module that is no
+/// package's own, the author says what it hands on.
+#[test]
+fn an_import_that_only_hands_on_is_no_use() {
+    let (table, limits) = ("post.tariff.table", "post.tariff.limits");
+    let (currency, heaviest) = ("post.tariff.table CURRENCY", "post.tariff.limits HEAVIEST");
+    let uses = |g: Graph, module: &str| -> Vec<String> {
+        let of: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src == module).collect();
+        of.iter().map(|u| u.value().map_or(u.dst.to_string(), |value| format!("{} {value}", u.dst))).collect()
+    };
+    let python: [(&str, &[&str]); 17] = [
+        ("from .table import CURRENCY\n", &[]),
+        ("from .table import CURRENCY as COIN\n", &[]),
+        ("from .table import *\n", &[]),
+        ("from . import limits as bounds\n", &[]),
+        ("from .table import CURRENCY\n\nSAID = f\"in {CURRENCY}\"\n", &[currency]),
+        ("from .table import *\n\nSAID = f\"in {CURRENCY}\"\n", &[table]),
+        ("from .table import CURRENCY\n\nCURRENCY = \"francs\"\n", &[currency]),
+        ("from .table import CURRENCY\n\nif CURRENCY := \"francs\":\n    pass\n", &[currency]),
+        ("from .table import CURRENCY\n\n\ndef CURRENCY():\n    return 1\n", &[currency]),
+        ("from .table import CURRENCY\n\n\ndef said(CURRENCY):\n    return CURRENCY\n", &[]),
+        ("from .table import CURRENCY\n\nSAID = dict(CURRENCY=1)\n", &[]),
+        ("from .table import *\n\nSAID = HEAVIEST\n", &[table]),
+        ("from .table import *\nfrom .limits import HEAVIEST as CURRENCY\n\nSAID = CURRENCY\n", &[heaviest]),
+        ("def said():\n    from .table import CURRENCY\n", &[currency]),
+        ("from .table import CURRENCY\n\n\ndef said():\n    from .table import CURRENCY\n", &[currency]),
+        ("from . import limits\n", &[limits]),
+        ("import post.tariff.limits\n", &[limits]),
+    ];
+    for (body, said) in python {
+        assert_eq!(uses(DOORS[0].read(body, false), "post.tariff"), said, "{body}");
+    }
+    let rust: [(&str, &[&str]); 21] = [
+        ("pub use table::CURRENCY;\n", &[]),
+        ("pub(super) use table::CURRENCY as COIN;\n", &[]),
+        ("pub use table::*;\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said(of: &super::CURRENCY) {}\n", &[]),
+        ("use table::CURRENCY;\n", &[currency]),
+        ("pub(self) use table::CURRENCY;\n", &[currency]),
+        ("pub use table::CURRENCY;\n\npub const SAID: &str = CURRENCY;\n", &[currency]),
+        ("pub use table::CURRENCY;\n\npub fn said() -> String {\n    format!(\"in {CURRENCY}\")\n}\n", &[currency]),
+        ("pub use table::CURRENCY;\n\npub const SAID: &str = self::CURRENCY;\n", &[currency]),
+        ("pub use table::CURRENCY;\n\npub fn said(of: &super::Said) -> String {\n    format!(\"{}\", of.CURRENCY)\n}\n", &[]),
+        ("mod CURRENCY;\n\npub use table::CURRENCY;\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said() -> u8 {\n    let CURRENCY = 1;\n    CURRENCY\n}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said(CURRENCY: u8) -> u8 {\n    CURRENCY\n}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said() -> Option<u8> {\n    Some(1).map(|CURRENCY| CURRENCY)\n}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said() -> &'static str {\n    let said = CURRENCY;\n    said\n}\n", &[currency]),
+        ("pub use table::CURRENCY as Coin;\n\npub fn said(of: super::Pair) {\n    let super::Pair(Coin { .. }, _) = of;\n}\n", &[currency]),
+        ("pub use table::CURRENCY;\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    const SAID: &str = CURRENCY;\n}\n", &[]),
+        ("pub use table::*;\n\npub const SAID: &str = CURRENCY;\n", &[table]),
+        ("pub use table::*;\n\npub const CURRENCY: &str = \"francs\";\npub const SAID: &str = CURRENCY;\n", &[]),
+        ("pub use table::*;\nuse limits::HEAVIEST as CURRENCY;\n\npub const SAID: f64 = CURRENCY;\n", &[heaviest]),
+        ("pub use table::*;\nuse limits::HEAVIEST;\n\npub const SAID: f64 = HEAVIEST;\n", &[heaviest]),
+    ];
+    for (body, said) in rust {
+        assert_eq!(uses(DOORS[1].read(body, false), "post.tariff"), said, "{body}");
+    }
+    let plain: [(&str, &[&str]); 5] = [
+        ("from post.tariff import CURRENCY\n", &[currency]),
+        ("from post.tariff import CURRENCY\n\n__all__ = [\"CURRENCY\"]\n", &[]),
+        ("from post.tariff import CURRENCY as CURRENCY\n", &[]),
+        ("from post.tariff.table import *\n", &[table]),
+        ("from post.tariff.table import *\n\n__all__ = [\"CURRENCY\"]\n", &[]),
+    ];
+    for (body, said) in plain {
+        let limits = ("src/post/tariff/limits.py", format!("{body}\nHEAVIEST = 30.0\n"));
+        assert_eq!(uses(common::pair_with("outline/python", "clean", &[limits]), "post.tariff.limits"), said, "{body}");
+    }
+    // the door takes all that `limits` has: what a name its code reads is brought by, where `limits` hands it on in its turn
+    let python = "from .limits import *\n\nSAID = CURRENCY\n";
+    let rust = "pub use limits::*;\n\npub const SAID: &str = CURRENCY;\n";
+    let outcome = "pub use limits::*;\n\npub fn said() -> Result<u8, u8> {\n    Ok(1)\n}\n";
+    let in_turn: [(&Doors, &str, &str, &str, &[&str]); 5] = [
+        (&DOORS[0], python, "src/post/tariff/limits.py", "from post.tariff.table import *\n", &[limits]),
+        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::*;\n", &[limits]),
+        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::CURRENCY;\n", &[limits]),
+        (&DOORS[1], outcome, "src/tariff/limits.rs", "pub use super::table::Tariff as Result;\n", &[limits]),
+        (&DOORS[1], outcome, "src/tariff/limits.rs", "use super::table::Tariff as Result;\n", &[]),
+    ];
+    for (doors, body, file, text, said) in in_turn {
+        let files = [(doors.tariff.0, format!("{}{body}", doors.tariff.1)), (file, text.to_string())];
+        let g = common::pair_with(&format!("outline/{}", doors.language), "clean", &files);
+        assert_eq!(uses(g, "post.tariff"), said, "{body} of {text}");
+    }
 }
 
 /// What the world runs is counted apart: the command starts in the desk, which no block uses, so the desk opens nothing to
@@ -694,8 +955,8 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
 }
 
 /// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
-/// `tests` asks for it), and of the names an import brings those no code of the module it stands in uses. Of a constant or an
-/// alias the graph holds no use, so its import always counts.
+/// `tests` asks for it), and of the names an import brings those the module does not only hand on (`Edge::hands_on`) and no code
+/// of it uses. Of a constant or an alias the graph holds no use, so its import counts wherever it is not handed on.
 fn counted(g: &Graph, tests: bool) -> Vec<Use> {
     let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let module = |id: &str| nodes.get(id).map_or("", |n| if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() });
@@ -716,9 +977,13 @@ fn counted(g: &Graph, tests: bool) -> Vec<Use> {
     };
     let named = |target: &str, used: &str| names(target, used, &|x| module(x).to_string(), &pieces, 9);
     let does = |m: &str, target: &str| all.iter().any(|u| u.kind != EdgeKind::Imports && module(u.src) == m && named(target, u.dst));
+    let import = |u: &atlas_engine::Reliance, e: &atlas_engine::Edge| {
+        e.kind == EdgeKind::Imports && e.src == u.src && e.dst == u.dst && e.via.as_deref() == u.via
+    };
+    let hands_on = |u: &atlas_engine::Reliance| g.edges.iter().any(|e| import(u, e) && e.hands_on);
     all.iter()
         .filter(|u| !test(u.src) && !test(u.dst))
-        .filter(|u| u.kind != EdgeKind::Imports || u.via.is_some() || !does(module(u.src), u.dst))
+        .filter(|u| u.kind != EdgeKind::Imports || !hands_on(u) && (u.via.is_some() || !does(module(u.src), u.dst)))
         .map(|u| (u.src.to_string(), u.dst.to_string(), u.kind, u.via.map(str::to_string)))
         .collect()
 }
@@ -1388,6 +1653,7 @@ fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
         uses: false,
         spelled: atlas_engine::Spelled::ByName,
         line,
+        hands_on: false,
     };
     let nodes = (0..modules).flat_map(|i| [node(module(i), NodeKind::Module, i), node(format!("m{i}.f{i}"), NodeKind::Function, i)]);
     let holds = (0..modules).map(|i| line(module(i), format!("m{i}.f{i}"), EdgeKind::Contains, None, None));

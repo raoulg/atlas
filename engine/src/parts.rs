@@ -746,6 +746,7 @@ pub fn join(g: &mut Graph) {
             uses: false,
             spelled: Spelled::ByName,
             line: None,
+            hands_on: false,
         });
     }
     g.recount();

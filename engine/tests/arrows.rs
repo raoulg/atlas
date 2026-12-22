@@ -129,6 +129,7 @@ fn calls(src: &str, dst: &str) -> Edge {
         uses: false,
         spelled: Spelled::ByName,
         line: None,
+        hands_on: false,
     }
 }
 

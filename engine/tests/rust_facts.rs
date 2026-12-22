@@ -60,11 +60,16 @@ fn a_trait_impl_method_calls_the_module_function() {
 }
 
 /// `pub use model::*` brings every public name of `model` into the crate's root: the root's
-/// `Graph` is the one `model` defines.
+/// `Graph` is the one `model` defines, and its `Line` the one `model` hands on from a module of its own. Who asks the root for
+/// either gets the same.
 #[test]
 fn a_glob_re_export_resolves_a_type() {
     let g = read("reexports");
     assert!(edge(&g, EdgeKind::Returns, "reexports.analyze", "reexports.model.Graph"));
+    assert!(edge(&g, EdgeKind::Takes, "reexports.longest", "reexports.model.Graph"));
+    assert!(edge(&g, EdgeKind::Returns, "reexports.longest", "reexports.model.line.Line"));
+    assert!(edge(&g, EdgeKind::Takes, "reexports.report.said", "reexports.model.Graph"));
+    assert!(edge(&g, EdgeKind::Takes, "reexports.report.said", "reexports.model.line.Line"));
 }
 
 /// A receiver's type is what the code gives it: a local holds what the call it is kept from
