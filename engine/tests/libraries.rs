@@ -167,3 +167,38 @@ fn what_lies_beyond_the_rounds_is_the_border_functions() {
         "{text:?}"
     );
 }
+
+/// A sum written in place is the library's exactly where only the library's code writes it, whether its variants stand in
+/// one module of the library or in two: what the project writes is the project's, though every type in it is the library's.
+/// And the name a library gives a union is the library's: the project's own code, which writes the union in place, does not
+/// say it.
+#[test]
+fn a_sum_only_the_library_writes_is_the_librarys() {
+    let files: &[(&str, &str)] = &[
+        ("src/till/__init__.py", ""),
+        (
+            "src/till/main.py",
+            "from tally.count import between, either, inside, named\nfrom tally.faults import Lost\nfrom tally.rows import Blank, Rows\n\n\ndef one(rows: Rows | Blank) -> None:\n    either(rows)\n    inside(rows)\n\n\ndef two(rows: Rows | Lost) -> None:\n    between(rows)\n    named(rows)\n",
+        ),
+        ("site-packages/tally/__init__.py", ""),
+        ("site-packages/tally/rows.py", "class Rows:\n    pass\n\n\nclass Blank:\n    pass\n\n\nclass Full:\n    pass\n"),
+        ("site-packages/tally/faults.py", "class Lost:\n    pass\n"),
+        (
+            "site-packages/tally/count.py",
+            "from tally.faults import Lost\nfrom tally.rows import Blank, Full, Rows\n\nKept = Rows | Lost\n\n\ndef either(rows: Rows | Blank) -> None: ...\n\n\ndef inside(rows: Rows | Full | Blank) -> Rows | Full: ...\n\n\ndef between(rows: Rows | Lost) -> Rows | Full | Lost: ...\n\n\ndef named(rows: Kept) -> None: ...\n",
+        ),
+    ];
+    let g = written("till", files, 1);
+    let sums: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).filter(|id| atlas_engine::model::sum::is(id)).collect();
+    let writers = |id: &str| g.edges.iter().filter(|e| e.dst == id).map(|e| g.node(&e.src).unwrap()).collect::<Vec<_>>();
+    for id in &sums {
+        let library = writers(id).iter().all(|f| f.library);
+        assert_eq!(g.node(id).unwrap().library, library, "{id}, which {:?} write", writers(id).iter().map(|f| &f.id).collect::<Vec<_>>());
+    }
+    let (theirs, ours): (Vec<&&str>, Vec<&&str>) = sums.iter().partition(|id| g.node(id).unwrap().library);
+    let modules = |ids: &[&&str]| ids.iter().map(|id| g.node(id).unwrap().module.as_str()).collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(modules(&theirs), ["", "tally.rows"].into(), "the library writes sums over one module and over two: {theirs:?}");
+    assert_eq!(modules(&ours), ["", "tally.rows"].into(), "and so does the project: {ours:?}");
+    assert!(edge(&g, "tally.count.named", "tally.count.Kept", EdgeKind::Takes), "the library names one: {:#?}", g.edges);
+    assert!(!edge(&g, "till.main.two", "tally.count.Kept", EdgeKind::Takes), "which the project does not");
+}

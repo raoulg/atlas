@@ -163,6 +163,7 @@ fn holding(i: usize, ids: &[String]) -> Graph {
         weight: None,
         arms: vec![],
         uses: false,
+        spelled: atlas_engine::Spelled::ByName,
     };
     Graph { nodes: ids.iter().map(node).collect(), edges: ids.windows(2).map(line).collect(), ..Default::default() }
 }

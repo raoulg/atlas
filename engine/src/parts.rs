@@ -9,7 +9,7 @@ use anyhow::Result;
 
 use crate::cache::{Check, Written};
 use crate::knowledge;
-use crate::model::{ext, Dependency, Edge, EdgeKind, Graph, Lang, Node, NodeKind, Part};
+use crate::model::{ext, sum, Dependency, Edge, EdgeKind, Graph, Lang, Node, NodeKind, Part, Spelled};
 use crate::options::{Entry, Options, Reach};
 use crate::paths::{served, serving, Served};
 use crate::repo::{Answers, Repo, Stamp};
@@ -607,10 +607,13 @@ pub fn assign(g: &mut Graph, repo: &Repo, language: &dyn crate::language::Langua
     g.parts = parts;
     let known: HashSet<&String> = ids.iter().collect();
     let part = |id: &str| known.get(&id.split('.').next().unwrap_or("").to_string()).map_or(&ids[0], |p| *p);
+    // what the repository's own code defines: a library stands in no part of it, and what is read of one holds the part that
+    // reads it, whose language it is read in
+    let own: HashSet<String> = g.nodes.iter().filter(|n| !n.library && n.kind != NodeKind::External).map(|n| n.id.clone()).collect();
     for n in &mut g.nodes {
-        // a sum written in place stands in the part all its variants stand in
-        n.part = match crate::model::sum::is(&n.id) {
-            true => crate::model::sum::stands(crate::model::sum::variants(&n.id).map(|v| Some(part(v)))).unwrap_or(&ids[0]).clone(),
+        // a sum written in place stands in the part all its variants stand in, and in none where there is no such part
+        n.part = match sum::is(&n.id) {
+            true => sum::stands(sum::variants(&n.id).map(|v| own.contains(v).then(|| part(v)))).cloned().unwrap_or_default(),
             false => part(&n.id).clone(),
         };
     }
@@ -726,7 +729,16 @@ pub fn join(g: &mut Graph) {
         }
     }
     for ((src, dst), via) in edges {
-        g.edges.push(Edge { src, dst, kind: EdgeKind::Requests, via: Some(via), weight: None, arms: vec![], uses: false });
+        g.edges.push(Edge {
+            src,
+            dst,
+            kind: EdgeKind::Requests,
+            via: Some(via),
+            weight: None,
+            arms: vec![],
+            uses: false,
+            spelled: Spelled::ByName,
+        });
     }
     g.recount();
 }

@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use indexmap::IndexMap;
 
 use crate::model::{
-    ext, name_of, sum, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Signature, Site, Slot,
-    Stats, Touch, Unresolved, World,
+    ext, sum, type_label, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Shared, Signature,
+    Site, Slot, Spelled, Stats, Touch, Unresolved, World,
 };
 
 /// Per-class facts that only matter during resolution.
@@ -101,6 +101,8 @@ pub struct GraphBuilder {
     pub edges: Vec<Edge>,
     /// The edges by source, target and kind, and for a change by the input it changes.
     pub edge_set: HashSet<(String, String, EdgeKind, Option<String>)>,
+    /// The name the program gives the types of a union written in place, by the union's own id, where it gives them one.
+    names_of_sums: HashMap<String, String>,
     pub classes: HashMap<String, ClassInfo>,
     pub sigs: HashMap<String, SigInfo>,
     /// The calls not followed: by the name each is written with, and by what that name is bound to.
@@ -182,41 +184,41 @@ impl GraphBuilder {
         self.add_call(src, dst, kind, via, vec![]);
     }
 
-    /// The sum a union written in place is, of two or more resolved `variants`: a union of the
-    /// same types is the same type however and wherever it is written, so it is the sum the
-    /// program names for them when it names one (`Result = Fit | Failed`), else one node of its
-    /// own, which is its variants and nothing else (`mathematics.md`, "Coproducts"): it has no line of the code, stands in
-    /// the module all its variants stand in, where there is one (`sum::stands`), and goes by their names in the order the
-    /// code declares them, the program's own before those past the code. How a signature writes the union (`_written`) and
-    /// where (`_at`) are no part of it.
+    /// The union of two or more resolved `variants` that a signature writes in place, by the id its variants give it
+    /// (`sum::of`), which a line drawn to it (`add_edge`) says it is written in place by. A union of the same types is the same
+    /// type however and wherever it is written (`mathematics.md`, "Coproducts"), so where the program gives those types one
+    /// name (`Result = Fit | Failed`) it is that sum, and the line goes there. Where the program gives them no name, or two,
+    /// which of them it is the code does not say: it is one node of its own, which is its variants and nothing else. It has
+    /// no line of the code, stands in the module all its variants stand in, where there is one (`sum::stands`), and goes by
+    /// their names as Atlas says each (`type_label`), in the order the code declares them, the program's own before those
+    /// past the code. How a signature writes the union (`_written`) and where (`_at`) are no part of it.
     pub fn written_sum(&mut self, variants: &[String], _written: &str, _at: &Node) -> String {
-        let mut key = variants.to_vec();
-        key.sort();
-        key.dedup();
-        let mut sums: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        let id = sum::of(variants);
+        if self.names_of_sums.contains_key(&id) || self.nodes.contains_key(&id) {
+            return id;
+        }
+        let key: Vec<String> = sum::variants(&id).map(str::to_string).collect();
+        let mut sums: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for e in self.edges.iter().filter(|e| e.kind == EdgeKind::Variant) {
-            sums.entry(e.src.as_str()).or_default().push(e.dst.as_str());
+            sums.entry(e.src.as_str()).or_default().insert(e.dst.as_str());
         }
-        for vs in sums.values_mut() {
-            vs.sort();
+        // a name a library gives them is the library's, not the program's
+        let of_library = |n: &Node| n.library || self.nodes.get(&n.module).is_some_and(|m| m.library);
+        let program = |s: &str| self.nodes.get(s).is_some_and(|n| n.kind == NodeKind::Class && !sum::is(&n.id) && !of_library(n));
+        let names: Vec<&str> = sums.iter().filter(|(s, vs)| vs.iter().eq(key.iter()) && program(s)).map(|(s, _)| *s).collect();
+        if let [name] = names[..] {
+            self.names_of_sums.insert(id.clone(), name.to_string());
+            return id;
         }
-        let known = sums.iter().find(|(s, vs)| {
-            self.nodes.get(**s).map_or(false, |n| n.kind == NodeKind::Class)
-                && vs.len() == key.len()
-                && vs.iter().zip(&key).all(|(v, k)| v == k)
-        });
-        if let Some((id, _)) = known {
-            return id.to_string();
-        }
-        let id = sum::of(&key);
         for v in &key {
             self.ext_node(v);
         }
-        let module = sum::stands(key.iter().map(|v| self.nodes.get(v).map(|n| n.module.clone())));
-        let mut declared: Vec<(bool, Option<(&Node, u32)>, &String)> =
-            key.iter().map(|v| (ext::is(v), self.nodes.get(v).map(|n| (n, n.span.map_or(0, |s| s.0))), v)).collect();
-        declared.sort_by_key(|(past, at, v)| (*past, at.map(|(n, line)| (n.module.as_str(), line)), *v));
-        let name = declared.iter().map(|(_, at, v)| name_of(at.map(|(n, _)| n), v)).collect::<Vec<_>>().join(" | ");
+        let node = |v: &str| self.nodes.get(v);
+        let module = sum::stands(key.iter().map(|v| node(v).map(|n| n.module.clone())));
+        let mut declared: Vec<&String> = key.iter().collect();
+        declared.sort_by_key(|v| (ext::is(v), node(v).map(|n| (n.module.as_str(), n.span.map_or(0, |s| s.0))), *v));
+        let shared = Shared::among(key.iter().filter_map(|v| node(v)));
+        let name = declared.iter().map(|v| type_label(v, node, &shared)).collect::<Vec<_>>().join(" | ");
         self.add_node(Node { id: id.clone(), kind: NodeKind::Class, name, module: module.unwrap_or_default(), ..Default::default() });
         for v in &key {
             self.add_edge(&id, v, EdgeKind::Variant, None);
@@ -226,15 +228,22 @@ impl GraphBuilder {
 
     /// An edge from a body, with the arms of the choices it sits in; the first call of a
     /// target is the one kept. A change is one edge per input it changes: changing `self` and
-    /// changing `other`, both Graphs, are two.
+    /// changing `other`, both Graphs, are two. A line to a union written in place goes to the sum the program names for it
+    /// (`written_sum`), and says that it is spelled in place.
     pub fn add_call(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>) {
         if src == dst {
             return;
         }
+        let spelled = if sum::is(dst) { Spelled::InPlace } else { Spelled::ByName };
+        let dst = self.names_of_sums.get(dst).map_or(dst, String::as_str).to_string();
         let input = via.clone().filter(|_| kind == EdgeKind::Mutates);
-        let key = (src.to_string(), dst.to_string(), kind, input);
-        if self.edge_set.insert(key) {
-            self.edges.push(Edge { src: src.into(), dst: dst.into(), kind, via, weight: None, arms, uses: false });
+        if self.edge_set.insert((src.to_string(), dst.clone(), kind, input)) {
+            self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled });
+        } else if self.names_of_sums.values().any(|name| *name == dst) {
+            // one type, of which the signature may write one place by its name and another in place
+            for e in self.edges.iter_mut().filter(|e| e.src == src && e.dst == dst && e.kind == kind) {
+                e.spelled = e.spelled.and(spelled);
+            }
         }
     }
 
@@ -732,6 +741,7 @@ fn compositions(
                 weight: None,
                 arms: s.arms.clone(),
                 uses: true,
+                spelled: Spelled::ByName,
             });
         }
         nodes.insert(n.id.clone(), n);
@@ -764,7 +774,7 @@ fn compositions(
         }
     }
     for (src, dst, arms) in called {
-        edges.push(Edge { src, dst, kind: EdgeKind::Calls, via: None, weight: None, arms, uses: true });
+        edges.push(Edge { src, dst, kind: EdgeKind::Calls, via: None, weight: None, arms, uses: true, spelled: Spelled::ByName });
     }
 }
 
