@@ -19,7 +19,9 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     for (const k of Object.keys(V.open)) V.open[k] = new Set((view.open || {})[k] || []);
   };
   const state = () => ["parts", "units"].map(k => [...V.open[k]].sort()), frames = O => [...O.frames.keys()].sort();
-  for (const view of views) {
+  // a class is a block a person puts in focus too, though the engine opens none
+  const classes = data.nodes.filter(n => n.kind === "class" && M.CUT.known.has(n.id)).slice(0, 4).map(n => ({focus: [`cls:${n.id}`]}));
+  for (const view of [...views, ...classes]) {
     start(view);
     const first = M.outlineOf(), alone = [...first.blocks.values()].filter(b => b.opens);
     // the views a person comes to: each block of the place opened, and then, from the first of them on, one block more
@@ -103,10 +105,13 @@ function telling(M, O, at) {
     const docs = few.rows.filter(r => r.kind === "doc");
     if (!docs.length || docs.some(r => r.gap === !!b.doc)) say("glance", `${at}: among few ${b.id} says ${JSON.stringify(docs)} for "${b.doc}"`);
   }
+  // the blocks and the rest hold every end of every use of the program, so no use is lost, and no end stands in two
+  const all = [...O.blocks.values()], counts = p => O.tests || !p.test, homes = i => all.filter(b => b.holds.includes(CUT.pieces[i].frames.find(f => all.some(b => b.holds.includes(f)))));
+  for (const i of new Set(CUT.uses.filter(u => counts(CUT.pieces[u.from]) && counts(CUT.pieces[u.to])).flatMap(u => [u.from, u.to]))) if (homes(i).length !== 1) say("ends", `${at}: ${CUT.pieces[i].frames[0]} is an end of a use and stands in ${homes(i).length} blocks`);
   // the rest is named on each side by those of its packages that have a line there
   const rest = O.blocks.get(REST);
   if (rest) for (const [side, own, other] of [["above", "from", "to"], ["below", "to", "from"]]) {
-    const home = i => CUT.pieces[i], stands = (p, ids) => ids.some(h => p.frames.includes(h)), code = inner.flatMap(b => b.holds);
+    const home = i => CUT.pieces[i], stands = (p, ids) => ids.includes(p.frames.find(f => all.some(b => b.holds.includes(f)))), code = inner.flatMap(b => b.holds);
     const named = rest.packages.filter(p => CUT.uses.some(u => stands(home(u[own]), p.holds) && stands(home(u[other]), code) && (O.tests || !(home(u.from).test || home(u.to).test)))).map(p => p.name);
     const text = M.restCard(rest, side, 1e6, size).rows.find(r => r.kind === "name").text, says = named.length ? text.split(" · ").sort() : [];
     if (!same(says, named.sort())) say("rest", `${at}: ${side} it says "${text}" where ${named.join(", ") || "none"} has a line`);

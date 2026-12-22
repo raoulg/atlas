@@ -199,13 +199,18 @@ pub struct Units {
 }
 
 pub fn units(g: &Graph) -> Units {
+    units_beside(g, &|_| false)
+}
+
+/// `units`, where the own module of a package stands beside its children also where it holds no code and `stands` says so.
+pub(crate) fn units_beside(g: &Graph, stands: &dyn Fn(&str) -> bool) -> Units {
     let first = g.parts.first().map_or_else(|| g.root.clone(), |p| p.id.clone());
     let part_of = |n: &Node| if n.part.is_empty() { first.clone() } else { n.part.clone() };
     let modules: Vec<(&str, String)> =
         g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| (n.id.as_str(), part_of(n))).collect();
     let holds: HashSet<&str> = g.edges.iter().filter(|e| e.kind == EdgeKind::Contains).map(|e| e.src.as_str()).collect();
     let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-    let has_code = |m: &str| holds.contains(m) || nodes.get(m).map_or(false, |n| !n.touches.is_empty());
+    let has_code = |m: &str| holds.contains(m) || nodes.get(m).map_or(false, |n| !n.touches.is_empty()) || stands(m);
     let mods_of = |part: &str| modules.iter().filter(|(_, p)| p == part).map(|(m, _)| *m).collect::<Vec<&str>>();
     fn below(prefix: &str, mods: &[&str], has_code: &dyn Fn(&str) -> bool, known: &dyn Fn(&str) -> bool) -> Vec<String> {
         let depth = prefix.split('.').count();

@@ -333,24 +333,30 @@ fn folders(g: &Graph) -> BTreeSet<PathBuf> {
 
 /// A folder is one place, whichever way it is asked about: the outline a page opens on for it (`Starts::outline`) is the one
 /// `atlas-code outline` tells of it, of the same blocks with the same rest around them. Going on to the flowchart keeps the
-/// place: where the folder is a focus there, its outline is of those blocks, in the same part.
+/// place: where the folder is a focus there, its outline is of those blocks, in the same part, and of the own modules of packages
+/// that hold no code, which the flowchart has no box for.
 #[test]
 fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
     let (mut asked, mut focused) = (vec![], 0);
     for (name, g) in graphs() {
         let (h, starts) = (Hierarchy::of(g), Starts::of(g));
+        let units = flow::units(g);
+        let boxes: BTreeSet<&String> = units.tops.iter().flat_map(|(_, tops)| tops).chain(units.kids.values().flatten()).collect();
         let mut views: Vec<(Value, Opened)> = vec![];
         for folder in folders(g) {
             let lies = |f: &str| Path::new(f).starts_with(&folder);
             let view = starts.outline(&lies);
             if let Start::View(flowchart) = starts.flowchart(&lies, false) {
+                // one that holds all the code of a part is that part there, also where a module without code lies outside it
+                let blocks = |u: &&String| boxes.contains(u) && !flowchart.focus.is_empty();
+                let of = view.focus.iter().filter(blocks).cloned().collect();
+                focused += usize::from(!flowchart.focus.is_empty());
                 assert_eq!(
-                    Sight { outline: true, ..flowchart },
-                    view,
+                    Sight { outline: true, ..flowchart.clone() },
+                    Sight { focus: of, ..view.clone() },
                     "{name}: {}: the flowchart of the folder is of its place",
                     folder.display()
                 );
-                focused += 1;
             }
             let level = h.folder(&lies);
             let are_parts = level.of().is_empty() && !parts(g).is_empty();
@@ -450,6 +456,14 @@ fn what_is_drawn_and_what_an_address_opens_follow_from_the_view() {
 #[test]
 fn an_outline_says_in_words_what_its_lines_say() {
     held(&["order", "openness", "glance", "rest", "panel"]);
+}
+
+/// The outline of a place is of the whole program around it: whatever is asked for and opened, each end of each use stands in one
+/// of its blocks or in the rest, the own module of a package that holds no code (`outline/handed`) and what stands beside a class
+/// included.
+#[test]
+fn an_outline_holds_every_end_of_every_use() {
+    held(&["ends"]);
 }
 
 /// The rows the blocks of a frame stand in keep their order however narrow the window is, and are its layers where the window has

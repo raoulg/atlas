@@ -1937,10 +1937,20 @@ two go by one name and no piece stands in two: `web` beside `shop.web`, each by 
 it apart. A part and a package in it may share an id, so the hierarchy's id of a part is `part:shop`, beside `shop`, the
 package. Quotients compose: the outline of a coarser set of blocks is the outline of a finer one taken by the map
 between the two, its lines, its names and the functions others run all images of the finer ones. A use inside one block
-is no line. The blocks of a program are those the picture draws: its parts beside one another, the top level of a part,
-what stands in a package, and in a module its classes beside the module's own code. A variant of a sum stands in its
-sum, and a method in the module that writes it. A quotient to one block has no lines and says nothing of the program, so
-a place that holds one block alone, that is no test code, is passed through to the first place in it that holds several.
+is no line. The blocks of a program are its parts beside one another, the top level of a part, what stands in a package,
+and in a module its classes beside the module's own code. A variant of a sum stands in its sum, and a method in the module
+that writes it.
+
+For the outline of a package to be the quotient of the outline inside it, the blocks inside must cover every end of every use
+in the package: a use with an end in none of them would be on the line of the closed package and on no line of the open one.
+So a package's own module (`core itself`) is a block beside what stands in the package where it holds code, and also where it
+holds none and a use starts or ends in it: a name it hands on, a value it writes, an import that names no more than the
+package. Such a block holds no functions, and says its uses, its names and what the package is for. An own module without
+code in which no use starts or ends says nothing and is no block. The flowchart is a quotient of the code and not of the
+uses, so it draws no box for a module without code (`flow::units`).
+
+A quotient to one block has no lines and says nothing of the program, so a place that holds one block alone, that is no test
+code, is passed through to the first place in it that holds several.
 
 Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
@@ -1964,7 +1974,8 @@ class (Currying: a class is the arrow it carries), a function or a class itself,
 import brings, and a module only where an import that names no more is all the graph has. A method written in another block
 than its class (`impl Shape` in `draw`) is what that block holds of it, so it goes by itself, `Shape.draw`. The interface
 of a block is the set of those names, each with how often it is used and by whom. It belongs to the block and not to a line:
-two blocks that use the same name use one name of it. A block's interface is empty exactly where no line ends at it.
+two blocks that use the same name use one name of it. A block's interface is empty exactly where no line ends at it. Opened,
+a block offers the rest of the program what it offers closed, each name by the one block inside that holds it.
 
 The names stand in one order, for whoever reads them, as text or in the picture: by how often they are used; among those used
 equally often, by how much a use of them says, what is called, built or extended first, then a type that is taken, given or
@@ -1991,14 +2002,15 @@ entries, `touches`.
 parts the classes; it is a partial order itself exactly where every class holds one element.
 **In Atlas.** The packages of a part depend on one another in one direction: no package reaches back to one that depends
 on it. A block depends on another where its code uses what the other holds (Uses). The blocks are the levels of the
-quotient the picture draws (`flow::units`): the parts of a program, the top-level packages of a part, and the packages
-below one package with that package's own code beside them. Blocks stand in an order exactly where there is no cycle among them,
-and an outline then has layers: a block stands one layer below the lowest block that uses it, so every line runs down.
-The blocks of a cycle have no order among themselves; they are one element of the quotient and stand side by side, in
-one layer. A cycle is named with its links, the thinnest first, since the link with the least in it is the likeliest to
-run against the flow, each with one use and where it is written. `layers` and the outline take the same quotient of the
-same relation, so a cycle one of them says on a level is a cycle the other says, and a link weighs the same in both.
-What the page says one module uses of another is `Graph::uses` with every kind named, before any is left out.
+outline (`Hierarchy::levels`): the parts of a program, the top-level packages of a part, and the packages below one
+package with that package's own module beside them where it holds code or a use ends in it (Outline). Blocks stand in an
+order exactly where there is no cycle among them, and an outline then has layers: a block stands one layer below the
+lowest block that uses it, so every line runs down. The blocks of a cycle have no order among themselves; they are one
+element of the quotient and stand side by side, in one layer. A cycle is named with its links, the thinnest first, since
+the link with the least in it is the likeliest to run against the flow, each with one use and where it is written.
+`layers` and the outline take the same quotient of the same relation, so a cycle one of them says on a level is a cycle
+the other says, and a link weighs the same in both. What the page says one module uses of another is `Graph::uses` with
+every kind named, before any is left out.
 **Where.** Principle `layers`; `Quotient::cycles` (`outline.rs`), which `layers` and `Outline::of` read; `Graph::between_modules`,
 which the page's module panel reads (`moduleSays` in `viewer/plan.js`).
 
@@ -2029,7 +2041,9 @@ program one looks, the relation what one asks of it, and neither decides the oth
 **In Atlas.** The flowchart draws the first, the outline the second (Uses, Outline), so the outline is a view beside the
 flowchart and not a zoom of it. Both are asked of one place, a part or a focus with what is open in it, so going from the one
 to the other keeps the place and changes the question. The view says which it is by one member, `outline`; a view without it is a
-flowchart.
+flowchart. The own module of a package that holds no code and in which a use ends is a block of the outline and no box of the
+flowchart (Outline), so a view of a folder names it, and the flowchart of the same view draws the others. The rest is all of the
+program that stands in none of the blocks, so that no end of a use is lost: around a class it has what else its module holds.
 
 *Opening.* A block that is opened is replaced by the blocks in it, which stand in its frame; the blocks that stay closed are the
 set the quotient is taken by. Every picture is an image of one cut, the finest there is, so the lines with a block closed are the
@@ -2086,11 +2100,11 @@ function of the view and of the data (`drawnAs`): of a comparison it is the flow
 the outline. The view keeps what was asked, so the outline is back when the comparison is gone, and the page says why it draws the
 one for the other.
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotient by what
-is open, and `outlineLaid`, which lays each frame out by itself; `Sight::outline`; `story::Starts`. Held by
-`engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under `plans`, at the
-program, each part and each package, with the test code and without, for every set of open blocks reached by opening one after
-another; closing a block closes what is open in it and nothing else, in whatever order they were opened; a folder is one place in the
-text, the outline and the flowchart; the words on the order, on the bar and on the rest say what the lines and the counts say, and
-the width of a line grows with its uses; and in the picture as it is laid out every line but a cycle's runs down, crosses no other
-block and no title and goes no way twice, a block stands in the grid exactly where no line touches it, and opening a block keeps the
-order of what stays closed.
+is open, and `outlineLaid`, which lays each frame out by itself; `Sight::outline`; `story::Starts`; `folder.rs`, what of a program
+a folder holds. Held by `engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under
+`plans`, at the program, each part and each package, with the test code and without, for every set of open blocks reached by
+opening one after another; closing a block closes what is open in it and nothing else, in whatever order they were opened; a folder
+is one place in the text, the outline and the flowchart; every end of every use stands in one block or in the rest; the words on
+the order, on the bar and on the rest say what the lines and the counts say, and the width of a line grows with its uses; and in
+the picture as it is laid out every line but a cycle's runs down, crosses no other block and no title and goes no way twice, a
+block stands in the grid exactly where no line touches it, and opening a block keeps the order of what stays closed.

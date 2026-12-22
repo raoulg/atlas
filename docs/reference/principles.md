@@ -757,11 +757,12 @@ and the link that closes it is usually one call against the flow.
   `BronLike`) imports the implementations that import it. The choice moves up, to whoever uses
   the interface.
 
-Atlas checks: the blocks are the package quotient the picture draws, at each of its levels: the
+Atlas checks: the blocks are those of the outline, at each of its levels: the
 parts of a graph beside one another, the top-level packages of a part, and under each package the
 packages below it, with the package's own module beside them as a block of its own (`orders itself`:
-the code of the package in none of them, its `__init__.py`, `lib.rs` or `mod.rs`, `index.ts`). A
-level with one package and no code of its own is passed through, as the picture passes it. A block
+the code of the package in none of them, its `__init__.py`, `lib.rs` or `mod.rs`, `index.ts`). It is
+a block where it holds code, and where it only hands names on or writes values that others take. A
+level with one package beside which it is none is passed through. A block
 depends on another by the calls, constructions, base classes and requests of its code, and by the
 types its signatures and fields name (what a function takes and returns, what a type holds, a
 variant of a sum): a cycle through types alone is a cycle. An import is the trace of a use: each
@@ -778,9 +779,7 @@ cycle with its links, the thinnest first: the numbers are those of `atlas-code o
 the same blocks and the same uses, and shows where a cycle stands among the blocks that have an
 order.
 
-What it cannot see: a package's own module that holds no code the graph keeps (only imports, or
-values no function changes) is no block, so a value it writes itself (`from pkg import __version__`)
-links nothing. Test code is known by where it stands; a test helper in a module of
+What it cannot see: test code is known by where it stands; a test helper in a module of
 the program is the program's. The imports of a Rust test module are the tests', and the graph
 keeps none of them for the module around it. A request from one part to another is in the graph
 of the repository as a whole; `atlas-code check` reads each part alone.

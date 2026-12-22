@@ -2128,8 +2128,8 @@ const outlineSteps = () => {
   if (!CUT) return [];
   const {asked, through} = outlinePlace(), steps = [], go = id => () => { V.focus = new Set([id]); };
   if (asked?.length === 1 && !asked[0].startsWith("part:")) {
-    const above = [], walk = (us, up) => us.some(u => { if (u === asked[0]) { above.push(...up); return true; } return walk((CUT.inside[u] || []).filter(k => k !== u && !up.includes(k)), [...up, u]); });
-    UNITS.tops.some(([, tops]) => walk(tops, []));
+    const above = [], walk = (us, up) => us.some(u => { if (u === asked[0]) { above.push(...up); return true; } return walk(blocksIn(u).filter(k => !up.includes(k)), [...up, u]); });
+    walk(outlineTops(), []);
     for (const u of above) steps.push([lastBlock(u), `the outline of ${lastBlock(u)}`, go(u)]);
     steps.push([lastBlock(asked[0]), "the blocks in it", go(asked[0])]);
   }
@@ -2138,10 +2138,10 @@ const outlineSteps = () => {
 };
 // the package a focus is all of: what stands in it goes by its name; none where the focus is of less, or of more
 const packageOfFocus = () => {
-  const around = [...V.focus].sort()[0]?.split(".").slice(0, -1).join(".");
+  const {asked} = outlinePlace(), [first] = asked || [], around = first?.endsWith("$") ? first.slice(0, -1) : first?.split(".").slice(0, -1).join(".");
   if (V.focus.size < 2 || !around) return null;
-  const held = focusBlocks(), all = blocksNamed(around);
-  return all.length === held.size && all.every(b => held.has(b)) ? around : null;
+  const all = blocksOfCode(around, outlineTops(), blocksIn);
+  return all.length === asked.length && all.every(b => asked.includes(b)) ? around : null;
 };
 const outlineTitle = O => {
   const {asked, through} = O.place, names = [...V.focus].map(n => n.replace(/^(cls|part):/, "")).sort(), whole = packageOfFocus();

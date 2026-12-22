@@ -15,6 +15,7 @@ pub mod entries;
 pub mod environment;
 pub mod families;
 pub mod flow;
+pub(crate) mod folder;
 pub mod knowledge;
 pub mod lang;
 pub mod language;

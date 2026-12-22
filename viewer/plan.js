@@ -561,14 +561,14 @@ const topUnits = part => (UNITS.tops.find(([p]) => p === part) || [null, []])[1]
 // the blocks of `F₀` that a name in focus names: the coarsest ones that hold its code and no other. A block names itself; a
 // package the hierarchy passes through names the blocks it is made of: a part's own package its children and its own code
 // (`pkg$`), the only child of a package the package around it. A name the code does not have names nothing
-const blocksOfCode = name => {
+const blocksOfCode = (name, tops = UNITS.tops.flatMap(([, us]) => us), below = unitsBelow) => {
   const lies = u => u === name || u === name + "$" || u.startsWith(name + "."), around = u => name.startsWith(u + ".") || name === u + "$";
   const blocks = u => {
     if (lies(u) || !around(u)) return lies(u) ? [u] : [];
-    const kids = unitsBelow(u), found = kids.flatMap(blocks);
+    const kids = below(u), found = kids.flatMap(blocks);
     return kids.length && kids.every((k, i) => found[i] === k) ? [u] : found;
   };
-  return [...new Set(UNITS.tops.flatMap(([, us]) => us.flatMap(blocks)))];
+  return [...new Set(tops.flatMap(blocks))];
 };
 // the part a name in focus names: `part:shop`, or `shop` where no code goes by the name its manifest gives the part
 const partNamed = name => { const part = name.replace(/^part:/, ""); return UNITS.tops.some(([p]) => p === part) && (part !== name || !blocksOfCode(name).length) ? part : null; };
@@ -3651,22 +3651,22 @@ const insideOf = (id, tests, through = [id]) => {
   const level = CUT.inside[id] && outlineLevel(CUT.inside[id], tests, through);
   return level && !(level.blocks.length === 1 && level.blocks[0] === `${id}$`) ? level : null;
 };
+// what stands in a block beside the block itself, and the outermost blocks of the code: those of every part. They are the
+// blocks of the uses, so a package's own module is one where a use ends in it, though the flowchart draws no box for it
+const blocksIn = id => (CUT.inside[id] || []).filter(k => k !== id);
+const outlineTops = () => CUT.top.flatMap(id => (CUT.parts[id] ? blocksIn(id) : [id]));
 // the rest of the program around `ids`: the coarsest blocks none of them stands in and that stand in none of them
 const outsideOf = (ids, tests) => {
   const code = ids.flatMap(codeOf), out = [];
   const untouched = u => !code.some(id => idStandsIn(id, u)), inside = u => code.some(id => idStandsIn(u, id));
-  for (const [part, tops] of UNITS.tops) {
-    const whole = CUT.parts[`part:${part}`];
-    if (whole?.every(untouched)) { out.push(...whole); continue; }
-    const walk = u => { if (inside(u)) return; if (untouched(u)) out.push(u); else unitsBelow(u).forEach(walk); };
-    tops.forEach(walk);
-  }
+  const walk = id => { const of = codeOf(id); if (of.every(inside)) return; if (of.every(untouched)) out.push(...of); else blocksIn(id).forEach(walk); };
+  CUT.top.forEach(walk);
   return out.filter(u => !CUT.bare.has(u) && (tests || !CUT.tests.has(u)));
 };
 // the blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program
 const outlinePlace = () => {
   const partId = n => { const id = `part:${partNamed(n)}`; return CUT.parts[id] ? id : null; };
-  const named = [...new Set([...V.focus].flatMap(n => partId(n) || blocksNamed(n).map(b => b.replace(/^cls:/, ""))))].filter(b => CUT.known.has(b)).sort((a, b) => byText(codeOf(a).join(), codeOf(b).join()));
+  const named = [...new Set([...V.focus].flatMap(n => partId(n) || (/^(cls|fam):/.test(n) ? [n.slice(4)] : blocksOfCode(n, outlineTops(), blocksIn))))].filter(b => CUT.known.has(b)).sort((a, b) => byText(codeOf(a).join(), codeOf(b).join()));
   const asked = named.length ? named : CUT.parts[`part:${V.part}`] ? [`part:${V.part}`] : null;
   const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
   return {...level, asked, rest: outsideOf(level.blocks, level.tests)};
@@ -3748,8 +3748,8 @@ const outlineOf = (isOpen = outlineOpen) => {
       if (!b.offers.has(name)) b.offers.set(name, new Map());
       tell(b.offers.get(name), a.key, n, says);
       // the packages of the rest that take part on each side: above, those that use the blocks; below, those the blocks use
-      if (a.rest) add(a.above, a.holds.find(h => CUT.pieces[u.from].frames.includes(h)), n);
-      if (b.rest) add(b.below, b.holds.find(h => CUT.pieces[u.to].frames.includes(h)), n);
+      if (a.rest) add(a.above, CUT.pieces[u.from].frames.find(f => a.holds.includes(f)), n);
+      if (b.rest) add(b.below, CUT.pieces[u.to].frames.find(f => b.holds.includes(f)), n);
     }
   }
   for (const [from, to, functions] of CUT.runs) { const a = home[from], b = home[to]; if (a && b && a !== b) for (const f of functions) b.runs.add(f); }
