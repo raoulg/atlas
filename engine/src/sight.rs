@@ -39,7 +39,7 @@ pub struct Sight {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
     /// What is in focus: a package by its id, a class or a base class by its block (`cls:…`, `fam:…`). A package that is no
-    /// block of the picture (a part's own package) names the blocks it is made of, and so does a part by its id.
+    /// block of the picture (a part's own package) names the blocks it is made of, and so does a part by its id, `part:shop`.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub focus: BTreeSet<String>,
     /// The overview keeps the test code. Without it, the overview is the fiber of the code that is no
