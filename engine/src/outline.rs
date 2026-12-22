@@ -567,6 +567,13 @@ impl Outline {
             }
         }
         let outlined = |b: usize| {
+            // what holds one piece is for what that is for, and a project beside its scripts for what the package of its name is
+            let block = &q.blocks[b];
+            let about = match block.holds.as_slice() {
+                _ if border == Some(b) => None,
+                [one] => Some(one),
+                held => held.iter().find(|id| **id == block.name),
+            };
             let interface = q.ranked(offers[b].iter().map(|(o, by)| (o, by.values().copied().collect())), |o, uses| Name {
                 name: q.said(o),
                 id: o.id(),
@@ -576,13 +583,10 @@ impl Outline {
             });
             Outlined {
                 name: name(b),
-                holds: q.blocks[b].holds.clone(),
+                holds: block.holds.clone(),
                 rest: border == Some(b),
                 packages: if border == Some(b) { pieces.beside(asked) } else { vec![] },
-                doc: match q.blocks[b].holds.as_slice() {
-                    [one] if border != Some(b) => node(one.trim_end_matches('$')).map_or(String::new(), |n| n.doc.clone()),
-                    _ => String::new(),
-                },
+                doc: about.and_then(|id| node(id.trim_end_matches('$'))).map(|n| n.doc.clone()).unwrap_or_default(),
                 interface,
                 open: Openness {
                     used: runs[b].len(),

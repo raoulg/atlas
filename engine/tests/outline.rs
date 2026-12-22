@@ -97,7 +97,9 @@ fn an_outline_tells_the_sides_apart_in_typescript() {
 }
 
 /// What a block is for is the first sentence its author wrote about it, wherever the author wraps it: the parcels' in each
-/// language, which goes on into the second line, and stops where the sentence does.
+/// language, which goes on into the second line, and stops where the sentence does. What stands before the tariff's and is no
+/// word about it does not hide it: a licence, a line to a tool, a title. A title of the imports is no word about the desk. A
+/// project is for what the package of its name is for, whatever stands beside that package.
 #[test]
 fn a_block_is_for_what_its_first_sentence_says() {
     for language in ["python", "rust", "typescript"] {
@@ -105,24 +107,37 @@ fn a_block_is_for_what_its_first_sentence_says() {
         assert_eq!(block(&o, "parcels").doc, "Parcels, and how a line of text says one.", "{language}");
         assert_eq!(block(&o, "tariff").doc, "What a parcel costs.", "{language}");
     }
+    let desk = post("typescript").clean;
+    let counter = desk.nodes.iter().find(|n| n.kind == NodeKind::Module && n.id.ends_with("counter")).expect("the desk's module");
+    assert_eq!(counter.doc, "");
+    let nested = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/outline/nested/clean");
+    let project = top(&analyze_repo(&[nested], &Options::default()).expect("reads both parts"));
+    assert_eq!(block(&project, "shop").holds, ["jobs", "shop"], "the project holds more than its package");
+    assert_eq!(block(&project, "shop").doc, "A shop: its orders, and the page that shows them.");
 }
 
 proptest! {
-    /// Where an author wraps a line says nothing: the first sentence is the same however its paragraph is wrapped, whatever
-    /// sentences, paragraphs and lists come after it, and nothing of it is left out.
+    /// Where an author wraps a line says nothing: the first sentence is the same however its paragraph is wrapped, whatever title
+    /// stands above it and whatever sentences, paragraphs and lists come after it, and nothing of it is left out: a point in a
+    /// name, in code or behind an abbreviation ends no sentence, and behind the last of a row of letters it does.
     #[test]
     fn a_first_sentence_is_one_however_it_is_wrapped(
-        words in proptest::collection::vec("[a-z]{1,8}(, [a-z]{2,5}|\\.[a-z]{2}| \\(e\\.g\\. [a-z]{3}\\)| `[A-Z][a-z]+\\.[a-z]+`)?", 1..14),
+        words in proptest::collection::vec("[a-z]{1,8}(, [a-z]{2,5}|\\.[a-z]{2}| \\(e\\.g\\. [a-z]{3}\\)| `[A-Z][a-z]+\\.[a-z]+`| `[a-z]+\\. [A-Z][a-z]+`| ``[a-z]`\\. [A-Z]``| (Dr|[A-Z])\\. [A-Z][a-z]+| et al\\. [A-Z][a-z]+| \\(?(Fig|No)\\. [0-9])?", 1..14),
+        title in prop_oneof![
+            Just(""), Just("# Parcels\n\n"), Just("post.parcels\n~~~~~~~~~~~~\n\n"), Just("Parcels\n-------\n"),
+            Just("=======\nParcels\n=======\n\n"),
+        ],
         breaks in proptest::collection::vec(any::<bool>(), 40),
+        last in prop_oneof![Just("it"), Just("N, S or V"), Just("S and V"), Just("`x.y.`")],
         ends in prop_oneof![Just("."), Just("!"), Just("?"), Just("")],
-        after in prop_oneof![Just(""), Just("\n\nMore of it."), Just("\n- a list"), Just("\n@param it"), Just("\n:param it: that")],
+        after in prop_oneof![Just(""), Just("\n\nMore of it."), Just("\n- a list"), Just("\n@param it"), Just("\n:param it: that"), Just("\nArgs:\n    it: that")],
         second in any::<bool>(),
     ) {
-        let sentence = format!("The {} of it{ends}", words.join(" "));
+        let sentence = format!("The {} of {last}{ends}", words.join(" "));
         let more = if second && !ends.is_empty() { " Then more of it." } else { "" };
         let mut at = breaks.iter().cycle();
         let wrapped: String = format!("{sentence}{more}").chars().map(|c| if c == ' ' && *at.next().unwrap() { '\n' } else { c }).collect();
-        prop_assert_eq!(atlas_engine::tree::first_sentence(&format!("\n{wrapped}{after}")), sentence);
+        prop_assert_eq!(atlas_engine::tree::first_sentence(&format!("\n{title}{wrapped}{after}")), sentence);
     }
 }
 

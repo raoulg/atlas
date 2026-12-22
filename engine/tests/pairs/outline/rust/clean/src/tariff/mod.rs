@@ -1,4 +1,8 @@
-//! What a parcel costs.
+// Copyright the post office.
+#![allow(clippy::module_inception)]
+/*!
+What a parcel costs.
+*/
 
 mod limits;
 mod table;

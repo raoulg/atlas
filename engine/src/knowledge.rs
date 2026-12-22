@@ -3025,6 +3025,26 @@ pub const TYPESCRIPT_SAME_ELEMENTS: &[&str] = &["filter", "sort", "toSorted", "r
 /// `names.map((n) => path.join(d, n))` holds the paths it joins.
 pub const TYPESCRIPT_GIVES_EACH: &[&str] = &["map", "flatMap"];
 
+/// The titles of the parts a docstring lists what it documents in, as numpy underlines them (`Parameters`, `-------`) and
+/// Google's style ends them on a colon (`Args:`): what stands under one is no word about what the whole is for.
+pub const DOC_PARTS: &[&str] = &[
+    "Args",
+    "Arguments",
+    "Parameters",
+    "Other Parameters",
+    "Returns",
+    "Yields",
+    "Raises",
+    "Attributes",
+    "Methods",
+    "Examples",
+    "See Also",
+];
+
+/// The titles a JavaScript file writes above its imports, as a JSDoc comment of their own: the comment is about them and says
+/// nothing of the file.
+pub const JSDOC_TITLES: &[&str] = &["Module dependencies", "Dependencies", "Imports"];
+
 /// The types whose methods `RUST_PATH_METHODS` names: a method called by its type's path is handed
 /// the value it runs on first, so `Path::join(p, x)` is `p.join(x)` (Rust's fully qualified call).
 pub const RUST_PATH_TYPES: &[&str] = &["Path", "PathBuf"];

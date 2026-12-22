@@ -302,16 +302,15 @@ fn quoted_values(lit: &str) -> Vec<&str> {
     out
 }
 
-/// What the docstring a body opens with says it is for (`first_sentence`).
+/// What the docstring a body opens with says it is for (`first_sentence`), whatever comments stand before it.
 pub(super) fn doc_of(body: Option<TsNode>, src: &[u8]) -> String {
-    let first = body.and_then(|body| named_children(body).into_iter().next()).filter(|s| s.kind() == "expression_statement");
-    match first.and_then(|s| named_children(s).into_iter().next()) {
-        Some(s) if s.kind() == "string" => {
-            let written = text(s, src).trim_start_matches(|c: char| c.is_ascii_alphabetic());
-            first_sentence(written.trim_matches(['"', '\'']))
-        }
-        _ => String::new(),
-    }
+    let first = body.and_then(|body| named_children(body).into_iter().find(|s| s.kind() != "comment"));
+    let written = first.filter(|s| s.kind() == "expression_statement").and_then(|s| named_children(s).into_iter().next());
+    let said = written.filter(|s| s.kind() == "string").and_then(|s| {
+        let (opens, ends) = (s.child(0)?, s.child(s.child_count().checked_sub(1)?)?);
+        std::str::from_utf8(src.get(opens.end_byte()..ends.start_byte())?).ok()
+    });
+    said.map(first_sentence).unwrap_or_default()
 }
 
 /// Direct child definitions of a block, with their decorators.

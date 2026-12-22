@@ -140,33 +140,68 @@ pub fn named_children<'t>(n: TsNode<'t>) -> Vec<TsNode<'t>> {
 }
 
 /// What a piece of code is for, in its author's words: the first sentence of the first paragraph of `doc`, on one line however
-/// its author wraps it. A paragraph ends at a blank line and at what is no prose: a list, a tag (`@param`, `:param x:`), a
-/// heading, an example. A sentence ends at a `.`, `!` or `?` with no small letter after it, but for an abbreviation (`e.g.`); a
-/// paragraph without one is one sentence.
+/// its author wraps it. A title above it (`# Parcels`, or a line with a rule under it) is no part of it. A paragraph ends at a
+/// blank line and at what is no prose: a list, a tag (`@param`, `:param x:`), a heading, an example, the parts it lists one by
+/// one (`Args:`). A sentence ends at a `.`, `!` or `?` with no small letter after it, but not in code and not behind an
+/// abbreviation (`e.g.`, `Dr.`, `Fig. 2`); a paragraph without one is one sentence.
 pub fn first_sentence(doc: &str) -> String {
     let heading = |l: &str| l.trim_start_matches('#') != l && l.trim_start_matches('#').starts_with(' ');
     let field = |l: &str| l.strip_prefix(':').and_then(|l| l.split_once(':')).is_some_and(|(_, l)| l.is_empty() || l.starts_with(' '));
     let numbered = |l: &str| l.split_once(". ").is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()));
-    // blank, or the line under a heading
-    let bare = |l: &str| l.chars().all(|c| "=-~".contains(c));
+    // the line under a title, or above and under it
+    let rule = |l: &str| l.chars().count() > 2 && "=-~^*+_#".chars().any(|mark| l.chars().all(|c| c == mark));
+    let part = |l: &str| crate::knowledge::DOC_PARTS.contains(&l.trim_end_matches(':'));
     let no_prose = |l: &str| {
         let begins = ["@", "- ", "* ", "```", ">>> "].iter().any(|mark| l.starts_with(mark));
-        begins || heading(l) || field(l) || numbered(l) || bare(l)
+        l.is_empty() || begins || heading(l) || field(l) || numbered(l) || rule(l) || part(l)
     };
-    let lines = doc.lines().map(str::trim).skip_while(|l| l.is_empty() || heading(l)).take_while(|l| !no_prose(l));
-    let paragraph = lines.collect::<Vec<_>>().join(" ");
-    let ends = |(at, end): &(usize, char)| {
-        let after = paragraph[at + end.len_utf8()..].trim_start_matches([')', ']', '"', '\'', '`', '*', '_']);
-        let word = paragraph[..*at].rsplit([' ', '(']).next().unwrap_or("");
-        let short = word.contains('.') && word.split('.').all(|part| part.chars().count() == 1) || ["vs", "cf"].contains(&word);
+    let mut lines = doc.lines().map(str::trim).peekable();
+    while let Some(l) = lines.next_if(|l| l.is_empty() || heading(l) || !no_prose(l) || rule(l)) {
+        let titled = lines.next_if(|under| rule(under)).is_some();
+        if !(titled || no_prose(l)) {
+            let paragraph = std::iter::once(l).chain(lines.take_while(|l| !no_prose(l))).collect::<Vec<_>>().join(" ");
+            return paragraph[..sentence(&paragraph)].to_string();
+        }
+    }
+    String::new()
+}
+
+/// Where the first sentence of `paragraph` ends.
+fn sentence(paragraph: &str) -> usize {
+    /// What a point shortens, whatever comes after it; and what it shortens before a number (`No. 5`).
+    const SHORT: &[&str] = &["vs", "cf", "al", "Dr", "Mr", "Mrs", "Ms", "Prof", "St"];
+    const NUMBERED: &[&str] = &["Fig", "Figs", "Eq", "Sec", "No", "Nos", "Vol", "pp", "p"];
+    let letter = |word: &str| word.chars().count() == 1 && word.starts_with(char::is_uppercase);
+    let short = |at: usize, after: &str| {
+        let mut back = paragraph[..at].rsplit([' ', '(', '"', '\'']);
+        let word = back.next().unwrap_or("");
+        let letters = word.contains('.') && word.split('.').all(|part| part.chars().count() == 1);
+        let numbered = NUMBERED.contains(&word) && after.trim_start().starts_with(|c: char| c.is_ascii_digit());
+        // the last of a row of letters is itself, and no initial: `S and V.`
+        let joined = back.next().is_some_and(|w| ["and", "or"].contains(&w));
+        let in_a_row = joined && back.next().is_some_and(|w| letter(w.trim_end_matches(',')));
+        letters || SHORT.contains(&word) || numbered || letter(word) && !in_a_row
+    };
+    let mut at = 0;
+    while let Some(c) = paragraph[at..].chars().next() {
+        let next = at + c.len_utf8();
+        if c == '`' {
+            // code goes on to as many of them as it opens with; without those, it is no code
+            let mark = &paragraph[at..at + paragraph[at..].len() - paragraph[at..].trim_start_matches('`').len()];
+            let inside = &paragraph[at + mark.len()..];
+            let runs =
+                inside.match_indices(mark).filter(|(i, _)| !inside[i + mark.len()..].starts_with('`') && !inside[..*i].ends_with('`'));
+            at += mark.len() + runs.map(|(i, _)| i + mark.len()).next().unwrap_or(0);
+            continue;
+        }
+        let after = paragraph[next..].trim_start_matches([')', ']', '"', '\'', '`', '*', '_']);
         let closes = after.is_empty() || after.starts_with(' ') && !after.trim_start().starts_with(char::is_lowercase);
-        ['.', '!', '?'].contains(end) && closes && !(short && !after.is_empty())
-    };
-    let end = paragraph.char_indices().find(ends).map_or(paragraph.len(), |(at, _)| {
-        let closing = paragraph[at + 1..].find(' ').unwrap_or(paragraph.len() - at - 1);
-        at + 1 + closing
-    });
-    paragraph[..end].to_string()
+        if ['.', '!', '?'].contains(&c) && closes && (after.is_empty() || c != '.' || !short(at, after)) {
+            return paragraph.len() - after.len();
+        }
+        at = next;
+    }
+    paragraph.len()
 }
 
 pub fn field_children<'t>(n: TsNode<'t>, field: &str) -> Vec<TsNode<'t>> {

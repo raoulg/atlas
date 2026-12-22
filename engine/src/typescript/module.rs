@@ -191,10 +191,18 @@ pub(super) fn doc_of(n: TsNode, src: &[u8]) -> String {
 }
 
 /// What the JSDoc comment a file opens with says it is for: one that stands apart from what follows it, or before what no
-/// comment is about, an import or the names of another module.
+/// comment is about, an import or the names of another module. What stands before it and says nothing of the file does not hide
+/// it: a licence, a comment that is no JSDoc, a directive (`"use strict"`), the title of the imports (`JSDOC_TITLES`).
 pub(super) fn module_doc(root: TsNode, src: &[u8]) -> String {
-    let mut opening = named_children(root).into_iter().skip_while(|n| n.kind() == "hash_bang_line");
-    let Some(first) = opening.next().filter(|c| c.kind() == "comment" && text(*c, src).starts_with("/**")) else { return String::new() };
+    let titles = |c: &str| knowledge::JSDOC_TITLES.iter().any(|title| said(c).trim_end_matches('.').eq_ignore_ascii_case(title));
+    let documents = |n: &TsNode| {
+        let c = text(*n, src);
+        c.starts_with("/**") && !c.contains("@license") && !titles(c)
+    };
+    let directive = |n: &TsNode| n.kind() == "expression_statement" && n.named_child(0).is_some_and(|s| s.kind() == "string");
+    let says_nothing = |n: &TsNode| n.kind() == "hash_bang_line" || directive(n) || n.kind() == "comment" && !documents(n);
+    let mut opening = named_children(root).into_iter().skip_while(says_nothing);
+    let Some(first) = opening.next().filter(|c| c.kind() == "comment") else { return String::new() };
     let of_the_file = opening.next().map_or(true, |next| {
         let apart = next.start_position().row > first.end_position().row + 1;
         let hands_on = next.kind() == "export_statement" && next.child_by_field_name("source").is_some();
