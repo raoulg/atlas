@@ -11,7 +11,11 @@ import json, sys, math
 from collections import defaultdict, Counter
 graph, spec, out = sys.argv[1:]
 p=next(iter(json.load(open(graph))["projects"].values())); S=json.load(open(spec)); N={n["id"]:n for n in p["nodes"]}
-DEP={"calls","instantiates","takes","returns","has","inherits","raises","mutates"}
+# what `layers` reads as a dependence; an import counts where no code of the importing module uses what it names
+DEP={"calls","instantiates","inherits","requests","takes","returns","has","variant"}
+mod=lambda i:N[i].get("module") or i
+used={(mod(e["src"]),x) for e in p["edges"] if e["kind"] in DEP and e["src"] in N and e["dst"] in N for x in (e["dst"],mod(e["dst"]))}
+USES=[e for e in p["edges"] if e["src"] in N and e["dst"] in N and (e["kind"] in DEP or e["kind"]=="imports" and (e["src"],e["dst"]) not in used)]
 fn=lambda n:n["kind"] in("function","method")
 def count(G):
     def group(i):
@@ -25,11 +29,11 @@ def count(G):
     inside,doors,names,L=Counter(),defaultdict(set),defaultdict(Counter),defaultdict(Counter)
     for i,n in N.items():
         if fn(n) and group(i): inside[group(i)]+=1
-    for e in p["edges"]:
-        if e["kind"] not in DEP: continue
+    for e in USES:
         a,b=group(e["src"]),group(e["dst"]); d=N.get(e["dst"])
-        if not a or not b or a==b or d["kind"]=="module": continue
-        names[b][(d.get("cls") or e["dst"]).split(".")[-1]]+=1; L[a,b][e["src"],e["dst"]]+=1
+        if not a or not b or a==b: continue
+        L[a,b][e["src"],e["dst"]]+=1
+        if d["kind"]!="module": names[b][(d.get("cls") or e["dst"]).split(".")[-1]]+=1
         if fn(d) and e["kind"]=="calls": doors[b].add(e["dst"])
     return inside,doors,names,L
 for s in S["sections"]:
