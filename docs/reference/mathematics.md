@@ -1905,11 +1905,18 @@ An import is not a use but the trace of one, and it is asked of each name it bri
 what a name names, the use is an element already, and the import would count it twice; where none does, the import is the
 only trace the graph holds, and it is counted. A name a module hands on is one name with the one it hands on
 (`orders.price` is `orders.lines.price`, where `orders/__init__.py` imports it), so an import ends where what it names is
-written, through however many modules hand it on. What it names is then one of three things: a definition with what it
-holds; a constant or an alias, of which the graph holds no piece and so no use, by its own name in the module that writes it
+written, through however many modules hand it on, by its name or by a star or a glob that takes every name. A package may
+hand on a name that one of its modules has too (`settings`, from `orders/settings.py`): the path `orders.settings` then names
+what the package hands on, as it does where the program runs, and not the module. What an import names is then one of three
+things: a definition with what it holds; a constant or an alias, by its own name in the module that writes it
 (`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a module, for what is written in it
-and what it hands on from below it. The rule is about the module that imports and what the import names, and about no block,
-so it is settled before any quotient is taken.
+and what it hands on from below it. Of a constant or an alias the graph holds no piece and so no use, so it counts by the
+modules that import it, however often their code reads it. The rule is about the module that imports and what the import
+names, and about no block, so it is settled before any quotient is taken.
+
+The relation holds the uses Atlas follows. What it does not follow (a name looked up as the program runs, a call into a part
+of the program it reads apart) is no element of it. So a line says that one block uses another, and where none is drawn
+Atlas follows no use between them, which is not to say that there is none.
 **Where.** `GraphBuilder::add_import`, where an import ends, with the name of a constant or an alias (`Edge::via`);
 `Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the outline both read.
 

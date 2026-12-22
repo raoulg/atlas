@@ -176,6 +176,29 @@ fn an_import_counts_where_it_is_the_only_trace_in_rust() {
     an_import_counts_where_it_is_the_only_trace("rust");
 }
 
+/// What a package hands on is one name with where it is written, however it hands it on: by its name, by a star or a glob, and
+/// through as many modules as do. The till asks the shop's core for all it needs, and each name stands in the core's interface
+/// once, by where it is written. `settings` is the value and no module, though the module it is written in has the same name: the
+/// door names it there, the till where it is handed on, and it is one name with two uses. The shortcut's door takes every name
+/// of that module by a star, which names the module and no more. A name the package brings in and then sets itself is its own.
+#[test]
+fn a_name_handed_on_is_where_it_is_written() {
+    let written = |g: &Graph| -> BTreeMap<String, usize> {
+        let names = block(&top(g), "core").interface.iter().map(|n| (n.id.clone(), n.uses)).collect::<BTreeMap<_, _>>();
+        names.into_iter().map(|(id, uses)| (id.trim_start_matches("shop.core.").to_string(), uses)).collect()
+    };
+    let is = |names: &[(&str, usize)]| -> BTreeMap<String, usize> { names.iter().map(|(n, uses)| (n.to_string(), *uses)).collect() };
+    let (python, rust) = (common::pair("outline/handed/python"), common::pair("outline/handed/rust"));
+    let settings = ("settings.settings", 2);
+    let (all, one) = (("settings", 1), ("settings.settings", 1));
+    let clean = [("money.CURRENCY", 1), ("money.VAT", 1), ("money.Unpriced", 1), ("money.priced", 1), settings];
+    assert_eq!(written(&python.clean), is(&clean));
+    let shortcut = [("coins.CURRENCY", 1), ("VAT", 1), ("faults.Unpriced", 1), ("money.priced", 1), all, one];
+    assert_eq!(written(&python.shortcut), is(&shortcut));
+    assert_eq!(written(&rust.clean), is(&[("money.CURRENCY", 1), ("money.VAT", 1), ("money.Price", 1), settings]));
+    assert_eq!(written(&rust.shortcut), is(&[("coins.CURRENCY", 1), ("money.VAT", 1), ("amounts.Price", 1), all, one]));
+}
+
 /// What the world runs is counted apart: the command starts in the desk, which no block uses, so the desk opens nothing to
 /// another block, has no interface, and says its one command.
 #[test]
@@ -795,9 +818,9 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
     assert!(refined.into_inner() > 100, "the levels have finer ones");
 }
 
-/// What enters a place is what the rest of the program uses of the blocks in it: the interface of the closed block. An import that
-/// names no more than a package (`from shop import web`) ends at the package itself, which is the place and none of the blocks in
-/// it where its own module holds no code.
+/// What enters a place is what the rest of the program uses of the blocks in it: the interface of the closed block. What an import
+/// names of the package itself, no more than the package (`from shop import web`) or a constant written in its own module, is
+/// the place's and none of the blocks' in it where that module holds no code.
 #[test]
 fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
     on_every_program(|g, blocks| {
@@ -821,7 +844,8 @@ fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
             };
             let (mut whole, open) = (names(&o), names(&i));
             if home(g, &inside, id).is_none() {
-                whole.remove(id);
+                let its_own = |n: &String| n == id || n.rsplit_once('.').is_some_and(|(at, _)| at == id) && g.node(n).is_none();
+                whole.retain(|n, _| !its_own(n));
             }
             if whole != open {
                 return Err(format!("`{}` closed offers {whole:?}, open {open:?}", b.name));
@@ -1089,7 +1113,12 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
                 let says = |said: &str, name: &str, n: &Node| {
                     said.contains(name) || n.cls.as_ref().is_some_and(|c| said.contains(&last(c))) || said.contains(&n.name)
                 };
-                let (from, to) = user.span.unwrap_or((1, u32::MAX));
+                // an import is written on the line its edge says, and other code within the piece that uses
+                let imports = |e: &&atlas_engine::Edge| e.kind == EdgeKind::Imports && (&e.src, &e.dst, &e.via) == (src, dst, via);
+                let (from, to) = match kind {
+                    EdgeKind::Imports => g.edges.iter().find(imports).and_then(|e| e.line).map_or((0, 0), |line| (line, line)),
+                    _ => user.span.unwrap_or((1, u32::MAX)),
+                };
                 (only_imports || *kind != EdgeKind::Imports)
                     && says(&l.user, &last(src), user)
                     && says(&l.used, &named, used)

@@ -17,7 +17,7 @@ use super::module::{
     type_names, Module, Own,
 };
 use super::paths::{self, At, Built, Eval};
-use crate::builder::{foreign_type, ClassInfo, GraphBuilder};
+use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Methods, Node, NodeKind, Resolved, Route, Touch, World};
 use crate::pytypes::{Target, Types};
@@ -269,8 +269,8 @@ fn resolve_relative(m: &Module, dots: usize, name: Option<&str>) -> String {
 }
 
 /// The lines of the imports of the project's own code (`GraphBuilder::add_import`). A module hands on what it imports under the
-/// name, and what a star brings of a module that assigns it. A name it assigns is written in it, but for a second name of a
-/// definition beside it (`graaf = triple`), which is that definition.
+/// name, and what a star brings of a module that assigns it or stars one that does. A name it assigns is written in it, but for
+/// a second name of a definition beside it (`graaf = triple`), which is that definition.
 fn add_imports(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, own: &Own) {
     let written =
         |m: &Module| top_assignments(m).iter().filter_map(|a| a.child_by_field_name("left")).map(|l| text(l, &m.src).to_string()).collect();
@@ -284,7 +284,9 @@ fn add_imports(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, own
         if assigns(module, name) && !beside {
             return None;
         }
-        let starred = || m.stars.iter().find(|s| assigns(s, name)).map(|s| format!("{s}.{name}"));
+        // what a star brings of a definition or an import is bound where it is written (`star_imports`)
+        let has = |s: &str| assigns(s, name);
+        let starred = || brought(&m.stars, &has, &|s| modules.get(s).map_or(&[], |s| &s.stars)).map(|s| format!("{s}.{name}"));
         bound.cloned().or_else(starred).filter(|t| own.holds(t))
     };
     for m in modules.values() {
@@ -331,7 +333,7 @@ pub(super) fn collect_imports(m: &mut Module) {
                 if named_children(st).iter().any(|n| n.kind() == "wildcard_import") {
                     m.stars.push(modname.clone());
                 }
-                imports.push((modname.clone(), line));
+                imports.push((format!("{modname}.*"), line));
                 continue;
             }
             for n in names {
