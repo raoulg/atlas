@@ -186,7 +186,7 @@ fn files_below(dir: &std::path::Path) -> Vec<PathBuf> {
 /// folder is without one, where the two revisions have the same modules: the folder is asked its outline, and a comparison,
 /// whose outline is not derived, its flowchart, on the same blocks; the root on the whole program. A folder whose module was deleted holds that module, which one revision has
 /// and the tree does not: it is among the blocks in focus, and never in the rest. Asked of a diff with the working tree
-/// and of one of two commits.
+/// and of one of two commits, of a folder of test code too.
 #[test]
 fn a_diff_opens_where_the_folder_does() {
     let top = scratch("diff");
@@ -203,6 +203,9 @@ fn a_diff_opens_where_the_folder_does() {
         git.arg("-C").arg(&repo).args(["-c", "user.name=atlas", "-c", "user.email=atlas@example.org", "-c", "commit.gpgsign=false"]);
         assert!(git.args(args).status().unwrap().success(), "git {args:?}");
     };
+    std::fs::create_dir_all(repo.join("tests")).unwrap();
+    let test = "from shop.stock.count import table\n\n\ndef test_no_shelf() -> None:\n    assert table([]).empty\n";
+    std::fs::write(repo.join("tests/test_count.py"), test).unwrap();
     git(&["init", "-q"]);
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "a shop"]);
@@ -221,19 +224,26 @@ fn a_diff_opens_where_the_folder_does() {
         assert_eq!(page["diff"].is_object(), !range.is_empty(), "{folder} {range:?}");
         json!([page["open"], page["view"], page["at"]])
     };
-    // the blocks a page is of: those in focus, or the one it points at; none for the whole program
-    let place = |opens: &Value| match (&opens[1]["focus"], &opens[2]) {
-        (Value::Null, Value::Null) => json!([]),
-        (Value::Null, at) => json!([at]),
-        (focus, _) => focus.clone(),
+    // the place a page is of: its part, its blocks (those in focus, or the one it points at; none for the whole program), and
+    // whether it holds their test code
+    let place = |opens: &Value| {
+        let of = match (&opens[1]["focus"], &opens[2]) {
+            (Value::Null, Value::Null) => json!([]),
+            (Value::Null, at) => json!([at]),
+            (focus, _) => focus.clone(),
+        };
+        json!([opens[1]["part"], of, opens[1]["tests"]])
     };
     let ranges: [&[&str]; 2] = [&["--since", "HEAD~1"], &["--since", "HEAD~1", "--until", "HEAD"]];
     for range in ranges {
-        for folder in ["", "src/shop", "src/shop/stock", "src/shop/model", "src/shop/sales", "src/shop/sales/price", "tools", "data"] {
+        for folder in
+            ["", "src/shop", "src/shop/stock", "src/shop/model", "src/shop/sales", "src/shop/sales/price", "tools", "tests", "data"]
+        {
             let (diff, alone) = (opens(folder, range), opens(folder, &[]));
             assert_eq!(alone[1]["outline"], true, "{folder:?} opens on its outline");
             assert_eq!(diff[1]["outline"], Value::Null, "{folder:?} {range:?}: a comparison opens in the flowchart");
             assert_eq!(place(&diff), place(&alone), "{folder:?} {range:?}: the diff opens where the folder does");
+            assert_eq!(alone[1]["tests"] == json!(true), folder == "tests", "{folder:?}: its test code where it holds no other: {alone}");
         }
         assert_eq!(opens("", range), json!([null, null, null]), "{range:?}: the root opens on the overview");
     }

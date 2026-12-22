@@ -205,7 +205,7 @@ impl<'g> Starts<'g> {
         // the fiber over the part, which is the overview where the program is one part
         let over = Sight { part: (self.units.tops.len() > 1).then(|| part.to_string()), ..Sight::default() };
         let blocks = self.blocks(part, inside);
-        let whole = !file && self.is_whole(part, &blocks);
+        let whole = !file && self.is_whole(part, &blocks, inside);
         let focused = if file { own.iter().any(|n| is_function(n)) } else { !whole };
         if let Some(focus) = focused.then(|| self.focus(&blocks, file)).flatten() {
             return Start::View(Sight { part: over.part, ..focus });
@@ -229,7 +229,7 @@ impl<'g> Starts<'g> {
         let parts: BTreeSet<&str> = own.map(|n| self.part_of(n)).collect();
         let held = |part: &str| {
             let blocks = self.blocks(part, inside);
-            let whole = self.is_whole(part, &blocks);
+            let whole = self.is_whole(part, &blocks, inside);
             (part.to_string(), blocks, whole)
         };
         parts.into_iter().map(held).collect()
@@ -287,14 +287,16 @@ impl<'g> Starts<'g> {
         own.into_iter().chain(from.take_while(|(m, _)| m.starts_with(&below)).map(|(_, c)| c)).collect()
     }
 
-    /// Whether `blocks` are all of `part`: every block of its top level that runs, but for its test code, is one of them, and
-    /// every block with code where none runs.
-    fn is_whole(&self, part: &str, blocks: &[String]) -> bool {
+    /// Whether `blocks` are all of `part`: every block of its top level that runs, but for its test code, is one of them,
+    /// every block with code where none runs, and every module where none holds code: a part of constants alone is whole in the
+    /// place that holds its files.
+    fn is_whole(&self, part: &str, blocks: &[String], inside: &dyn Fn(&str) -> bool) -> bool {
         let holds = |asked: &dyn Fn(&Code) -> bool| {
             let tops: Vec<&String> = self.tops(part).iter().filter(|u| self.code(u).iter().any(|c| asked(c))).collect();
             (!tops.is_empty()).then(|| tops.iter().all(|u| blocks.contains(u)))
         };
-        holds(&|c| c.runs && !c.test).or_else(|| holds(&|_| true)).unwrap_or(false)
+        let constants = || self.tops(part).iter().all(|u| self.lies_in(u, inside));
+        holds(&|c| c.runs && !c.test).or_else(|| holds(&|_| true)).unwrap_or_else(constants)
     }
 
     /// The focus on `blocks`, none where nothing in them runs: with the test code where they hold no other, and, for a file

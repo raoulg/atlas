@@ -374,6 +374,26 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
     assert!(focused > 20, "{focused} folders are a focus");
 }
 
+/// A folder that holds all the files of the program is the program, and one that holds all the files of one of its parts is that
+/// part, whatever stands in them: a part that holds constants alone is a part (`plans/limits-apart`).
+#[test]
+fn a_folder_that_holds_the_whole_is_the_whole() {
+    let mut apart = 0;
+    for (name, g) in graphs() {
+        let (starts, h) = (Starts::of(g), Hierarchy::of(g));
+        let whole = Sight { outline: true, ..Sight::default() };
+        assert_eq!(starts.outline(&|_| true), whole, "{name}: all its files are the program");
+        assert_eq!(h.folder(&|_| true), h.top(), "{name}: and the text tells of the program");
+        for part in parts(g) {
+            let own = |f: &str| !f.is_empty() && g.nodes.iter().any(|n| !n.library && n.part == part && n.file == f);
+            let only = Sight { part: Some(part.to_string()), ..whole.clone() };
+            assert_eq!(starts.outline(&own), only, "{name}: the files of {part} are the part");
+            apart += 1;
+        }
+    }
+    assert!(apart > 10, "{apart} parts");
+}
+
 /// What the picture says by where a thing stands is what the outline says: in every frame the layers of the order stand one below
 /// another, each on one height, so a line between two of them runs down and the blocks of a cycle stand side by side; a line
 /// crosses no other block and no title; every word stands in its box. And opening a block moves nothing past another box: what
