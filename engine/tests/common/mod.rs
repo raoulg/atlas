@@ -1281,3 +1281,94 @@ pub fn a_path_through_helpers_is_the_path_in_place(language: &str) {
         assert_eq!(written(Some(helpers)), in_place, "{language}: the report through {helpers} helpers is the report written in place");
     }
 }
+
+/// Where the reading of `place`, a folder or a file below `side`, starts in `g`, the program read there.
+fn started(g: &Graph, side: &Path, place: &str) -> atlas_engine::story::Start {
+    let place = std::fs::canonicalize(side.join(place)).unwrap_or_else(|e| panic!("{place}: {e}"));
+    let inside = |f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place));
+    atlas_engine::story::start(g, &inside, place.is_file())
+}
+
+/// The folders pair: a shop whose `code` folder holds a package `stock` and a package `sales` with a package `price` in
+/// it, and the same shop with every module side by side (`shortcut`). A folder opens on the coarsest blocks that lie
+/// wholly inside it (`docs/reference/mathematics.md`, "One fine plan, every picture its image", the focus), here asked of
+/// the hierarchy the code has (`flow::units`): no block of the focus holds a module outside the folder, every module in
+/// the folder lies in one, and what stands around a block lies partly outside. So a package is one block, its sub-package
+/// closed in it, and the folder of the packages opens on them. A folder without code opens on the overview, as one that
+/// holds the whole program does: in the shortcut that is every folder with code, since no folder there tells one part of
+/// the shop from another.
+#[allow(dead_code)]
+pub fn a_folder_opens_on_its_coarsest_blocks(language: &str, code: &str) {
+    use atlas_engine::story::Start;
+    let Pair { clean, shortcut } = pair(&format!("folders/{language}"));
+    let at = |side: &str| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/folders").join(language).join(side);
+    let units = flow::units(&clean);
+    let holds = |u: &str, m: &str| m == u.trim_end_matches('$') || (!u.ends_with('$') && m.starts_with(&format!("{u}.")));
+    let packages = ["", "/stock", "/sales", "/sales/price"].map(|p| format!("{code}{p}"));
+    for folder in &packages {
+        let Start::Focus(view) = started(&clean, &at("clean"), folder) else { panic!("{language}: {folder} opens on a focus") };
+        let place = std::fs::canonicalize(at("clean").join(folder)).unwrap();
+        // the modules that define something, each with whether it lies in the folder
+        let held: BTreeMap<&str, bool> = clean
+            .nodes
+            .iter()
+            .filter(|n| !n.library && n.kind != atlas_engine::NodeKind::Module && !n.file.is_empty())
+            .map(|n| (n.module.as_str(), std::fs::canonicalize(&n.file).is_ok_and(|f| f.starts_with(&place))))
+            .collect();
+        let of = |u: &str| held.iter().filter(|(m, _)| holds(u, m)).map(|(m, inside)| (*m, *inside)).collect::<Vec<_>>();
+        for u in &view.focus {
+            assert!(of(u).iter().all(|(_, inside)| *inside), "{language}: {folder}: {u} lies wholly in the folder");
+            let around = units.kids.iter().find(|(_, kids)| kids.contains(u));
+            if let Some((parent, _)) = around {
+                assert!(of(parent).iter().any(|(_, inside)| !inside), "{language}: {folder}: {parent} around {u} lies in it too");
+            }
+        }
+        for (m, _) in held.iter().filter(|(_, inside)| **inside) {
+            assert_eq!(view.focus.iter().filter(|u| holds(u, m)).count(), 1, "{language}: {folder}: {m} lies in one of its blocks");
+        }
+        let whole = folder != code;
+        assert_eq!(view.focus.len() == 1, whole, "{language}: {folder}: a package is one block, a folder of packages each of them");
+    }
+    for (side, g, whole) in [("clean", &clean, "."), ("shortcut", &shortcut, "."), ("shortcut", &shortcut, code)] {
+        assert_eq!(started(g, &at(side), "data"), Start::Overview, "{language}: {side}: a folder without code");
+        assert_eq!(started(g, &at(side), whole), Start::Overview, "{language}: {side}: {whole} holds all of the program");
+    }
+}
+
+/// A module on its own opens on the focus on it, with the folds of its signature open, so that its picture reads
+/// `takes → module → gives` type by type: every type its functions take or make that is no door of its own stands in a
+/// library, or at a home, the view opens. It is the same whether the module lies in a package or beside the others: the
+/// folds around it are all that differs.
+#[allow(dead_code)]
+pub fn a_module_opens_on_its_signature(language: &str, clean: &str, shortcut: &str) {
+    use atlas_engine::story::Start;
+    let sides = pair(&format!("folders/{language}"));
+    for (side, g, file) in [("clean", &sides.clean, clean), ("shortcut", &sides.shortcut, shortcut)] {
+        let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/folders").join(language).join(side);
+        let Start::Focus(view) = started(g, &at, file) else { panic!("{language}: {side}: {file} opens on a focus") };
+        let place = std::fs::canonicalize(at.join(file)).unwrap();
+        let modules: BTreeSet<&str> = g
+            .nodes
+            .iter()
+            .filter(|n| !n.library && !n.module.is_empty() && std::fs::canonicalize(&n.file).is_ok_and(|f| f == place))
+            .map(|n| n.module.as_str())
+            .collect();
+        assert_eq!(view.focus.iter().map(String::as_str).collect::<BTreeSet<_>>(), modules, "{language}: {side}: {file} is one module");
+        // the frames around it, and the program: where a type it shares with other code can stand
+        let homes: BTreeSet<String> = flow::units(g)
+            .kids
+            .keys()
+            .filter(|p| modules.iter().any(|m| m.starts_with(&format!("{p}."))))
+            .map(|p| format!("~n:unit:{p}"))
+            .chain(["~".to_string()])
+            .collect();
+        let types = atlas_engine::families::families(g);
+        let signature = types
+            .makes
+            .iter()
+            .chain(&types.takes)
+            .filter(|(_, by)| by.iter().any(|f| g.node(f).is_some_and(|n| modules.contains(n.module.as_str()))));
+        let libraries = signature.filter_map(|(t, _)| types.library.get(types.kind.get(t).unwrap_or(t))).cloned();
+        assert_eq!(view.open.libraries, homes.into_iter().chain(libraries).collect(), "{language}: {side}: {file}'s signature is open");
+    }
+}

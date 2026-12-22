@@ -1,0 +1,14 @@
+// A basket, from the items in it to the receipt.
+
+import type { Basket, Item, Receipt } from "./model.js";
+import { rebate } from "./rebate.js";
+import { tariff } from "./tariff.js";
+
+export function fill(items: Item[]): Basket {
+  return { items: items.filter((item) => tariff(item) > 0) };
+}
+
+export function pay(basket: Basket, today: Date): Receipt {
+  const total = basket.items.map(tariff).reduce((a, b) => a + b, 0) - rebate(basket);
+  return { items: basket.items, total, day: today };
+}

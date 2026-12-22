@@ -2223,3 +2223,15 @@ fn a_script_the_package_declares_is_read_and_one_it_does_not_is_said() {
     assert_eq!(folders(clean), BTreeSet::from(["functions 1".to_string()]));
     assert_eq!(folders(shortcut), BTreeSet::from(["functions 1".to_string(), "scripts 1".to_string()]));
 }
+
+/// The folders pair: a folder opens on the packages it holds, and the shortcut's one folder on the overview (#497).
+#[test]
+fn a_folder_opens_on_its_coarsest_blocks() {
+    common::a_folder_opens_on_its_coarsest_blocks("typescript", "src");
+}
+
+/// The folders pair: a module opens on its signature, the types it takes and gives one by one (#497).
+#[test]
+fn a_module_opens_on_its_signature() {
+    common::a_module_opens_on_its_signature("typescript", "src/stock/count.ts", "src/count.ts");
+}

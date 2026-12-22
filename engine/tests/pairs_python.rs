@@ -3683,6 +3683,18 @@ fn a_lesson_opens_on_the_module_its_code_names() {
     assert_eq!(at("inline", "exercises/designs.py"), Start::Route("exercises.designs".into()));
 }
 
+/// The folders pair: a folder opens on the packages it holds, and the shortcut's one folder on the overview (#497).
+#[test]
+fn a_folder_opens_on_its_coarsest_blocks() {
+    common::a_folder_opens_on_its_coarsest_blocks("python", "src/shop");
+}
+
+/// The folders pair: a module opens on its signature, its own package's types and pandas' alike (#497).
+#[test]
+fn a_module_opens_on_its_signature() {
+    common::a_module_opens_on_its_signature("python", "src/shop/stock/count.py", "src/shop/count.py");
+}
+
 /// What the constructor sets a field of the instance to reads fields of what it was handed (`Set::reads`), through the
 /// names the constructor bound before (`widths = [width, config.hidden]`): the lens from the configuration into the
 /// instance, the same however the stage is chosen.
