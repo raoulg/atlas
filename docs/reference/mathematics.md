@@ -1871,17 +1871,69 @@ own arrow.
 **Where.** `flow.rs`; sentence 6; `Graph::reach`, `view::reach_from`, held to a closure computed apart in
 `engine/tests/arrows.rs`.
 
+### Uses
+**What.** A relation between the pieces of the program's own code: `a` uses `b` where the code of `a` names `b`.
+**In Atlas.** What the code calls, builds, extends and requests, and the types it takes, gives and holds; a sum written
+in place is its variants, so what writes it uses them (Coproducts). Each use is one element of the relation, however
+often the code of `a` repeats it, so the weight of a set of uses is a count of elements, and weights add under a
+quotient. Two fibers are taken before anything is counted: library code is not the program's, and test code is a way in
+from outside. An import is not a use but the trace of one. Where code of the importing module uses what the import
+names, the use is an element already, and the import would count it twice; where none does, the import is the only trace
+the graph holds, and it is counted. What an import names is what stands where it points: a definition with what it
+holds; a module with what is written in it, and, for a package, what the package's own module hands on from below it
+(`from orders import price`, where `orders/__init__.py` imports `price` from `orders/lines.py`). The rule is about the
+module that imports and what the import names, and about no block, so it is settled before any quotient is taken.
+**Where.** `Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the outline both read.
+
+### Outline
+**What.** The quotient of a relation by a partition: a block uses another where a piece of the one uses a piece of the
+other, and the weight of that line is the number of uses it stands for.
+**In Atlas.** An outline is the quotient of *uses* by a set of blocks. A block is a name and what it holds, given by the
+ids of the hierarchy (a part, a package, a package's own code, a module, a class); a piece of the code stands in the
+innermost of these that a block names. The outline asks nothing about where the blocks come from: a level of the
+hierarchy is one set of blocks, and a grouping someone proposes is another. Quotients compose: the outline of a coarser
+set of blocks is the outline of a finer one taken by the map between the two, its lines, its names and the functions
+others run all images of the finer ones. A use inside one block is no line. The blocks of a program are those the picture draws:
+its parts beside one another, the top level of a part, what stands in a package, and in a module its classes beside the
+module's own code.
+
+Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
+program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
+no level of the program puts in one: a path out of the place into one package outside and back from another would close a
+cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle.
+**Where.** `outline.rs`: `Outline::of`, `Level`; the laws are asked of every program under the pairs in
+`engine/tests/outline.rs`.
+
+### Interface of a block
+**What.** The image of the lines into a block: which of its elements something outside it uses.
+**In Atlas.** Each use that crosses into a block names one thing: a method, a constructor or a field its class (Currying: a
+class is the arrow it carries), a function or a class itself, and a module only where an import that names no more is all
+the graph has. The interface of a block is the set of those names, each with how often it is used and by whom. It
+belongs to the block and not to a line: two blocks that use the same name use one name of it. The names stand by how
+often they are used, equal ones by name. A block's interface is empty exactly where no line ends at it.
+
+The *openness* of a block is how much of it the interface lets through: of the functions the block holds, those another
+block runs, by a call or by building a class (its constructor, where the class writes one). It counts functions and
+nothing else, so that both numbers count one kind of thing; a type that is only taken or held is in the interface and
+opens no function. A function the world runs (a command, a route, a name a package exports) is an entry; entries are counted
+apart and never added, since an entry nothing in the program calls is neither used by another block nor unused.
+**Where.** `outline.rs`: `Name`, `Openness`, `Ways`.
+
 ### One direction
-**What.** A directed graph without cycles.
-**In Atlas.** The packages of a part depend on one another in one direction: no package reaches
-back to one that depends on it. The blocks are the quotient the picture draws (`flow::units`): the
-packages below one package and that package's own module beside them, and the top-level packages
-of a part. A dependence is what the code calls, builds, imports and extends and the types it takes,
-gives and holds; a sum written in place is its variants, so what writes it depends on them
-(Coproducts). What the page says one module uses of another is this same relation, each module with
-what it holds as one block. A test is a way in from outside, not a layer.
-**Where.** Principle `layers`; `Graph::uses`; `Graph::between_modules`, which the page's module panel reads (`moduleSays` in
-`viewer/plan.js`); `Index::test` (`principles.rs`).
+**What.** A directed graph without cycles. A preorder has a quotient that is a partial order, its strongly connected
+parts the classes; it is a partial order itself exactly where every class holds one element.
+**In Atlas.** The packages of a part depend on one another in one direction: no package reaches back to one that depends
+on it. A block depends on another where its code uses what the other holds (Uses). The blocks are the levels of the
+quotient the picture draws (`flow::units`): the parts of a program, the top-level packages of a part, and the packages
+below one package with that package's own code beside them. Blocks stand in an order exactly where there is no cycle among them,
+and an outline then has layers: a block stands one layer below the lowest block that uses it, so every line runs down.
+The blocks of a cycle have no order among themselves; they are one element of the quotient and stand side by side, in
+one layer. A cycle is named with its links, the thinnest first, since the link with the least in it is the likeliest to
+run against the flow, each with one use and where it is written. `layers` and the outline take the same quotient of the
+same relation, so a cycle one of them says on a level is a cycle the other says, and a link weighs the same in both.
+What the page says one module uses of another is `Graph::uses` with every kind named, before any is left out.
+**Where.** Principle `layers`; `Level::cycles` (`outline.rs`), which `layers` and `Outline::of` read; `Graph::between_modules`,
+which the page's module panel reads (`moduleSays` in `viewer/plan.js`).
 
 ### Layered drawing
 **What.** A graph without cycles can be drawn in layers, every edge pointing one way.

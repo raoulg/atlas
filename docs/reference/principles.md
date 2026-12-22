@@ -740,11 +740,12 @@ does is change the Graph. As a method of the graph, the change shows as what it 
 
 Id: `layers`.
 
-The code of a part, quotiented by package, is a preorder: a package depends on another when its
-code calls, builds, imports, extends or requests what the other holds, or takes, returns or holds
-one of its types. Where that preorder is a partial order, the packages have layers: each can be
-read, tested and replaced with only what lies below it. A cycle has no below. The packages in it
-are one package in all but name, and the link that closes it is usually one call against the flow.
+The code of a part, quotiented by package, is a preorder: a package depends on another when its code
+uses what the other holds: calls, builds, extends or requests it, or takes, returns or holds one of
+its types. An import counts where no code of the importing module uses what it names. Where that
+preorder is a partial order, the packages have layers: each can be read, tested and replaced with
+only what lies below it. A cycle has no below. The packages in it are one package in all but name,
+and the link that closes it is usually one call against the flow.
 
 - **Python.** A package that imports from the package that imports it, often inside a function
   to get past the import cycle, is the sign; so is a module that imports from its own package's
@@ -758,17 +759,21 @@ are one package in all but name, and the link that closes it is usually one call
 
 Atlas checks: the blocks are the package quotient the picture draws, at each of its levels: the
 parts of a graph beside one another, the top-level packages of a part, and under each package the
-packages below it, with the package's own module beside them as a block of its own (`orders
-itself`: the code of the package in none of them, its `__init__.py`, `lib.rs` or `mod.rs`,
-`index.ts`). A level with one package and no code of its own is passed through, as the picture
-passes it. A block depends on another by the calls, constructions, imports, base classes and
-requests of its code, and by the types its signatures and fields name (what a function takes and
-returns, what a type holds, a variant of a sum): a cycle through types alone is a cycle. A union
+packages below it, with the package's own module beside them as a block of its own (`orders itself`:
+the code of the package in none of them, its `__init__.py`, `lib.rs` or `mod.rs`, `index.ts`). A
+level with one package and no code of its own is passed through, as the picture passes it. A block
+depends on another by the calls, constructions, base classes and requests of its code, and by the
+types its signatures and fields name (what a function takes and returns, what a type holds, a
+variant of a sum): a cycle through types alone is a cycle. An import is the trace of a use: it
+counts once, and only where no code of the importing module uses what it names (`from x import
+Param`, with `Param` only in a comment or a text), so a link weighs the uses it stands for. A union
 written in place names its variants: `find() -> Frame | Missing` depends on where `Frame` and
 `Missing` stand, and not on another module that writes the same union or gives it a name. Test code
 is a way in from outside, not a layer: a test, and the code of a test module (a pytest file, a
 TypeScript test file, a Rust `#[cfg(test)]` item or module and a crate's `tests/`). Atlas names each
-cycle with its links, the thinnest first.
+cycle with its links, the thinnest first: the numbers are those of `atlas-code outline`, which draws
+the same blocks and the same uses, and shows where a cycle stands among the blocks that have an
+order.
 
 What it cannot see: a package's own module that holds no code the graph keeps (only imports, or
 values no function changes) is no block, so what is imported from it alone (`from pkg import
