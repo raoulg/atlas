@@ -22,7 +22,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::model::{function_label, name_of, owner, said, Both, EdgeKind, Entry, Graph, Held, Node, NodeKind, Shared, Site, Touch};
+use crate::model::{
+    function_label, name_of, owner, said, Both, EdgeKind, Entry, Graph, Held, Node, NodeKind, Shared, Site, Spelled, Touch,
+};
 
 /// How a thing of the union stands to the two readings: B adds it, B no longer has it, or both
 /// hold it and its own arrows differ.
@@ -205,20 +207,22 @@ pub fn union(name: &str, before: Vec<Graph>, after: Vec<Graph>) -> (Graph, Diff)
         out.nodes.push(na.clone());
     }
 
-    // the edges of B, then A's that B no longer has; an edge is its ends, its kind and what it is via
+    // the edges of B, then A's that B no longer has; an edge is its ends, its kind and what it is via. One that both have
+    // spells its type as either spells it, so that the union uses what either uses (`Graph::uses`)
     let key = |e: &crate::model::Edge| (e.src.clone(), e.dst.clone(), e.kind, e.via.clone());
-    let mut in_a: HashMap<_, usize> = HashMap::new();
+    let mut in_a: HashMap<_, Vec<Spelled>> = HashMap::new();
     for e in &a.edges {
-        *in_a.entry(key(e)).or_default() += 1;
+        in_a.entry(key(e)).or_default().push(e.spelled);
     }
     for e in &b.edges {
-        match in_a.get_mut(&key(e)).filter(|k| **k > 0) {
-            Some(k) => *k -= 1,
+        let mut e = e.clone();
+        match in_a.get_mut(&key(&e)).and_then(Vec::pop) {
+            Some(spelled) => e.spelled = spelled.and(e.spelled),
             None => {
                 diff.edges.insert(out.edges.len(), Status::Added);
             }
         }
-        out.edges.push(e.clone());
+        out.edges.push(e);
     }
     let mut in_b: HashMap<_, usize> = HashMap::new();
     for e in &b.edges {

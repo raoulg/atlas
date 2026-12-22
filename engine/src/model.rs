@@ -1799,7 +1799,8 @@ pub struct Edge {
     /// method on it), rather than only calling it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub uses: bool,
-    /// For a type a signature takes or gives: how it spells it.
+    /// For a type a signature takes or gives: how it spells it, and in the union of two readings how either does
+    /// (`diff::union`).
     #[serde(default, skip_serializing_if = "Spelled::is_by_name")]
     #[ts(as = "Option<Spelled>", optional)]
     pub spelled: Spelled,
