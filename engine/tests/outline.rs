@@ -453,6 +453,21 @@ fn said(o: &Outline) -> Quotient {
     (lines, runs)
 }
 
+/// The uses that count are the program's own code's: of the kinds that make one piece depend on another, no test's unless it is
+/// asked for, and an import where it is the only trace (`Graph::dependences`), worked out apart from the engine.
+#[test]
+fn what_counts_is_the_use_and_not_its_trace() {
+    for (name, g) in graphs() {
+        for tests in [false, true] {
+            let mut said: Vec<_> = g.dependences(tests).iter().map(|u| (u.src.to_string(), u.dst.to_string(), u.kind)).collect();
+            let mut apart = counted(g, tests);
+            said.sort();
+            apart.sort();
+            assert_eq!(said, apart, "{name}, with the tests: {tests}");
+        }
+    }
+}
+
 /// An outline is the quotient of the uses that count by its blocks, the one an image worked out apart from it.
 #[test]
 fn an_outline_is_the_quotient_of_the_uses() {
