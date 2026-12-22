@@ -227,9 +227,9 @@ A sum is a type with an edge to each variant it may be. A union of two or more k
 is one, named (`Result = Fit | Failed`, `type Result = Fit | Failed`) or written in place in a
 signature (`def report(r: Fit | Failed)`): a union of the same types is the same sum however
 and wherever it is written, so `Fit | Failed`, `Optional[Fit | Failed]`, `Fit | Failed | None`
-and TypeScript's `Fit | Failed | undefined` are one sum, and the name a program gives it is its
-name. A union no name is given is its variants and nothing else (`mathematics.md`, "Coproducts"): it
-goes by their names in the order the code declares them, and no module holds it. A Rust `enum` is the sum of its variants that carry data: a variant that carries a type of
+and TypeScript's `Fit | Failed | undefined` are one sum, and the one name a program gives it is its
+name. A union that has none, or two, is its variants and nothing else (`mathematics.md`, "Coproducts"):
+it goes by their names in the order the code declares them, and no module holds it. A Rust `enum` is the sum of its variants that carry data: a variant that carries a type of
 the program is that type, one that carries none (`Fit { score: f64 }`, `Fit(f64)`) a type of its
 own, `Outcome::Fit`. `Result` and `Either` are the library's sums, which arise in a library's call.
 
