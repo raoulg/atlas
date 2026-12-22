@@ -124,7 +124,8 @@ and the reader picks which. Where a library says which method a call of an insta
 no step of it. Which method that is, is the library's fact (a table); everything drawn inside the route is the generic
 route. The route is the class's own, the same whether or not a script runs it. A folder opens on the outer one of the
 classes its scripts run: the one no other of them runs or builds in its own code (a module that runs its submodules),
-none where two stand outermost; `view`, `serve` and the MCP `view` open a folder alike. Two such classes of one name are
+none where two stand outermost; a folder whose scripts run none opens on the blocks it holds (One fine plan, every
+picture its image). `view`, `serve` and the MCP `view` open a folder alike. Two such classes of one name are
 told apart by the fewest last parts of their modules that differ (`01_kernels.Kernels`, `02_state_and_gates.Kernels`).
 **Where.** `classBlocks`, `blockHolds` and `overviewOpen` in `viewer/plan.js`; `mark_called_classes` in
 `engine/src/python/passes.rs` (from `knowledge::PYTHON_CALL_RUNS`), `story::folder_route` and `page::folder_route`
@@ -668,10 +669,11 @@ and its fibers are a quotient of them: the types that stand at one frame.
 and where each stands is its home. So the families at one home are one box where they are two or more, named by the frame
 and counting its types: `vectormesh · 12 types` at the top of the overview, `components · 5 types` in an opened package.
 It folds and opens as a library's box does (`V.open.libraries`, the box's name `~` and its frame), and one family at a home
-is that family. A type no other package uses stays inside the package that uses it, as it did: the fold moves no type to
-another frame. A focus draws the types of its own signature and folds no home.
-**Where.** `plan.js` (`HOMED`, at the end of `overviewBase`); `homeFaults` in `engine/tests/plans.mjs`, asked of every
-overview and focus the walk of the view state draws.
+is that family. A type no other package uses stays inside the package that uses it: the fold moves no type to
+another frame. A home is a fact of the program, the same in every view, so the fold commutes with the fiber: in a focus the
+box of a home holds those of its types the focus makes or takes, and is a box where they are of two families or more.
+**Where.** `plan.js` (`HOMED`, at the end of `overviewBase`; the focus's star in `focusBase`); `homeFaults` in
+`engine/tests/plans.mjs`, asked of every overview and focus the walk of the view state draws.
 
 ### Places by their kind
 **What.** A quotient of the places of the world by the constructor each is made with (sentence 1): `File(path)` and what a
@@ -1357,7 +1359,23 @@ construction of its own. A block of `F₀` is a package, a class or a base class
 its promise: whatever `F₀` draws as one box can be in focus, and the rule below reads the same for each
 ("package" stands for the block). A block inside one in focus is in focus already, so naming it can only
 mean it alone: the focus narrows to it (`putInFocus`). Beside a class in focus, the other blocks of its
-package are blocks of the rest. Its plan `F_U` is the star of `U` in `F₀`:
+package are blocks of the rest.
+
+A set of the program's modules is named by the coarsest blocks that lie wholly inside it: each module of it that holds code
+lies in exactly one of them, and no coarser choice of blocks covers it and nothing else. Two things that are no block of
+`F₀` are such a set:
+
+- a package the hierarchy passes through: the root package of a part, whose children are the part's top level, and the only
+  child of a package, whose code is all the package has. Naming one names the blocks of its code: the root package its
+  children, and its own code (`pkg$`) where it has any; an only child the package around it. The focus on the name is the
+  focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a page, a link and an agent that write one
+  name get one picture;
+- a folder or a file, the modules written in it. The reading of a folder starts at the focus on its blocks
+  (`story::start`), and at the overview where they are all of the program or where none of them holds a function, since `F₀`
+  is made of functions. A folder that cuts a package names the blocks on its side of the cut. Blocks of test code alone are
+  read with the test code (`V.tests`), without which `F₀` does not hold them.
+
+The plan `F_U` is the star of `U` in `F₀`:
 
 - the functions of the packages in `U`, with every place they make, take or touch. A type stands in its
   kind (`kindOf`), the box it has while its family is closed, and `F_U` holds that box whole: a box of
@@ -1373,6 +1391,14 @@ package are blocks of the rest. Its plan `F_U` is the star of `U` in `F₀`:
   takes it, so it is the same in every view: in a package of `U` it stands there, above them it stands
   outside every package. A home computed from the functions of the focus alone would move a type into
   a package of `U` that the overview draws outside it.
+
+A picture opens at its coarsest quotient, and a focus is a picture: its packages, the rest, each library and each home
+of the program's own types (The types of one home) are one box until the reader opens them, by the same sets of `V.open` as
+the overview's. The fold is taken after the fiber, so the box of a library or a home counts the types of it that the star
+holds. A focus on one module is asked for to read its arrow, `takes → module → gives`, so the view the click on a file gives has the folds of that signature open: the libraries of the
+types its functions make or take, and the homes around the module, where every type that crosses its border stands. That is a
+value of `V.open.libraries` which `story::start` writes, no rule of the plan: a link that names the module alone draws it
+folded.
 
 What is open is the map `q_U`: a package of `U` as the reader has it open, the rest one block until
 it is opened, and then each package of the rest a closed block, which never opens (a package of the
@@ -1409,8 +1435,8 @@ holds. Its coordinates are of two sorts. What the reader looks at decides the fi
 focus (`V.focus`) and whether the test code is drawn (`V.tests`). What the reader has open decides the map `q`: the
 parts, packages, steps and functions opened (`V.open.parts`, `units`, `steps`, `functions`), the
 families opened into their members (`families`), the groups of places and the directories on the disk
-opened (`places`, `dirs`), the libraries of the overview opened (`libraries`), and of what stands open until
-the reader closes it, the libraries of a focus closed (`V.closed.libraries`). So a picture is
+opened (`places`, `dirs`), and the libraries and the homes of the program's own types opened (`libraries`). What is not
+named is closed, in every view, so a view names what is open in one way. So a picture is
 
     picture(V) = image(F(V), q(V))
 
@@ -1450,7 +1476,7 @@ Each law is then a theorem of the construction, or it is not yet, and says which
 | Endpoints | every image of a place or an occurrence is a box | `pictures.py walk`; `plans.rs`, for every set of open steps of every route and every set of open packages of every overview: every line of the picture the model hands the page, its siblings merged, has both ends among its boxes, and the members of a merged box draw the same lines, calls among them (`ends` in `plans.mjs`) |
 | Across the cut | a cut step's arrow is the image of its body, made by the same construction (`cutArrow`) | `plans.rs` at the budgets 1, 2 and 3 (`ATLAS_FINE_BUDGET`), which cut the small programs as a large one is cut: each line of a cut step counts the fine lines its body draws there, and each cut step of the closed picture, opened and planned anew, refines the picture it was cut in (`cutOpenings` in `plans.mjs`); at the same budgets a route whose body, unfolded, has 2^40 occurrences, which only an arrow made without unfolding the body can plan (`a_step_beyond_the_cut_is_made_without_unfolding_its_body`); `topology` with a small budget |
 | The overview | `F₀/q` maps onto `F₀/q′` along the blocks, as a route's pictures do, the calls a channel among them | the oracle; `plans.rs` (`every_package_view_is_the_image_of_its_plan`), for every set of open packages and parts of every program: each line counts the fine lines it stands for and none is reached, a type internal to a closed package draws none, each call goes between the blocks of its ends, and the picture is a function of the set of open boxes; all of it again without the test code, whose plan is the fiber of the plan with it |
-| A focus | `F_U` is a fiber of `F₀` closed under kinds, its homes `F₀`'s, and `q_U` a map on it | `plans.rs` (`every_focus_is_the_image_of_a_fiber_of_the_overviews_plan`), for every set of packages in focus and every set of open packages: each closed package has the border it has in the overview opened alike, each type the home `F₀` gives it, the plan is the star of the focus restated on its own (`starOf`), the oracle with `q_U`, the lines count the fine ones, every line has its ends, and closing in turn draws each picture it was; the program `plans/focus-shapes` |
+| A focus | `F_U` is a fiber of `F₀` closed under kinds, its homes `F₀`'s, and `q_U` a map on it | `plans.rs` (`every_focus_is_the_image_of_a_fiber_of_the_overviews_plan`), for every set of packages in focus and every set of open packages: each closed package has the border it has in the overview opened alike, its libraries and homes folded and open, each type the home `F₀` gives it, naming a package that is no block draws the focus on its blocks (`namingFaults`), the plan is the star of the focus restated on its own (`starOf`), the oracle with `q_U`, the lines count the fine ones, every line has its ends, and closing in turn draws each picture it was; the program `plans/focus-shapes` |
 | The routes of a kind | `F_K` is the fiber of `F₀` over the code the kind's routes reach, built by `overviewBase` itself | `plans.rs` (`the_routes_of_a_kind_are_a_fiber_of_the_overview`), for every kind of every program: each frame, function and type of `F_K` is `F₀`'s, a function in the frame it has there or the nearest above it that `F_K` draws, with no line to a type it lacks there; every function a route of the kind runs in its own finest plan and that `F₀` draws, `F_K` draws; and each function of `F_K` is reached from an entry of the kind along the graph's own edges, read without a plan (`kindFaults`); the walk of the view state takes a kind with a focus and with a part |
 | A route ends at a place | the codomain of a route closed is what crosses its border: what it gives back, whatever its type, writes, sends or runs; a value at the border is never contracted | `plans.rs` (`every_route_ends_at_a_place`): every route closed whose code gives something as the graph says gives a value, changes a place or makes a call; a route whose code gives nothing ends at 1, a finding of the program the law names (The terminal object); where the plan draws otherwise, a fault marked with #446, #447 or #448 |
 | Every view | `picture(V) = image(F(V), q(V))` by one `plan()` | `plans.rs` (`every_view_state_draws_the_image_of_its_plan`), on a walk of the view state of every program: endpoints, the oracle, the counts, each box at its plan's home (a type at its home in `F₀`), a coordinate the view does not read changes nothing, and each picture drawn again is the one it was; the coordinates of `V` read from the page |
@@ -1466,9 +1492,9 @@ the pairs and of its programs.
 **Where.** `plan`, `sitesOf`, `figureOf`, `FIGURE_FIELDS`, `FIGURE_SLOTS` and `figurePart`, `setsAt` and `resolveWhole`, `throughOf` and `partIn`,
 `changedThrough` and `changesOwner`,
 `coarsen`, `siblings`, `cutArrow` and `typesOf`, `handTo` and `checkOpenings`, the view state `V`, `VIEWS`, `viewOf`,
-`routeBase`, `overviewBase` and `overviewOpen`, the focus's `focusBase`, `focusOpen` and `restSides`, the kind's `kindCode`,
+`routeBase`, `overviewBase` and `overviewOpen`, the focus's `blocksNamed`, `focusBase`, `focusOpen` and `restSides`, the kind's `kindCode`,
 and `routeContext` in `viewer/plan.js`,
-`cutOpenings`, `ends`, `overviewFaults`, the focus's `starOf`, `borderOf` and `focusFaults`, the kind's `kindFaults`,
+`cutOpenings`, `ends`, `overviewFaults`, the focus's `starOf`, `borderOf`, `focusFaults` and `namingFaults`, the kind's `kindFaults`,
 the walk of the view state, `viewFaults`, `stateFaults`, `generated` and `coordinateFaults`, and where a route ends,
 `endsFaults`, in `engine/tests/plans.mjs`;
 the field an argument reads, `Steps::fills` and `Steps::read_of` (`body.rs`); the class each field of a class holds, `Node::holds`;
@@ -1658,9 +1684,8 @@ Rust's `ndarray::Array2<f32>` and `ArrayView<_, Ix3>`, burn's `Tensor<B, 3>` and
 library, a dtype and a rank, whether or not a runtime enforces them, and each reader supplies only how its language spells
 them. The overview and a focus draw the library: one of two types or more of the plan is a frame around the boxes of its
 types; closed, it is one box that says how many types of the plan it stands for, `torch · 6 types`, as a folded directory
-says its files. The overview opens at its coarsest, each library closed until the reader opens it (`V.open.libraries`); a
-focus draws the types of its own signature, each library open until the reader closes it (`V.closed.libraries`). A library of one type is that type, since a frame
-would only name it again. The overview stands one fold above the finest level the code writes: a shape stands in its rank
+says its files. Both open at their coarsest, each library closed until the reader opens it (`V.open.libraries`). A library
+of one type is that type, since a frame would only name it again. The overview stands one fold above the finest level the code writes: a shape stands in its rank
 family until the family is opened, and the family in its library's frame. A level the code does not write is no step of
 its own: a bare `torch.Tensor` stands as `Tensor` in the frame, and the dtype and array type stand in the label of a rank
 family's box (`Float Tensor · 2D`). A library closed is one box, so its types share one home, as a family's do: the
