@@ -1922,11 +1922,31 @@ and what it hands on from below it. Of a constant or an alias the graph holds no
 modules that import it, however often their code reads it. The rule is about the module that imports and what the import
 names, and about no block, so it is settled before any quotient is taken.
 
+Handing on is no use either. A name a module hands on is one with the one it hands on, and an identity is one on both
+sides: for who imports the name, whose use ends where it is written, and for the module that hands it on, whose import
+gives the thing a second address (`orders.price` for `orders.lines.price`) and does nothing with it. So that import is
+no element of the relation, and a program with such a door has the uses between its other pieces, and what each offers
+and lets through, that it has without it. What the door adds is said elsewhere: the names a package exports are entries
+(Interface of a block).
+
+A module hands a name on where it gives it to others under an address of its own and its own code neither reads it nor
+sets it anew. Each language has its forms, and they are one: in Python an import in a package's own module, or in any
+module of a name that stands in its `__all__` or that it imports by the name it has (`from orders.lines import price as
+price`); in Rust a `use` that is visible outside its module (`pub`, `pub(crate)`); in TypeScript `export .. from`, and
+an imported name that is exported; and a star or a glob of any of these, for the names it brings. Where code of the
+module reads the name (`TOP = LIMIT + 1`) or the module sets it anew (`VAT = round(VAT, 1)`), its import is the trace of
+that use, as any import is. And an import that names a module by the address it has (`from . import views` in the
+package itself, `import shop.views`) gives nothing a second address: it runs that module, and is the use it is.
+
+A library's name is written in no piece of the program, so where a module hands one on, an import of it by that address
+ends in the module that hands it on.
+
 The relation holds the uses Atlas follows. What it does not follow (a name looked up as the program runs, a call into a part
 of the program it reads apart) is no element of it. So a line says that one block uses another, and where none is drawn
 Atlas follows no use between them, which is not to say that there is none.
-**Where.** `GraphBuilder::add_import`, where an import ends, with the name of a constant or an alias (`Edge::via`);
-`Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the outline both read.
+**Where.** `GraphBuilder::add_import`, where an import ends, with the name of a constant or an alias (`Edge::via`), and
+whether it only hands on (`Edge::hands_on`); `Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the
+outline both read.
 
 ### Outline
 **What.** The quotient of a relation by a partition: a block uses another where a piece of the one uses a piece of the
@@ -1943,13 +1963,14 @@ is no line. The blocks of a program are its parts beside one another, the top le
 and in a module its classes beside the module's own code. A variant of a sum stands in its sum, and a method in the module
 that writes it.
 
-For the outline of a package to be the quotient of the outline inside it, the blocks inside must cover every end of every use
-in the package: a use with an end in none of them would be on the line of the closed package and on no line of the open one.
-So a package's own module (`core itself`) is a block beside what stands in the package where it holds code, and also where it
-holds none and a use starts or ends in it: a name it hands on, a value it writes, an import that names no more than the
-package. Such a block holds no functions, and says its uses, its names and what the package is for. An own module without
-code in which no use starts or ends says nothing and is no block. The flowchart is a quotient of the code and not of the
-uses, so it draws no box for a module without code (`flow::units`).
+For the outline of a package to be the quotient of the outline inside it, the blocks inside must cover every end of
+every use in the package: a use with an end in none of them would be on the line of the closed package and on no line of
+the open one. So a package's own module (`core itself`) is a block beside what stands in the package where it holds
+code, and also where it holds none and a use starts or ends in it: a value it writes, a value it makes of what it
+imports, a module it runs, an import that names no more than the package. Such a block holds no functions, and says its
+uses, its names and what the package is for. An own module that only hands names on is an identity, in which no use
+starts or ends (Uses), so it is no block, and nothing is lost by opening its package. The flowchart is a quotient of the
+code and not of the uses, so it draws no box for a module without code (`flow::units`).
 
 A quotient to one block has no lines and says nothing of the program, so a place that holds one block alone, that is no test
 code, is passed through to the first place in it that holds several.
@@ -2005,14 +2026,16 @@ parts the classes; it is a partial order itself exactly where every class holds 
 **In Atlas.** The packages of a part depend on one another in one direction: no package reaches back to one that depends
 on it. A block depends on another where its code uses what the other holds (Uses). The blocks are the levels of the
 outline (`Hierarchy::levels`): the parts of a program, the top-level packages of a part, and the packages below one
-package with that package's own module beside them where it holds code or a use ends in it (Outline). Blocks stand in an
-order exactly where there is no cycle among them, and an outline then has layers: a block stands one layer below the
-lowest block that uses it, so every line runs down. The blocks of a cycle have no order among themselves; they are one
-element of the quotient and stand side by side, in one layer. A cycle is named with its links, the thinnest first, since
-the link with the least in it is the likeliest to run against the flow, each with one use and where it is written.
-`layers` and the outline take the same quotient of the same relation, so a cycle one of them says on a level is a cycle
-the other says, and a link weighs the same in both. What the page says one module uses of another is `Graph::uses` with
-every kind named, before any is left out.
+package with that package's own module beside them where it holds code or a use starts or ends in it (Outline). To hand
+a name on is no use (Uses), so a package and the module it hands on from are in no cycle by that: they are in one where
+that module takes a value the package's own module writes, and that module uses it. Blocks stand in an order exactly
+where there is no cycle among them, and an outline then has layers: a block stands one layer below the lowest block that
+uses it, so every line runs down. The blocks of a cycle have no order among themselves; they are one element of the
+quotient and stand side by side, in one layer. A cycle is named with its links, the thinnest first, since the link with
+the least in it is the likeliest to run against the flow, each with one use and where it is written. `layers` and the
+outline take the same quotient of the same relation, so a cycle one of them says on a level is a cycle the other says,
+and a link weighs the same in both. What the page says one module uses of another is `Graph::uses` with every kind
+named, before any is left out.
 **Where.** Principle `layers`; `Quotient::cycles` (`outline.rs`), which `layers` and `Outline::of` read; `Graph::between_modules`,
 which the page's module panel reads (`moduleSays` in `viewer/plan.js`).
 
