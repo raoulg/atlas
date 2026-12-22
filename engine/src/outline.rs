@@ -1,7 +1,7 @@
 //! `outline: Graph -> Outline`: a program in blocks that say what they are for. The quotient of what the program's own code
 //! uses by a set of blocks (`docs/reference/mathematics.md`, "Outline"), whatever the set comes from.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use serde::Serialize;
@@ -19,16 +19,82 @@ pub struct Block {
     pub holds: Vec<String>,
 }
 
-/// The blocks an outline is asked of.
+/// The blocks an outline is asked of: a cut of the program, so each goes by a name no other has and each id stands in one
+/// (`Blocks::new`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blocks {
+    of: String,
+    blocks: Vec<Block>,
+    rest: Option<Block>,
+    tests: bool,
+}
+
+impl Blocks {
+    /// The blocks `held` of the place `of`, and `rest`, the rest of the program, as one block around them. A block is given
+    /// under its whole name: the id it holds, or the name someone gave it. It goes by the least of that name that tells it
+    /// apart (`apart`). An id stands in the first block that is given it, and a block that holds nothing is none.
+    pub fn new(of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
+        let mut given: HashSet<String> = HashSet::new();
+        let mut blocks = held;
+        blocks.push(Block { name: "the rest".into(), holds: rest });
+        for b in &mut blocks {
+            b.holds.retain(|id| given.insert(id.clone()));
+        }
+        let around = blocks.last().is_some_and(|rest| !rest.holds.is_empty());
+        blocks.retain(|b| !b.holds.is_empty());
+        apart(&mut blocks);
+        let rest = blocks.pop_if(|_| around);
+        Blocks { of: of.to_string(), blocks, rest, tests }
+    }
+
     /// The place the blocks stand in, a part or a unit of the picture; empty where they are the parts of the program.
-    pub of: String,
-    pub blocks: Vec<Block>,
+    pub fn of(&self) -> &str {
+        &self.of
+    }
+
+    /// The blocks, but for the rest of the program.
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
     /// The rest of the program as one block, where the blocks are of a place in it.
-    pub rest: Option<Block>,
+    pub fn rest(&self) -> Option<&Block> {
+        self.rest.as_ref()
+    }
+
     /// The test code counts, which the blocks are made of.
-    pub tests: bool,
+    pub fn tests(&self) -> bool {
+        self.tests
+    }
+}
+
+/// Names `blocks` apart, each with the least that does. A block named by the id it holds goes by the fewest of the id's last
+/// names that are the end of no other block's, as a type does (`model::Shared`): `web` alone, `shop.web` beside a part `web`. A
+/// name someone gave stays whole. Blocks whose whole names are alike say what they hold, which no other block does.
+fn apart(blocks: &mut [Block]) {
+    let ends: Vec<Vec<String>> =
+        blocks.iter().map(|b| if b.holds == [b.name.as_str()] { ends(&b.name) } else { vec![b.name.clone()] }).collect();
+    for (i, b) in blocks.iter_mut().enumerate() {
+        let alone = |end: &&String| ends.iter().enumerate().all(|(j, others)| i == j || !others.contains(end));
+        b.name = ends[i].iter().find(alone).or(ends[i].last()).cloned().unwrap_or_default();
+    }
+    loop {
+        let mut seen: HashSet<String> = HashSet::new();
+        let twice: HashSet<String> = blocks.iter().filter(|b| !seen.insert(b.name.clone())).map(|b| b.name.clone()).collect();
+        if twice.is_empty() {
+            return;
+        }
+        for b in blocks.iter_mut().filter(|b| twice.contains(&b.name)) {
+            b.name += &format!(" ({})", b.holds[0]);
+        }
+    }
+}
+
+/// The ends of the id `id`, the shortest first: `web`, `shop.web`; of a package's own module as the package itself.
+fn ends(id: &str) -> Vec<String> {
+    let (path, own) = id.strip_suffix('$').map_or((id, ""), |path| (path, " itself"));
+    let from = path.rmatch_indices('.').map(|(at, _)| at + 1).chain([0]);
+    from.map(|at| format!("{}{own}", &path[at..])).collect()
 }
 
 /// What each block of a program is for, what it offers and what uses what.
@@ -742,11 +808,7 @@ pub struct Hierarchy<'g> {
 
 /// The last name of an id, and `pkg$` as the package itself.
 pub(crate) fn last_name(id: &str) -> String {
-    let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_string();
-    match id.strip_suffix('$') {
-        Some(own) => format!("{} itself", last(own)),
-        None => last(id),
-    }
+    ends(id).swap_remove(0)
 }
 
 /// Whether the id `inner` stands in `id` or is it: a package holds its own code and what is below it.
@@ -754,11 +816,9 @@ fn stands_in(inner: &str, id: &str) -> bool {
     inner.strip_prefix(id).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', '$']))
 }
 
-/// The blocks that hold one id each, named by its last name, or by the whole id where two share it.
-fn blocks(ids: impl IntoIterator<Item = String>) -> Vec<Block> {
-    let ids: Vec<String> = ids.into_iter().collect();
-    let alone = |id: &String| ids.iter().filter(|x| last_name(x) == last_name(id)).count() == 1;
-    ids.iter().map(|id| Block { name: if alone(id) { last_name(id) } else { id.clone() }, holds: vec![id.clone()] }).collect()
+/// The blocks that hold one id each, named by it.
+fn blocks<'i>(ids: impl IntoIterator<Item = &'i String>) -> Vec<Block> {
+    ids.into_iter().map(|id| Block { name: id.clone(), holds: vec![id.clone()] }).collect()
 }
 
 impl<'g> Hierarchy<'g> {
@@ -773,14 +833,16 @@ impl<'g> Hierarchy<'g> {
     /// Every level the picture draws: the parts beside one another, the top level of each part, and what stands in each
     /// package.
     pub fn levels(&self) -> Vec<Blocks> {
-        let level = |of: &str, blocks: Vec<Block>| Blocks { of: of.to_string(), blocks, rest: None, tests: false };
-        let mut out = vec![];
-        if self.units.tops.len() > 1 {
-            out.push(level("", self.units.tops.iter().map(|(part, _)| self.part(part)).collect()));
-        }
-        out.extend(self.units.tops.iter().map(|(part, tops)| level(part, blocks(tops.iter().cloned()))));
-        out.extend(self.units.kids.iter().map(|(u, kids)| level(u, blocks(kids.iter().cloned()))));
-        out
+        let level = |of: &str, held: Vec<Block>| Blocks::new(of, held, vec![], false);
+        let parts = (self.units.tops.len() > 1).then(|| level("", self.parts()));
+        let tops = self.units.tops.iter().map(|(part, tops)| level(part, blocks(tops)));
+        let kids = self.units.kids.iter().map(|(u, kids)| level(u, blocks(kids)));
+        parts.into_iter().chain(tops).chain(kids).collect()
+    }
+
+    /// The parts of the program, each as a block.
+    fn parts(&self) -> Vec<Block> {
+        self.units.tops.iter().map(|(part, _)| self.part(part)).collect()
     }
 
     /// A part as a block: it holds the outermost packages and modules of its code, which no other part holds.
@@ -801,9 +863,12 @@ impl<'g> Hierarchy<'g> {
     /// The outermost level: the parts of a program of several, else the top level of its one part. A block of test code alone
     /// is a way in, and stands outside it.
     pub fn top(&self) -> Blocks {
-        let mut top = self.levels().swap_remove(0);
-        top.blocks.retain(|b| b.holds.iter().any(|id| self.counts(id, false)));
-        top
+        let (of, mut held) = match self.units.tops.as_slice() {
+            [(part, tops)] => (part.as_str(), blocks(tops)),
+            _ => ("", self.parts()),
+        };
+        held.retain(|b| b.holds.iter().any(|id| self.counts(id, false)));
+        Blocks::new(of, held, vec![], false)
     }
 
     /// The blocks inside the block `name`, a part, a package or a module, by its id or by a name no other block has, with the
@@ -825,14 +890,14 @@ impl<'g> Hierarchy<'g> {
             },
             [(_, ids, _)] => match ids.as_slice() {
                 [one] => self.around(one, self.opened(one)),
-                _ => self.around(&common(ids), blocks(ids.iter().cloned())),
+                _ => self.around(&common(ids), blocks(ids)),
             },
             parts => {
                 let whole = |(part, ids, whole): &(String, Vec<String>, bool)| {
                     if *whole {
                         vec![self.part(part)]
                     } else {
-                        blocks(ids.iter().cloned())
+                        blocks(ids)
                     }
                 };
                 let around = self.around("", parts.iter().flat_map(whole).collect());
@@ -850,21 +915,21 @@ impl<'g> Hierarchy<'g> {
     fn opened(&self, id: &str) -> Vec<Block> {
         if self.units.tops.len() > 1 {
             if let Some((_, tops)) = self.units.tops.iter().find(|(part, _)| part == id) {
-                return blocks(tops.iter().cloned());
+                return blocks(tops);
             }
         }
         if let Some(kids) = self.units.kids.get(id) {
-            return blocks(kids.iter().cloned());
+            return blocks(kids);
         }
         // a package the picture passes through: the blocks of the levels that stand in it, the outermost first
         let below: Vec<&String> = self.units.tops.iter().flat_map(|(_, tops)| tops).filter(|u| stands_in(u, id) && *u != id).collect();
         if !below.is_empty() && !id.ends_with('$') {
-            return blocks(below.into_iter().cloned());
+            return blocks(below);
         }
         let module = id.trim_end_matches('$');
         let class = |n: &&Node| n.kind == NodeKind::Class && !n.library && n.module == module;
         let outer = |n: &&Node| above(&n.id) == Some(module);
-        blocks(self.g.nodes.iter().filter(class).filter(outer).map(|n| n.id.clone()).chain([format!("{module}$")]))
+        blocks(self.g.nodes.iter().filter(class).filter(outer).map(|n| &n.id).chain([&format!("{module}$")]))
     }
 
     /// `held` as the blocks of the place `of`, the rest of the program as one block around them, and test code left out but for a
@@ -896,8 +961,7 @@ impl<'g> Hierarchy<'g> {
             }
         }
         rest.retain(|u| self.counts(u, tests));
-        let rest = (!rest.is_empty()).then(|| Block { name: "the rest".into(), holds: rest });
-        Blocks { of: of.to_string(), blocks: held, rest, tests }
+        Blocks::new(of, held, rest, tests)
     }
 
     /// The block `name` stands for: the id it is, else the one block that goes by it. A name no block has, or two have, is

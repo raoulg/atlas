@@ -1,0 +1,1 @@
+{ "name": "web", "private": true, "main": "src/page.ts" }

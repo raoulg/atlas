@@ -1497,9 +1497,9 @@ fn layers(ix: &Index) -> Vec<Finding> {
     let pieces = Pieces::of(ix.g, false);
     let mut out = vec![];
     for level in Hierarchy::of(ix.g).levels() {
-        let q = pieces.by(level.blocks.iter().collect());
+        let q = pieces.by(level.blocks().iter().collect());
         // a block by its id: a part by its name, any other by the one unit it is
-        let id = |b: usize| if level.of.is_empty() { q.blocks[b].name.as_str() } else { q.blocks[b].holds[0].as_str() };
+        let id = |b: usize| if level.of().is_empty() { q.blocks[b].name.as_str() } else { q.blocks[b].holds[0].as_str() };
         // the package the blocks stand under: the one they all share, else the one they are listed under
         let above = |b: usize| -> String {
             match id(b).strip_suffix('$') {
@@ -1524,7 +1524,7 @@ fn layers(ix: &Index) -> Vec<Finding> {
             let Some(at) = shared
                 .as_deref()
                 .and_then(anchor)
-                .or_else(|| anchor(&level.of))
+                .or_else(|| anchor(level.of()))
                 .or_else(|| ix.node(id(cycle.blocks[0]).trim_end_matches('$')))
             else {
                 continue;

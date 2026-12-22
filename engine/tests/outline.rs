@@ -12,6 +12,8 @@ use atlas_engine::parts::analyze_repo;
 use atlas_engine::principles::check;
 use atlas_engine::{EdgeKind, EntryKind, Graph, Node, NodeKind, Options};
 
+use proptest::prelude::*;
+
 mod common;
 
 use common::Pair;
@@ -176,12 +178,12 @@ fn a_name_means_the_program_before_its_tests() {
             g.nodes.iter().filter(own).filter(|n| format!("{}.", n.id).starts_with(&format!("{id}."))).all(|n| n.test)
         };
         let mut by_name: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-        for id in h.levels().iter().flat_map(|l| &l.blocks).flat_map(|b| &b.holds).filter(|id| !id.ends_with('$')) {
+        for id in h.levels().iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).filter(|id| !id.ends_with('$')) {
             by_name.entry(id.rsplit('.').next().unwrap_or(id).to_string()).or_default().insert(id.clone());
         }
         // a name that is an id, of a part, a package or a module, means that one
         let id = |name: &String| {
-            g.node(name).is_some() || h.levels().iter().any(|l| l.of == *name || l.blocks.iter().any(|b| b.holds.contains(name)))
+            g.node(name).is_some() || h.levels().iter().any(|l| l.of() == name || l.blocks().iter().any(|b| b.holds.contains(name)))
         };
         for (name, ids) in by_name.iter().filter(|(name, _)| !id(name)) {
             let own: Vec<&String> = ids.iter().filter(|id| !test(id)).collect();
@@ -218,6 +220,28 @@ fn a_module_opens_into_its_classes_and_its_own_code() {
     let o = Outline::of(&g, &Hierarchy::of(&g).inside("post.tariff.table").expect("a module"));
     let own: Vec<Vec<String>> = o.blocks.iter().filter(|b| !b.rest).map(|b| b.holds.clone()).collect();
     assert_eq!(own, [vec!["post.tariff.table.Tariff".to_string()], vec!["post.tariff.table$".to_string()]]);
+}
+
+/// A folder that holds a part and a package of another, both called `web`: the page and the code that answers it. Each block
+/// goes by a name of its own, so the page stands apart from the package it shares a name with, and the use that runs back in the
+/// shortcut puts the two packages in a cycle and not the page.
+#[test]
+fn two_blocks_of_one_name_are_told_apart() {
+    let folder = |side: &str| {
+        let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/outline/nested").join(side);
+        let g = analyze_repo(&[at.clone()], &Options::default()).expect("reads both parts");
+        Outline::of(&g, &Hierarchy::of(&g).folder(&|file| Path::new(file).starts_with(at.join("shop"))))
+    };
+    let (c, s) = (folder("clean"), folder("shortcut"));
+    for o in [&c, &s] {
+        let names: BTreeSet<&str> = names_of(&o.blocks).into_iter().collect();
+        assert_eq!(names, BTreeSet::from(["the rest", "orders", "shop.web", "web"]), "each by the least that tells it apart");
+        assert_eq!(block(o, "web").open.of, 2, "`web` is the page");
+        assert!(o.lines.iter().all(|l| l.from != "web" && l.to != "web"), "no code of the page uses the server's: {:?}", o.lines);
+    }
+    assert!(c.cycles.is_empty() && layer(&c, "shop.web") < layer(&c, "orders"), "{:?}", c.layers);
+    let [cycle] = s.cycles.as_slice() else { panic!("one cycle: {:?}", s.cycles) };
+    assert_eq!(cycle.blocks, ["orders", "shop.web"]);
 }
 
 // ---------- the laws, on every program under the pairs and the plans ----------
@@ -272,12 +296,22 @@ fn graphs() -> &'static [(String, Graph)] {
     })
 }
 
-/// Every set of blocks a program has: each level of its picture, and the inside of each block of one, with the rest around it.
-fn asked(g: &Graph) -> Vec<Blocks> {
+/// The sets of blocks that say all of a program: its outermost level, the inside of each block of a level, and what each folder
+/// and file of it holds, with the rest around them.
+fn whole(g: &Graph) -> Vec<Blocks> {
     let h = Hierarchy::of(g);
-    let levels = h.levels();
-    let opened: Vec<Blocks> = levels.iter().flat_map(|l| &l.blocks).flat_map(|b| &b.holds).filter_map(|id| h.inside(id).ok()).collect();
-    levels.into_iter().chain(opened).collect()
+    let mut out = vec![h.top()];
+    out.extend(h.levels().iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).filter_map(|id| h.inside(id).ok()));
+    let files = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| Path::new(&n.file));
+    let below = |p: &&Path| p.starts_with(&g.project_root);
+    let places: BTreeSet<&Path> = files.flat_map(|f| f.ancestors().take_while(below).collect::<Vec<_>>()).collect();
+    out.extend(places.into_iter().map(|place| h.folder(&|file| Path::new(file).starts_with(place))));
+    out
+}
+
+/// Every set of blocks a program has: each level of its picture, and the sets that say all of it.
+fn asked(g: &Graph) -> Vec<Blocks> {
+    Hierarchy::of(g).levels().into_iter().chain(whole(g)).collect()
 }
 
 /// What `law` says is broken, over every program and every set of its blocks.
@@ -286,11 +320,67 @@ fn on_every_program(law: impl Fn(&Graph, &Blocks) -> Result<(), String>) {
     for (name, g) in graphs() {
         for blocks in asked(g) {
             if let Err(why) = law(g, &blocks) {
-                broken.push(format!("{name}, inside `{}`: {why}", blocks.of));
+                broken.push(format!("{name}, inside `{}`: {why}", blocks.of()));
             }
         }
     }
     assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// The blocks of a set are a cut of the program: no two go by one name, the rest of the program included, no id is held by two,
+/// and each module of the program stands in one of them but where it was not asked for: a test's, and what lies outside a level
+/// that is asked without its rest. A package's own module that holds no code has nothing to stand for in a cut: what it hands on
+/// is what its modules hold.
+#[test]
+fn a_set_of_blocks_cuts_the_program() {
+    let mut broken = vec![];
+    for (name, g) in graphs() {
+        let first = g.parts.first().map_or(g.root.clone(), |p| p.id.clone());
+        let levels: Vec<(Blocks, bool)> = Hierarchy::of(g).levels().into_iter().map(|b| (b, false)).collect();
+        for (blocks, whole) in levels.into_iter().chain(whole(g).into_iter().map(|b| (b, true))) {
+            let all: Vec<&Block> = blocks.blocks().iter().chain(blocks.rest()).collect();
+            let (names, ids): (BTreeSet<&str>, BTreeSet<&str>) =
+                (all.iter().map(|b| b.name.as_str()).collect(), all.iter().flat_map(|b| &b.holds).map(String::as_str).collect());
+            if names.len() < all.len() || ids.len() < all.iter().map(|b| b.holds.len()).sum() {
+                broken.push(format!("{name}, inside `{}`: one name or one id for two blocks: {all:?}", blocks.of()));
+            }
+            let part = |n: &Node| if n.part.is_empty() { first.clone() } else { n.part.clone() };
+            let inside = |n: &Node| {
+                blocks.of().is_empty() || part(n) == blocks.of() || format!("{}.", n.id).starts_with(&format!("{}.", blocks.of()))
+            };
+            let below = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
+            let door = |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id);
+            let module = |n: &&Node| n.kind == NodeKind::Module && !n.library && (blocks.tests() || !n.test) && !door(n);
+            for n in g.nodes.iter().filter(module) {
+                if home(g, &blocks, &n.id).is_none() && (whole || inside(n)) {
+                    broken.push(format!("{name}, inside `{}`: `{}` stands in none of {names:?}", blocks.of(), n.id));
+                }
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// Whatever blocks a set is made of, it is a cut: no name and no id stands for two blocks, and each id that is given stands in
+/// one of them.
+#[test]
+fn no_set_holds_two_blocks_of_one_name() {
+    let name = || prop::sample::select(vec!["web", "shop.web", "web (web)", "the rest", "shop.web$", "a.web"]);
+    let ids = || prop::collection::vec(prop::sample::select(vec!["web", "shop.web", "a.web", "shop.web$", "b", "c"]), 0..3);
+    let held = prop::collection::vec((name(), ids()), 0..6);
+    proptest!(|(held in held, rest in ids())| {
+        let strings = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let given: BTreeSet<&str> = held.iter().flat_map(|(_, ids)| ids).chain(&rest).copied().collect();
+        // a block goes by the id it holds, or by a name of its own
+        let own = |name: &str, ids: &[&str]| if let [id] = ids { id.to_string() } else { name.to_string() };
+        let blocks = held.iter().map(|(name, ids)| Block { name: own(name, ids), holds: strings(ids) }).collect();
+        let set = Blocks::new("", blocks, strings(&rest), false);
+        let all: Vec<&Block> = set.blocks().iter().chain(set.rest()).collect();
+        prop_assert_eq!(all.iter().map(|b| &b.name).collect::<BTreeSet<_>>().len(), all.len(), "{:?}", &all);
+        let ids: Vec<&str> = all.iter().flat_map(|b| &b.holds).map(String::as_str).collect();
+        prop_assert_eq!(ids.len(), given.len(), "{:?}", &all);
+        prop_assert_eq!(ids.into_iter().collect::<BTreeSet<_>>(), given);
+    });
 }
 
 /// A cycle stands in the outline of a level exactly where `layers` asks about one on it, and its links weigh as much in the
@@ -302,8 +392,8 @@ fn a_cycle_is_one_exactly_where_layers_asks() {
         let mut outlined: Vec<(BTreeSet<String>, Vec<usize>)> = vec![];
         for level in Hierarchy::of(g).levels() {
             let id = |b: &String| {
-                let b = level.blocks.iter().find(|x| x.name == *b).expect("a block of the level");
-                if level.of.is_empty() {
+                let b = level.blocks().iter().find(|x| x.name == *b).expect("a block of the level");
+                if level.of().is_empty() {
                     b.name.clone()
                 } else {
                     b.holds[0].clone()
@@ -457,7 +547,7 @@ fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
         }
         None => (module == held || module.starts_with(&format!("{held}."))).then_some(held.len()),
     };
-    let all = blocks.blocks.iter().chain(&blocks.rest);
+    let all = blocks.blocks().iter().chain(blocks.rest());
     all.flat_map(|b| b.holds.iter().map(move |h| (b, h))).filter_map(|(b, h)| Some((depth(h)?, b.name.as_str()))).max().map(|(_, b)| b)
 }
 
@@ -524,7 +614,7 @@ fn what_counts_is_the_use_and_not_its_trace() {
 #[test]
 fn an_outline_is_the_quotient_of_the_uses() {
     on_every_program(|g, blocks| {
-        let apart = quotient(g, blocks.tests, &|id| home(g, blocks, id).map(str::to_string));
+        let apart = quotient(g, blocks.tests(), &|id| home(g, blocks, id).map(str::to_string));
         let o = said(&Outline::of(g, blocks));
         if o != apart {
             Err(format!("it says {o:?}, the uses {apart:?}"))
@@ -543,27 +633,29 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
     on_every_program(|g, blocks| {
         let h = Hierarchy::of(g);
         // what a block holds that another block of the set names is that one's (a class beside its module's own code)
-        let named: HashSet<&String> = blocks.blocks.iter().chain(&blocks.rest).flat_map(|b| &b.holds).collect();
-        let mut coarse_of: HashMap<String, String> = HashMap::new();
+        let named: HashSet<&String> = blocks.blocks().iter().chain(blocks.rest()).flat_map(|b| &b.holds).collect();
+        let mut coarse_of: BTreeMap<Vec<String>, String> = BTreeMap::new();
         let mut finer = vec![];
-        for b in blocks.blocks.iter().chain(&blocks.rest) {
+        for b in blocks.blocks().iter().chain(blocks.rest()) {
             for id in &b.holds {
-                let inside = h.inside(id).map(|i| i.blocks).unwrap_or_default();
+                let inside = h.inside(id).map(|i| i.blocks().to_vec()).unwrap_or_default();
                 refined.fetch_add(inside.len(), std::sync::atomic::Ordering::Relaxed);
                 // each piece named by what it holds, which no other piece of the finer set does
                 for holds in
                     inside.into_iter().map(|i| i.holds).filter(|holds| !holds.iter().any(|h| named.contains(h))).chain([vec![id.clone()]])
                 {
-                    coarse_of.insert(holds.join(" "), b.name.clone());
+                    coarse_of.insert(holds.clone(), b.name.clone());
                     finer.push(Block { name: holds.join(" "), holds });
                 }
             }
         }
         let coarse = Outline::of(g, blocks);
-        let fine = Outline::of(g, &Blocks { of: blocks.of.clone(), blocks: finer, rest: None, tests: blocks.tests });
+        let fine = Blocks::new(blocks.of(), finer, vec![], blocks.tests());
+        let coarse_of: HashMap<&str, &String> = fine.blocks().iter().map(|f| (f.name.as_str(), &coarse_of[&f.holds])).collect();
+        let fine = Outline::of(g, &fine);
         let mut lines: BTreeMap<(String, String), BTreeMap<String, usize>> = BTreeMap::new();
         for l in &fine.lines {
-            let (a, b) = (coarse_of[&l.from].clone(), coarse_of[&l.to].clone());
+            let (a, b) = (coarse_of[l.from.as_str()].clone(), coarse_of[l.to.as_str()].clone());
             if a != b {
                 for n in &l.names {
                     *lines.entry((a.clone(), b.clone())).or_default().entry(n.id.clone()).or_default() += n.uses;
@@ -580,7 +672,7 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
         }
         // the functions it holds are the sum of the finer blocks', and those another block runs are run in the finer one too
         for b in &coarse.blocks {
-            let parts: Vec<&Outlined> = fine.blocks.iter().filter(|f| coarse_of[&f.name] == b.name).collect();
+            let parts: Vec<&Outlined> = fine.blocks.iter().filter(|f| *coarse_of[f.name.as_str()] == b.name).collect();
             let run: BTreeSet<&String> = parts.iter().flat_map(|f| &f.open.functions).collect();
             if parts.iter().map(|f| f.open.of).sum::<usize>() != b.open.of || !b.open.functions.iter().all(|f| run.contains(f)) {
                 return Err(format!(
@@ -600,11 +692,12 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
 fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
     on_every_program(|g, blocks| {
         let h = Hierarchy::of(g);
-        for b in &blocks.blocks {
+        for b in blocks.blocks() {
             let [id] = b.holds.as_slice() else { continue };
             let Ok(inside) = h.inside(id) else { continue };
             // the block closed, everything else around it
-            let closed = Blocks { of: String::new(), blocks: vec![Block { name: "it".into(), holds: vec![id.clone()] }], ..inside.clone() };
+            let around = inside.rest().map_or(vec![], |rest| rest.holds.clone());
+            let closed = Blocks::new("", vec![Block { name: id.clone(), holds: vec![id.clone()] }], around, inside.tests());
             let (o, i) = (Outline::of(g, &closed), Outline::of(g, &inside));
             let names = |o: &Outline, to: &dyn Fn(&str) -> bool| {
                 let mut out: BTreeMap<String, usize> = BTreeMap::new();
