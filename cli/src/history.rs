@@ -105,7 +105,8 @@ fn view(repo: &Path, opts: &Options, req: &Request) -> Result<String> {
     let findings = read.findings();
     let (graph, compared) = read.drawn();
     let flow = atlas_engine::flow::of(&graph);
-    Ok(Html::of(&graph, &flow, &findings, compared.as_ref(), &Opens::default())?.into())
+    let opens = Opens::at(&graph, compared.as_ref(), &[], None, None);
+    Ok(Html::of(&graph, &flow, &findings, compared.as_ref(), &opens)?.into())
 }
 
 /// One reading, or revision `a` beside it, to be drawn as one.

@@ -951,7 +951,7 @@ function foldOf(F0) {
 // (mathematics.md, "One fine plan, every picture its image", the focus). For every name of a module or of a package around one,
 // and for each part's own package, the blocks are restated on the modules, without the page's reading of the name: the package
 // of `F₀` of that name, else the outermost ones whose every module that holds code goes by the name (its own, `pkg$`, or below
-// it). The focus on the name draws the picture of the focus on those blocks. A package and the one block of it that holds code
+// it); a part, `part:shop`, names the packages that stand in it alone. The focus on the name draws the picture of the focus on those blocks. A package and the one block of it that holds code
 // are two names with one code: a focus on either holds the same functions, with the same lines to the same places. A focus is
 // the set, so a shift-click does the same however the set was named: on a block inside the focus it narrows to that block, on
 // the block that is all of it it lets go, and on one of the rest it adds, where a package around some of the focus stands for
@@ -963,8 +963,10 @@ function namingFaults() {
   const mods = [...M.byId.values()].filter(n => n.kind === "module" && !n.library).map(n => n.id);
   const holds = new Set([...M.byId.values()].filter(n => n.kind !== "external" && !n.library && (n.kind !== "module" || n.touches?.length)).map(n => (n.kind === "module" ? n.id : n.module)));
   const by = (name, m) => (name.endsWith("$") ? m === name.slice(0, -1) : m === name || m.startsWith(name + "."));
-  const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5))]);
+  const parts = new Map([...F0.frames.values()].filter(f => f.step.startsWith("part:")).map(f => [f.step, f.id]));
+  const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5)), ...parts.keys()]);
   const blocksOf = name => {
+    if (parts.has(name)) return frames.filter(f => f.parent === parts.get(name)).map(f => f.step.slice(5));
     if (frames.some(f => f.step === "unit:" + name)) return [name];
     const whole = f => {
       const inside = mods.filter(m => by(f.step.slice(5), m)), coded = inside.filter(m => holds.has(m)), ask = coded.length ? coded : inside;
@@ -1178,6 +1180,9 @@ function kindFaults() {
 const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "flag", errors: "flag", receivers: "flag", compact: "flag", open: {parts: "set", units: "set", steps: "set", functions: "set", families: "set", places: "set", dirs: "set", classes: "set", bases: "set", flat: "set", libraries: "set"}};
 // the coordinates that are sets of boxes: what the reader opens
 const BOXES = ["open"];
+// the coordinate that asks another question of the same place: what its blocks use of one another, which is no image of a fine
+// plan of what flows. Its pictures are held to the engine's outline (`outlines.rs`), and here it is off
+const OTHER = ["outline"];
 // the coordinates each view reads; the others leave its picture as it is
 const READS = {
   route: ["route", "errors", "receivers", "compact", "open.steps", "open.functions", "open.families", "open.places", "open.dirs"],
@@ -1191,15 +1196,16 @@ const VIEW_SETS = Number(process.env.ATLAS_VIEWS_SETS || 4), VIEW_SINGLES = Numb
 function coordinateFaults() {
   const out = [], drawn = Object.keys(COORDINATES).filter(k => !BOXES.includes(k));
   const sets = BOXES.flatMap(g => Object.keys(COORDINATES[g]).map(k => `${g}.${k}`)), has = c => { const [g, k] = c.split("."); return !!V[g] && k in V[g]; };
-  for (const k of Object.keys(V)) if (!BOXES.includes(k) && !drawn.includes(k)) out.push(`the view state has a coordinate ${k} that the law does not draw`);
+  for (const k of Object.keys(V)) if (!BOXES.includes(k) && !OTHER.includes(k) && !drawn.includes(k)) out.push(`the view state has a coordinate ${k} that the law does not draw`);
   for (const g of BOXES) for (const k of Object.keys(V[g] || {})) if (!sets.includes(`${g}.${k}`)) out.push(`the view state has a coordinate ${g}.${k} that the law does not draw`);
-  for (const k of drawn) if (!(k in V)) out.push(`the law draws a coordinate ${k} that the view state does not have`);
+  for (const k of [...drawn, ...OTHER]) if (!(k in V)) out.push(`the law draws a coordinate ${k} that the view state does not have`);
   for (const c of sets) if (!has(c)) out.push(`the law draws a coordinate ${c} that the view state does not have`);
   for (const r of Object.values(READS)) for (const c of r) if (!(c.includes(".") ? sets.includes(c) : drawn.includes(c))) out.push(`a view reads ${c}, no coordinate of the law`);
   return out;
 }
 const blank = () => ({route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, ...Object.fromEntries(BOXES.map(g => [g, Object.fromEntries(Object.keys(COORDINATES[g]).map(k => [k, new Set()]))]))});
 const setState = S => {
+  V.outline = false;
   V.route = S.route; V.kind = S.kind; V.part = S.part; V.focus = new Set(S.focus); V.tests = S.tests; V.errors = !!S.errors; V.receivers = !!S.receivers; V.compact = !!S.compact;
   for (const g of BOXES) for (const k of Object.keys(V[g] || {})) V[g][k] = new Set(S[g]?.[k] || []);
 };

@@ -1339,20 +1339,20 @@ pub fn a_union_with_a_prophecy_in_it_leans_on_the_prophecy(language: &str, file:
     assert_eq!(store.leaned_on_by, [kept.clone()], "{language}");
 }
 
-/// Where the reading of `place`, a folder or a file below `side`, starts in `g`, the program read there.
+/// Where `place`, a folder or a file below `side`, stands in the flowchart of `g`, the program read there.
 #[allow(dead_code)]
 pub fn started(g: &Graph, side: &Path, place: &str) -> atlas_engine::story::Start {
     let place = std::fs::canonicalize(side.join(place)).unwrap_or_else(|e| panic!("{place}: {e}"));
     let inside = |f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place));
-    atlas_engine::story::start(g, &inside, place.is_file())
+    atlas_engine::story::Starts::of(g).flowchart(&inside, place.is_file())
 }
 
 /// The folders pair: a shop whose `code` folder holds a package `stock` and a package `sales` with a package `price` in
-/// it, and the same shop with every module side by side (`shortcut`). A folder opens on the coarsest blocks that lie
+/// it, and the same shop with every module side by side (`shortcut`). A folder stands in the flowchart as the coarsest blocks that lie
 /// wholly inside it (`docs/reference/mathematics.md`, "One fine plan, every picture its image", the focus), here asked of
 /// the hierarchy the code has (`flow::units`): no block of the focus holds a module outside the folder, every module in
 /// the folder lies in one, and what stands around a block lies partly outside. So a package is one block, its sub-package
-/// closed in it, and the folder of the packages opens on them. A folder without code opens on the overview, as one that
+/// closed in it, and the folder of the packages is a focus on them. A folder without code is the overview, as one that
 /// holds the whole program does: in the shortcut that is every folder with code, since no folder there tells one part of
 /// the shop from another.
 #[allow(dead_code)]
@@ -1393,8 +1393,8 @@ pub fn a_folder_opens_on_its_coarsest_blocks(language: &str, code: &str) {
     }
 }
 
-/// A folder is read as a file is: a package that defines types and no function runs nothing to focus on, and opens on its
-/// own box in the overview, as each of its modules does on its own. `at` names the block by a module: every type the place
+/// In the flowchart a folder is read as a file is: a package that defines types and no function runs nothing to focus on, and
+/// stands as its own box in the overview, as each of its modules does on its own. `at` names the block by a module: every type the place
 /// defines lies in it, and nothing the program defines elsewhere does.
 #[allow(dead_code)]
 pub fn a_package_of_types_opens_on_its_box(language: &str, package: &str) {
@@ -1450,5 +1450,36 @@ pub fn a_module_opens_on_its_signature(language: &str, clean: &str, shortcut: &s
             .filter(|(_, by)| by.iter().any(|f| g.node(f).is_some_and(|n| modules.contains(n.module.as_str()))));
         let libraries = signature.filter_map(|(t, _)| types.library.get(types.kind.get(t).unwrap_or(t))).cloned();
         assert_eq!(view.open.libraries, homes.into_iter().chain(libraries).collect(), "{language}: {side}: {file}'s signature is open");
+    }
+}
+
+/// Every program below `dirs`, as `below` finds them.
+#[allow(dead_code)]
+pub fn programs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for d in dirs {
+        below(d, &mut out);
+    }
+    out
+}
+
+/// Every program below `dir`: a directory with a manifest, and one that holds several beside one another, but for the two sides of
+/// a pair, a repository of several parts.
+fn below(dir: &Path, out: &mut Vec<PathBuf>) {
+    let manifest = |d: &Path| ["pyproject.toml", "Cargo.toml", "package.json"].iter().any(|m| d.join(m).is_file());
+    if manifest(dir) {
+        out.push(dir.to_path_buf());
+        return;
+    }
+    let named = |d: &Path| d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut dirs: Vec<PathBuf> =
+        std::fs::read_dir(dir).expect("reads the directory").flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs.retain(|d| !["node_modules", "typings", "target", "vendor", ".atlas"].contains(&named(d).as_str()));
+    if dirs.iter().filter(|d| manifest(d) && !["clean", "shortcut"].contains(&named(d).as_str())).count() > 1 {
+        out.push(dir.to_path_buf());
+    }
+    for d in dirs {
+        below(&d, out);
     }
 }

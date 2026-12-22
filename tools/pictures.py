@@ -10,11 +10,11 @@ reader can click to, so that none of them draws nothing.
     uv run tools/pictures.py compare BEFORE AFTER
     uv run tools/pictures.py walk ATLAS REPO OUTDIR
 
-`draw` writes the overview and each route (the entries named, or up to 40 of the graph's) as a
+`draw` writes the overview, each route (the entries named, or up to 40 of the graph's) and the outline as a
 PNG, in the light theme, with the code panel closed, once the page has laid itself out. It uses
 the Chrome installed on the machine. `compare` reports the drawings that differ below the
 header, which names the build. `walk` opens, one view at a time, every package of every part
-and every route, and each family in the first two routes that hold it. It reports each view that throws (the page
+and every route, the outline of the program, of every part and of every package at its top, and each family in the first two routes that hold it. It reports each view that throws (the page
 says it could not draw it), draws nothing or plans a line to a box it does not draw, and each family that opens into another number of moments than it stood in
 closed; it fails when there is one.
 
@@ -76,19 +76,17 @@ def draw(atlas: str, repo: str, out: pathlib.Path, entries: list[str]) -> None:
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         ctx = browser.new_context(viewport={"width": 1600, "height": 1000}, color_scheme="light", reduced_motion="reduce")
-        for i, entry in enumerate([""] + entries):
-            h = html.replace(project.group(0), project.group(0) + (f'"open":{json.dumps(entry)},' if entry else ""), 1)
-            h = h.replace("<script>\nwindow.DATA", '<script>\ntry { localStorage.setItem("atlas.code", "0"); } catch {}\nwindow.DATA', 1)
+        views = [("(overview)", {}), *((e, {"route": e, **extra}) for e in entries), ("(outline)", {"outline": True})]
+        for i, (name, view) in enumerate(views):
             f = out / f"{i:02d}.html"
-            f.write_text(h)
+            f.write_text(html.replace("<script>\nwindow.DATA", '<script>\ntry { localStorage.setItem("atlas.code", "0"); } catch {}\nwindow.DATA', 1))
             page = ctx.new_page()
-            address = f"#p={project.group(1)}&v={quote(json.dumps({'route': entry, **extra}))}" if extra and entry else ""
-            page.goto(f.as_uri() + address, wait_until="networkidle")
+            page.goto(f"{f.as_uri()}#p={project.group(1)}&v={quote(json.dumps(view))}", wait_until="networkidle")
             page.wait_for_function("document.querySelectorAll('#scene *').length > 0", timeout=20000)
             page.wait_for_timeout(1500)
             page.screenshot(path=str(out / f"{i:02d}.png"))
             page.close()
-            print(f"{i:02d} {entry or '(overview)'}")
+            print(f"{i:02d} {name}")
         browser.close()
 
 
@@ -234,9 +232,11 @@ def walk(atlas: str, repo: str, out: pathlib.Path) -> int:
             views.append({"part": part, "open": {"units": [u]}})
             views.extend({"part": part, "open": {"units": [u, k]}} for k in units.get("kids", {}).get(u, []))
     views.extend({"route": n["id"]} for n in graph["nodes"] if n.get("entry") and n["entry"]["kind"] != "test")
+    # the outline of the program, of each part and of each top-level package
+    outlines = [{"outline": True}] + [{"outline": True, "part": part, **({"focus": [u]} if u else {})} for part, tops in units.get("tops", []) for u in ["", *tops]]
     bad, checked, extra = 0, {}, json.loads(os.environ.get("ATLAS_VIEW") or "{}")
     budget, start = float(os.environ.get("ATLAS_WALK_SECONDS") or 0), time.monotonic()
-    views = [{**v, **extra} for v in views]
+    views = [{**v, **extra} for v in views] + outlines
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome")
         ctx = browser.new_context(viewport={"width": 1400, "height": 900}, reduced_motion="reduce")

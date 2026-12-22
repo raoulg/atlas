@@ -7,9 +7,11 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::flow::{self, Units};
+use crate::folder::Folders;
 use crate::look::{together, Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
-use crate::story::Starts;
+
+pub mod cut;
 
 /// A block: a name, and the ids of the hierarchy it holds. An id holds what stands in it (a package its modules, a module
 /// its classes and functions), and `pkg$` the package's own module alone.
@@ -993,6 +995,8 @@ const PART: &str = "part:";
 pub struct Hierarchy<'g> {
     g: &'g Graph,
     units: Units,
+    /// What a folder holds of the blocks the flowchart draws.
+    places: Folders<'g>,
     /// The modules of the program's own, each with its part.
     modules: Vec<(&'g Node, String)>,
     /// The packages whose own module holds no code and is an end of a use, each with whether a use of no test ends there.
@@ -1029,14 +1033,14 @@ impl<'g> Hierarchy<'g> {
             }
         }
         let units = flow::units_beside(g, &|module| ends.contains_key(module));
-        let drawn = flow::units(g);
-        let known: HashSet<&String> = all(&drawn).collect();
+        let places = Folders::of(g);
+        let known: HashSet<&String> = all(&places.units).collect();
         let bare = all(&units).filter(|u| !known.contains(u)).filter_map(|u| ends.get_key_value(u.strip_suffix('$')?));
         let bare = bare.map(|(module, own)| (*module, *own)).collect();
         let first = units.tops.first().map_or("", |(part, _)| part.as_str());
         let part = |n: &Node| if n.part.is_empty() { first.to_string() } else { n.part.clone() };
         let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| (n, part(n))).collect();
-        Hierarchy { g, units, modules, bare }
+        Hierarchy { g, units, places, modules, bare }
     }
 
     /// Every level of the program: the parts beside one another, the top level of each part, and what stands in each package.
@@ -1167,9 +1171,9 @@ impl<'g> Hierarchy<'g> {
     }
 
     /// What of the program a folder holds, for each part it holds code of: the coarsest blocks of the part wholly inside it, and
-    /// whether they are all of the part. They are those the flowchart finds there (`Starts::held`), with the own modules of
+    /// whether they are all of the part. They are those the flowchart finds there (`Folders::held`), with the own modules of
     /// packages that it does not draw.
-    fn held(&self, lies: &dyn Fn(&str) -> bool) -> Vec<(String, Vec<String>, bool)> {
+    pub(crate) fn held(&self, lies: &dyn Fn(&str) -> bool) -> Vec<(String, Vec<String>, bool)> {
         let modules: HashSet<&str> = self.modules.iter().filter(|(n, _)| lies(&n.file)).map(|(n, _)| n.id.as_str()).collect();
         let own = |(part, drawn, whole): (String, Vec<String>, bool)| {
             let tops = self.units.tops.iter().find(|(name, _)| *name == part).map_or(&[][..], |(_, tops)| tops);
@@ -1186,7 +1190,7 @@ impl<'g> Hierarchy<'g> {
             let whole = whole && tops.iter().all(|u| !self.is_bare(u) || !self.counts(u, false) || held.contains(u));
             (part, held, whole)
         };
-        Starts::of(self.g).held(lies).into_iter().map(own).collect()
+        self.places.held(lies).into_iter().map(own).collect()
     }
 
     /// Whether the unit `u` is wholly made of `modules`: each unit in it is, or it is one of them.

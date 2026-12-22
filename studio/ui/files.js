@@ -87,8 +87,8 @@
     base.replace(/\/?$/, '/') + path.split('/').map(encodeURIComponent).join('/');
 
   // What the Atlas view shows for a place, from where the engine says its reading starts: a route,
-  // the view it names (the part or the focus the place is), pointing at a box in it where the place
-  // is one, or, where it names none, the overview.
+  // the view it names (a folder's outline, or the part or the focus a file is), pointing at a box in it
+  // where the file is one, or, where it names none, the overview.
   function opening(start) {
     return {view: start?.route ? {route: start.route} : start?.view || {}, at: start?.at || null};
   }

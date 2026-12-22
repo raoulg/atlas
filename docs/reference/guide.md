@@ -6,6 +6,53 @@ how it is built.
 
 ## Reading the picture
 
+Atlas opens on the **Outline**: what each part of a program is for, and which uses which. The **Flowchart**
+beside it shows what flows: what the code reads, the steps it takes and what it writes. Both look at the same place in the program, so
+going from the one to the other changes the question and keeps the place.
+
+### The outline: what each block is for, and what uses what
+
+This is the outline of a small program, which downloads the monthly sunspot counts and draws them:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/outline-dark.png">
+  <img src="../img/outline-light.png" alt="The outline of the sunspots program: the package itself and cli on top, series and plot below it, download and settings at the bottom, each with what it is for, the names it offers, how much of it is used from outside and what it touches of the world">
+</picture>
+
+Read it from top to bottom:
+
+- **A box is a block**: a package, a module, or a part of a repository of several. It says what it is for, in the first
+  sentence its author wrote about it, or `no purpose written` where there is none, and the names the others reach it by, the most
+  used first. `cli` offers none: nothing in the program uses it, and a person starts it, `1 command`.
+- **`sunspots itself` is what a package writes in its own module** (`__init__.py`, `mod.rs`, `lib.rs`, `index.ts`), beside the
+  modules in it. This one hands the names of the others on, so it uses each of them.
+- **A line runs from a block to one it uses**, thicker for more uses, and always down, so what you read first is on top and what
+  everything rests on at the bottom. Point at a line for the names it uses; click it for the use that says most of it, with its code.
+- **The bar says how much of a block the others see**: `2 / 4` on `plot` says that 2 of its 4 functions are run from outside. What
+  is left is what you can leave closed. A block of types or constants has no bar and says how often it is used, as `settings` does.
+- **The coloured signs are the places it touches**, by name where the code names one, by their kind and how many where there are
+  more: `download` reads the web and writes to the disk.
+- **A dashed bar is the rest of the program**, when you look at one folder or one block: it is above the blocks as far as it uses
+  them, below them as far as they use it, and named by its packages that do.
+- **Two blocks that use one another have no order.** They stand side by side, with their links below them. The thinnest link, the
+  likeliest to be the one that runs against the design, is vermilion with the use that says most of it, and the line under the
+  title names the blocks. `atlas-code check` asks about the same cycle (`layers`).
+- **A block without a line has no order**: Atlas follows no use of it, and such blocks stand in a grid. There may be a use all the
+  same, one that Atlas does not read.
+- **Click a block** to open it: its own blocks stand in its frame, down to the classes of a module, and nothing you left closed
+  changes places. Where all of it would be too small to read, the page stands on the block you opened; **fit** shows the whole. Click
+  the title of a frame to close it. **Shift-click** a block to go to its flowchart.
+- **More than 15 blocks** are no longer one look. Such a level shows the names and the order; point at a block for the rest of it.
+- **The panel** of a block (space, or **show code**) lists what it uses and what uses it, each with its count, the most used first.
+  Click one for the line between the two.
+
+A folder opens on its outline too, with the rest of the program around it. A folder whose scripts run one module
+opens on that module's route, and a file at its place in the flowchart. A picture of two versions (`--since`, two commits of the
+history, a vision of your agent) is a flowchart: an outline is of one version. While your agent shows a vision, a page that stands
+on an outline draws the flowchart of the same place, and the outline is back when the vision is taken away.
+
+### The flowchart: what the code reads, does and writes
+
 Here is Atlas looking at itself: the route `analyze`, which is what Atlas does when it
 reads a repository.
 
@@ -86,10 +133,9 @@ Read it from left to right:
   the packages that hand the focus data or take data from it, and click one of those to add
   it to the focus. The state bar names the packages around the focus, the most exchanged
   first, to add with one click.
-- **A folder opens on what it holds**, on the command line and in Studio's file tree: in
-  focus on its packages, or on the module its scripts run. A folder that is one part of a
-  repository of several (a `backend` beside a `frontend`) opens on that part, and a folder
-  whose one package defines types and no function on the overview, pointed at its box.
+- **A folder has its place in the flowchart**: in focus on its packages, or, where it is one part of a
+  repository of several (a `backend` beside a `frontend`), that part alone. The Flowchart tab goes there from the
+  folder's outline.
 - **A vermilion dot in a corner is a finding** of `atlas-code check` (below) about that box, pill
   or route: hover the dot for what Atlas sees there and the question it asks. The dot sits
   inside its box, so findings move no box and no line. Atlas's own picture has none.
@@ -113,7 +159,7 @@ atlas-code serve                     # the repository you are in, as a page to w
 atlas-code view                      # the same picture as one HTML file; opens in your browser
 atlas-code view ../api ../web        # two repositories as parts of one picture
 atlas-code view notebooks/explore.ipynb   # one file, with its project, opened on its route
-atlas-code view src/app/store        # one folder, with its project, opened on the packages it holds
+atlas-code view src/app/store        # one folder, with its project, opened on its outline
 atlas-code view https://github.com/o/r/tree/main/src/pkg   # one folder of a repository, from its URL
 atlas-code outline src/app           # what each package in it is for, what it offers and what uses what
 atlas-code check                     # where the code and the design principles disagree
@@ -129,8 +175,8 @@ single HTML file and opens it, to keep, to send, or for a script or an agent to 
 runs and your code stays on your machine. The file goes to `.atlas/` at the top of the git repository (`--out` names
 another place), where you and an agent working there both find it; the folder ignores itself,
 so git never sees it. `atlas-code analyze` writes its `graph.json` there too. The page fetches only its drawing libraries (d3, elk, highlight.js) from a
-CDN. It has three views. The **Flowchart** is the one to start with. Type lattice and
-Signature flow are earlier experiments. The header names the build that drew
+CDN. It has four views. The **Outline** is the one it opens on, and the **Flowchart** the one beside it.
+Type lattice and Signature flow are earlier experiments. The header names the build that drew
 the page, as `atlas-code --version` does: `0.4.0 (b0ead14)`. The minor number goes up when what
 Atlas reads or draws changes, the patch number for a fix.
 

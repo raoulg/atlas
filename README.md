@@ -52,6 +52,20 @@ Atlas can.
 Click a picture to open it live in Atlas. [The tour](https://atlas.pttrn.io/#example) says
 what to see in them.
 
+## It opens on what each part is for
+
+`atlas-code view .` opens on the outline of a program: its parts from top to bottom in the order they use one another, each
+with what its author says it is for, the names it offers the others, and how much of it they reach. It is the first thing
+you want to know of code you did not write, your agent's included. Click a block to open it into its own; the Flowchart
+beside it draws what flows there. [How to read it](docs/reference/guide.md#reading-the-picture).
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/img/outline-dark.png">
+    <img src="docs/img/outline-light.png" width="100%" alt="The outline Atlas opens on for the sunspots program: the package itself and cli on top, series and plot below it, download and settings at the bottom, each with what it is for, the names it offers and how much of it is used from outside">
+  </picture>
+</p>
+
 ## What you do with it
 
 [**Take the tour**](https://atlas.pttrn.io/): every step below, drawn from a real run.
@@ -97,7 +111,7 @@ line: [install it](#install) on macOS or Windows.
 
 Atlas comes in two forms, around the same engine:
 
-- **The command line**, `atlas-code`, for macOS, Linux and Windows. `atlas-code view .` opens the picture of a
+- **The command line**, `atlas-code`, for macOS, Linux and Windows. `atlas-code view .` opens the outline of a
   repository in your browser, and `atlas-code serve` keeps that page open while you and your agent work.
 - [**Atlas Studio**](#atlas-studio), a desktop app for macOS (Apple silicon and Intel) and Windows: the picture, its
   history and a terminal in one window, one workspace per repository. It carries its own `atlas-code`, so

@@ -590,7 +590,7 @@ fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
 
 /// A name that is a block of `F₀` names itself, and one the hierarchy passes through names the blocks of its code
 /// (mathematics.md, "One fine plan, every picture its image", the focus; #497): for every module of every program, every
-/// package around one and each part's own package, the focus on the name draws the picture of the focus on the block of that
+/// package around one, each part and its own package, the focus on the name draws the picture of the focus on the block of that
 /// name, else on the outermost packages of `F₀` whose code goes by it, closed and opened. Where one block of a package holds
 /// all its code, beside a module of constants (`plans/limits-beside`), the two names draw the same code. A focus is the set of
 /// those blocks, so a shift-click does the same whether the set is given by the name or by its blocks: a block inside it
@@ -603,8 +603,9 @@ fn a_name_in_focus_is_the_blocks_of_its_code() {
 
 /// A place of the repository and the name of its code are one set of modules, so they name the same blocks (mathematics.md,
 /// "One fine plan, every picture its image", the focus; #497): for every module of every program and every package around
-/// one, whose files hold no other code, the focus the reading of those files starts at (`story::start`), a file for a module
-/// in one of its own and a folder for the rest, is on the blocks the page reads in the name (`blocksNamed`).
+/// one, whose files hold no other code, the focus those files are in the flowchart (`Starts::flowchart`), a file for a module
+/// in one of its own and a folder for the rest, is on the blocks the page reads in the name (`blocksNamed`). The outline has
+/// blocks of its own, and is asked the same in `outlines.rs`.
 #[test]
 fn a_place_starts_at_the_blocks_its_name_names() {
     use atlas_engine::story::{Start, Starts};
@@ -626,7 +627,7 @@ fn a_place_starts_at_the_blocks_its_name_names() {
             if modules.iter().any(|(id, f)| files.contains(f) && !by(name, id)) {
                 return None;
             }
-            match starts.at(&|f: &str| files.contains(f), files.len() == 1) {
+            match starts.flowchart(&|f: &str| files.contains(f), files.len() == 1) {
                 Start::View(view) if !view.focus.is_empty() => Some(view.focus.into_iter().collect()),
                 _ => None,
             }
@@ -705,18 +706,18 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 }
 
 /// The folders of each of the `projects` of `repo` whose picture is another in the whole than where their project is read
-/// alone, with the difference. Each reading draws the view the folder opens on, in the whole the one that names its part;
+/// alone, with the difference. Each reading draws the folder as it stands in the flowchart, in the whole by the view that names its part;
 /// the whole holds a name that two parts hold under where each lies, and says it so.
 fn drawn_otherwise(repo: &Path, projects: &[&str]) -> Vec<String> {
     use atlas_engine::sight::Sight;
-    use atlas_engine::story::{start, Start};
+    use atlas_engine::story::{Start, Starts};
     let read = |dir: &Path| parts::analyze_repo(&[dir.to_path_buf()], &Options::default()).expect("reads the program");
     let whole = read(repo);
     assert_eq!(whole.parts.len(), projects.len(), "{}: {:?}", repo.display(), whole.parts.iter().map(|p| &p.id).collect::<Vec<_>>());
-    // the view a folder opens on, none where it is a route
+    // the view a folder is in the flowchart, none where it is a route
     let opens = |g: &atlas_engine::Graph, folder: &Path| {
         let folder = std::fs::canonicalize(folder).unwrap();
-        match start(g, &|f| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&folder)), false) {
+        match Starts::of(g).flowchart(&|f| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&folder)), false) {
             Start::View(view) | Start::Box { view, .. } => Some(view),
             Start::Overview => Some(Sight::default()),
             Start::Route(_) => None,

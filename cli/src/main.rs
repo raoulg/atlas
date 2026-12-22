@@ -231,8 +231,8 @@ enum Cmd {
         /// Repository roots, files or git URLs; default: the current directory
         ///
         /// Several become parts of one page. A `…/tree/<ref>/<folder>` URL names one folder. A folder of
-        /// a project is read with the project, and the page opens on the packages it holds, or on the
-        /// module its scripts run; a file so too, even where git ignores it, on its route.
+        /// a project is read with the project, and the page opens on the outline of the packages it
+        /// holds, or on the module its scripts run; a file, even where git ignores it, on its route.
         repos: Vec<PathBuf>,
         /// Where to write the page; default: `.atlas/<project>.html` at the top of the repository
         #[arg(long)]
@@ -250,8 +250,11 @@ enum Cmd {
         until: Option<String>,
         /// Open the page in this view, as JSON: `{"route": <entry id>}`
         ///
-        /// Also `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn compact), and `kind`, `part`, `focus`, and the opened
-        /// `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, `libraries`, as the page's address writes them.
+        /// Without it a page opens on the outline of the folder named, but for one whose scripts run one module, which opens on
+        /// that route, and a file on its place in the flowchart. `"outline": true` asks for the outline of the `part` or the
+        /// `focus` named, else of the program. Also `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn
+        /// compact), and `kind`, `part`, `focus`, and the opened `parts`, `units`, `steps`, `families`, `places`, `dirs`,
+        /// `classes`, `bases`, `flat`, `libraries`, as the page's address writes them.
         #[arg(long, value_name = "JSON")]
         view: Option<Sight>,
         /// Write how long each phase took (read, check, flow, page), in seconds, how many bodies the
