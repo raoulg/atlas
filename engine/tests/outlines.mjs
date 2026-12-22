@@ -20,6 +20,7 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
       lines: lines.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, names: l.names.map(({name, id, uses}) => ({name, id, uses}))})),
       frames: [...frames.values()].map(F => ({
         of: F.id || "",
+        names: Object.fromEntries(F.held.map(k => [said(k), F.names.get((blocks.get(k) || frames.get(k)).id)])),
         layers: F.layers.map(l => l.map(said)),
         cycles: F.cycles.map(c => ({
           blocks: c.blocks.map(said),

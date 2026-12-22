@@ -360,7 +360,6 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .outline .sedge-head.on{fill:var(--ink-2)}
 .outline .sedge.against.on{stroke:var(--alert)}
 .outline .sedge-head.against.on{fill:var(--alert)}
-.outline .ftitle{paint-order:stroke;stroke:color-mix(in oklab, var(--frame-fill) 55%, var(--bg));stroke-width:6px;stroke-linejoin:round}
 /* in a level of many blocks the names and their order are read, and a line once something points at it */
 .outline .sedge.faint:not(.on),.outline .sedge-head.faint:not(.on){opacity:.32}
 #ask .oline{font-family:var(--mono);font-size:11px;color:var(--ink)}
@@ -1959,13 +1958,6 @@ const pen = document.createElement("canvas").getContext("2d");
 const textSize = (role, text) => { pen.font = TYPE[role]; return pen.measureText(text).width; };
 let typeReady = null;
 let OUTLINE = null;  // what the last outline drew: its blocks and lines by their ids in the picture
-// a link of a cycle, from the run down out of the one block and the run down out of the other: it turns below both, `high` as soon
-// as it is below the two, where no words stand at the turn
-const turned = (out, into, high) => {
-  if (out.length < 2 || into.length < 2) return [];
-  const y = high ? Math.max(...[out, into].map(l => l.at(-2).y + (l.length > 2 ? 0 : 16))) : out.at(-1).y;
-  return [...out.slice(0, -1), {x: out.at(-1).x, y}, {x: into.at(-1).x, y}, ...into.slice(0, -1).reverse()].filter((q, i, l) => !i || Math.hypot(q.x - l[i - 1].x, q.y - l[i - 1].y) > .5);
-};
 async function renderOutline(mine) {
   const g = scene.node(), DUR = duration();
   if (!CUT) {
@@ -1977,19 +1969,20 @@ async function renderOutline(mine) {
     return;
   }
   await (typeReady ||= Promise.all(Object.values(TYPE).map(f => document.fonts.load(f))).catch(() => {}));
-  const O = outlineOf(), {root, cards, links} = outlineGraph(O, textSize);
-  let layout;
-  laying(root, () => mine === renderSeq);
-  try { layout = await laidOut(root); } catch (err) { if (err === SUPERSEDED) return; throw err; }
+  let drawn;
+  const lay = G => { laying(G, () => mine === renderSeq); return mine === renderSeq ? laidOut(G) : Promise.reject(SUPERSEDED); };
+  try { drawn = await outlineLaid(textSize, lay); } catch (err) { if (err === SUPERSEDED) return; throw err; }
   if (mine !== renderSeq) return;
+  const {O, root, cards, links, runs} = drawn;
   laying(null);
   g.innerHTML = ""; g.classList.remove("focus", "busy", "fibered");
-  const {pos, parentOf} = positions(layout), place = placer(pos, parentOf, DUR);
+  const depth = k => { let n = 0; for (let f = O.frames.get(k)?.parent ?? O.blocks.get(k)?.parent; f; f = O.frames.get(f).parent) n++; return n; };
+  const pos = new Map([...drawn.pos].map(([k, q]) => [k, {...q, x: q.x + OX, y: q.y + OY, depth: depth(k)}]));
+  const parentOf = new Map([...pos.keys()].map(k => [k, (O.blocks.get(k) || O.frames.get(k))?.parent || "root"])), place = placer(pos, parentOf, DUR);
   OUTLINE = {...O, cards, links};
   const said = k => cards.get(k).title;
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = `Outline · ${outlineTitle(O)}`;
-  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = `a block uses what stands below it · ${[...O.blocks.values()].some(b => b.opens) ? "click a block to open it, " : ""}shift-click it for its flowchart, point at a line for the names it uses`;
-  // the title of an opened block stands above the lines that run into it
+  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = [orderSaid(O), `${[...O.blocks.values()].some(b => b.opens) ? "click a block to open it, " : ""}shift-click it for its flowchart, point at a line for the names it uses`].filter(Boolean).join(" · ");
   const fg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
   const within = (x, f) => { for (let p = parentOf.get(x); p && p !== "root"; p = parentOf.get(p)) if (p === f) return true; return false; };
   // pointing at a block or at the title of an opened one lights its lines and what is at their other ends
@@ -2011,8 +2004,8 @@ async function renderOutline(mine) {
   for (const F of [...O.frames.values()].filter(F => F.key)) {
     const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key}, fg);
     const r = el("rect", {class: "bg", width: P.w, height: P.h, rx: 14}, grp);
-    const top = el("g", {class: "frame"}, tg), title = el("text", {class: "ftitle", x: 20, y: 30, style: `font:${TYPE.title}`}, top);
-    title.textContent = `▾ ${[said(F.key), ...F.through.slice(1).map(lastName)].join(" › ")}`;
+    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame"}, tg), title = el("text", {class: "ftitle", x: at.x - P.x, y: 30, style: `font:${TYPE.title}`}, top);
+    title.textContent = cards.get(F.key).says;
     pointable(title, F.key, null);
     title.addEventListener("click", ev => {
       ev.stopPropagation(); hideAsks();
@@ -2024,10 +2017,8 @@ async function renderOutline(mine) {
     place(grp, F.key, (from, to) => { if (!from.fresh) d3.select(r).attr("width", from.w).attr("height", from.h).transition().duration(DUR).attr("width", to.w).attr("height", to.h); });
   }
   // the lines, thicker for more uses; one of a cycle runs through the point below its two blocks
-  const run = new Map((layout.edges || []).map(e => { const c = e.container && e.container !== "root" ? pos.get(e.container) : {x: OX, y: OY}; return [e.id, (e.sections || []).flatMap(s => [s.startPoint, ...(s.bendPoints || []), s.endPoint]).map(q => ({x: q.x + c.x, y: q.y + c.y}))]; }));
   for (const [id, {line: L, a, b, by, text}] of links) {
-    const pts = by ? turned(run.get(id) || [], run.get(`${id}<`) || [], !text.length) : run.get(id) || [];
-    if (pts.length < 2) continue;
+    const pts = runs.get(id).map(q => ({x: q.x + OX, y: q.y + OY}));
     const thick = lineWidth(L.uses, O.most), long = 6 + 1.1 * thick, faint = [a, b].some(k => !cards.get(k).few);
     const cls = (L.against ? " against" : "") + (faint ? " faint" : "");
     // the line ends inside its arrowhead, which is as wide as the line asks for

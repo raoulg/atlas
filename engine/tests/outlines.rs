@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use atlas_engine::outline::{Block, Blocks, Cut, Hierarchy, Outline};
+use atlas_engine::outline::{Block, Blocks, Cut, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::{flow, Graph, Options};
 use serde_json::{json, Value};
@@ -53,14 +53,22 @@ fn page(g: &Graph) -> Value {
 
 /// What the page's model says of `views`, one list for each program.
 fn drawn(asked: &[(&Graph, Vec<Value>)]) -> Vec<Vec<Value>> {
+    let programs: Vec<Value> = asked.iter().map(|(g, views)| json!({"data": page(g), "views": views})).collect();
+    let answers = node("outlines.mjs", &[], &programs);
+    serde_json::from_value(answers).expect("a list for each program")
+}
+
+/// What a script beside this file prints of `programs`, asked of the page's model.
+fn node(script: &str, more: &[&str], programs: &[Value]) -> Value {
     static NTH: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let nth = NTH.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let file = std::env::temp_dir().join(format!("atlas-outlines-{}-{nth}.json", std::process::id()));
-    let programs: Vec<Value> = asked.iter().map(|(g, views)| json!({"data": page(g), "views": views})).collect();
-    std::fs::write(&file, serde_json::to_string(&programs).expect("is data")).expect("writes what is asked");
+    std::fs::write(&file, serde_json::to_string(programs).expect("is data")).expect("writes what is asked");
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let out = Command::new("node")
-        .args([here.join("tests/outlines.mjs"), here.join("../viewer/plan.js"), file.clone()])
+        .args([here.join("tests").join(script), here.join("../viewer/plan.js")])
+        .args(more.iter().map(|m| here.join(m)))
+        .arg(&file)
         .output()
         .expect("node runs (it is on the PATH in CI)");
     let _ = std::fs::remove_file(&file);
@@ -118,10 +126,33 @@ fn sorted(mut lines: Vec<Value>) -> Vec<Value> {
     lines
 }
 
+/// The blocks of a place by their ids, with the rest of the program around them, as `Blocks::new` is given them.
+#[derive(Clone)]
+struct Place {
+    of: String,
+    blocks: Vec<Block>,
+    rest: Vec<String>,
+    tests: bool,
+}
+
+impl Place {
+    fn of(level: Blocks, are_parts: bool) -> Place {
+        let id = |b: &Block| if are_parts { format!("part:{}", b.name) } else { b.holds[0].clone() };
+        let blocks = level.blocks().iter().map(|b| Block { name: id(b), ..b.clone() }).collect();
+        Place { of: level.of().to_string(), blocks, rest: level.rest().map_or(vec![], |r| r.holds.clone()), tests: level.tests() }
+    }
+
+    /// The outline of `held` in this place, each block by the name `Blocks::new` gives it.
+    fn outline(&self, g: &Graph, held: &[Block], rest: &[String]) -> Outline {
+        let named = |b: &Block| Block { name: b.name.trim_start_matches("part:").to_string(), ..b.clone() };
+        Outline::of(g, &Blocks::new(&self.of, held.iter().map(named).collect(), rest.to_vec(), self.tests))
+    }
+}
+
 /// The blocks of a picture and the frames they stand in: the place asked of, and each block opened in it.
 #[derive(Clone)]
 struct Opened {
-    place: Blocks,
+    place: Place,
     /// The opened blocks by their ids, each with what stands in it.
     open: BTreeMap<String, Vec<Block>>,
 }
@@ -149,33 +180,53 @@ impl Opened {
     }
 }
 
-/// `blocks` by their ids: a part as `part:X`, any other block by the one id it holds.
-fn by_id(blocks: Vec<Block>, are_parts: bool) -> Vec<Block> {
-    blocks.into_iter().map(|b| Block { name: if are_parts { format!("part:{}", b.name) } else { b.holds[0].clone() }, ..b }).collect()
+/// What stands in the block `id`. A module may go by the name of its part, and that name is the part's: what stands in the module
+/// is its level where it is a package, else its classes beside its own code.
+fn within(h: &Hierarchy, g: &Graph, id: &str) -> Result<Blocks, String> {
+    if let Some(part) = id.strip_prefix("part:") {
+        return h.inside(part);
+    }
+    if !parts(g).contains(id) {
+        return h.inside(id);
+    }
+    let class = |n: &&atlas_engine::Node| {
+        n.kind == atlas_engine::NodeKind::Class && !n.library && n.module == id && n.id.rsplit_once('.').is_some_and(|(up, _)| up == id)
+    };
+    // a package's level is the last that goes by the name, after the part's own
+    let package = h.levels().into_iter().skip(1 + g.parts.len()).find(|l| l.of() == id);
+    if let Some(level) = package {
+        return Ok(level);
+    }
+    let held = g.nodes.iter().filter(class).map(|n| n.id.clone()).chain([format!("{id}$")]);
+    Ok(Blocks::new(id, held.map(|id| Block { name: id.clone(), holds: vec![id] }).collect(), vec![], false))
 }
 
 /// A level of one block that is no test code is passed through: the outline of what stands in it, with the same rest around it.
-fn through(h: &Hierarchy, level: Blocks) -> Blocks {
-    match level.blocks.as_slice() {
-        [one] if !level.tests => match h.inside(&one.holds[0]) {
-            Ok(inside) if inside.blocks.iter().any(|b| b.holds != one.holds && b.holds != [format!("{}$", one.holds[0])]) => {
-                through(h, Blocks { rest: level.rest, ..inside })
+fn through(h: &Hierarchy, g: &Graph, level: Blocks) -> Blocks {
+    match level.blocks() {
+        [one] if !level.tests() => {
+            match within(h, g, &if level.of().is_empty() { format!("part:{}", one.name) } else { one.holds[0].clone() }) {
+                Ok(inside) if inside.blocks().iter().any(|b| b.holds != one.holds && b.holds != [format!("{}$", one.holds[0])]) => {
+                    let rest = level.rest().map_or(vec![], |r| r.holds.clone());
+                    through(h, g, Blocks::new(inside.of(), Place::of(inside.clone(), false).blocks, rest, inside.tests()))
+                }
+                _ => level,
             }
-            _ => level,
-        },
+        }
         _ => level,
     }
 }
 
-/// What stands in the block `id`, by their ids; a block that holds nothing but itself is the one block of its place.
-fn inside(h: &Hierarchy, id: &str) -> Blocks {
-    let mut inside = through(h, h.inside(id.trim_start_matches("part:")).unwrap_or_else(|e| panic!("{id}: {e}")));
+/// What stands in the block `id`; a block that holds nothing but itself is the one block of its place.
+fn inside(h: &Hierarchy, g: &Graph, id: &str) -> Place {
+    let level = within(h, g, id).unwrap_or_else(|e| panic!("{id}: {e}"));
+    let mut inside = Place::of(through(h, g, level), false);
     if let [one] = inside.blocks.as_mut_slice() {
         if one.holds == [format!("{id}$")] {
-            one.holds = vec![id.to_string()];
+            *one = Block { name: id.to_string(), holds: vec![id.to_string()] };
         }
     }
-    Blocks { blocks: by_id(inside.blocks, false), ..inside }
+    inside
 }
 
 /// The parts of a program of several.
@@ -184,14 +235,14 @@ fn parts(g: &Graph) -> BTreeSet<&str> {
 }
 
 /// The places a program is asked at, each with the view that names it: the program, and each part and package of it.
-fn places(g: &Graph) -> Vec<(Value, Blocks)> {
+fn places(g: &Graph) -> Vec<(Value, Place)> {
     let h = Hierarchy::of(g);
-    let top = through(&h, h.top());
+    let top = through(&h, g, h.top());
     let several = !parts(g).is_empty();
-    let are_parts = several && top.of == h.top().of;
-    let mut out = vec![(json!({}), Blocks { blocks: by_id(top.blocks, are_parts), ..top })];
+    let are_parts = several && top.of() == h.top().of();
+    let mut out = vec![(json!({}), Place::of(top, are_parts))];
     for (i, level) in h.levels().into_iter().enumerate() {
-        for b in by_id(level.blocks, several && i == 0) {
+        for b in Place::of(level, several && i == 0).blocks {
             // a block of no code, a Makefile's targets, stands in no outline; a module that goes by the name of a part is asked for
             // by no name, since the name is the part's
             let code = |id: &String| {
@@ -201,7 +252,7 @@ fn places(g: &Graph) -> Vec<(Value, Blocks)> {
                 continue;
             }
             let view = b.name.strip_prefix("part:").map_or_else(|| json!({"focus": [b.name]}), |part| json!({"part": part}));
-            out.push((view, inside(&h, &b.name)));
+            out.push((view, inside(&h, g, &b.name)));
         }
     }
     out
@@ -209,8 +260,7 @@ fn places(g: &Graph) -> Vec<(Value, Blocks)> {
 
 /// What is broken between the page's answer and the engine's, for one view.
 fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
-    let whole = Blocks { blocks: o.closed(), ..o.place.clone() };
-    let (blocks, lines, ..) = said(&Outline::of(g, &whole));
+    let (blocks, lines, ..) = said(&o.place.outline(g, &o.closed(), &o.place.rest));
     if page["blocks"] != blocks {
         let (a, b) = (page["blocks"].as_object()?, blocks.as_object()?);
         let differs = a.keys().chain(b.keys()).find(|k| a.get(*k) != b.get(*k))?;
@@ -225,7 +275,8 @@ fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
         let held = if id.is_empty() { o.place.blocks.clone() } else { o.open.get(id)?.clone() };
         let opened: BTreeMap<String, String> =
             held.iter().filter(|b| o.open.contains_key(&b.name) && b.name != id).map(|b| (key(b), format!("opened {}", b.name))).collect();
-        let (_, _, layers, cycles) = said(&Outline::of(g, &Blocks { blocks: held, rest: None, ..o.place.clone() }));
+        let level = o.place.outline(g, &held, &[]);
+        let (_, _, layers, cycles) = said(&level);
         // an opened block stands in the order as the closed one it was
         let renamed = |v: &Value| {
             let mut text = v.to_string();
@@ -234,6 +285,12 @@ fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
             }
             text
         };
+        let held = |b: &Outlined| b.holds.join("+");
+        let names: BTreeMap<String, &str> =
+            level.blocks.iter().map(|b| (opened.get(&held(b)).cloned().unwrap_or(held(b)), b.name.as_str())).collect();
+        if json!(names) != frame["names"] {
+            return Some(format!("names in `{id}`: the page says {}, the engine {}", frame["names"], json!(names)));
+        }
         if frame["layers"].to_string() != renamed(&layers) {
             return Some(format!("layers in `{id}`: the page says {}, the engine {}", frame["layers"], renamed(&layers)));
         }
@@ -249,7 +306,7 @@ fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
 #[test]
 fn the_outline_the_page_draws_is_the_engines() {
     let programs = graphs();
-    let closed = |(view, place): (Value, Blocks)| (view, Opened { place, open: BTreeMap::new() });
+    let closed = |(view, place): (Value, Place)| (view, Opened { place, open: BTreeMap::new() });
     let mut asked: Vec<Vec<(Value, Opened)>> = programs.iter().map(|(_, g)| places(g).into_iter().map(closed).collect()).collect();
     let (mut faults, mut views, mut opened) = (vec![], 0, 0);
     // each round opens one block more: a view of the first round branches into one for each of its blocks, a later one goes on
@@ -260,7 +317,7 @@ fn the_outline_the_page_draws_is_the_engines() {
         let answers = drawn(&questions);
         let mut next = vec![];
         for (((name, g), asks), answers) in programs.iter().zip(&asked).zip(&answers) {
-            let (h, parts) = (Hierarchy::of(g), parts(g));
+            let h = Hierarchy::of(g);
             let mut on = vec![];
             for ((place, o), answer) in asks.iter().zip(answers) {
                 views += 1;
@@ -269,9 +326,9 @@ fn the_outline_the_page_draws_is_the_engines() {
                     continue;
                 }
                 let opens = answer["opens"].as_array().expect("what opens").iter().map(|id| id.as_str().expect("an id"));
-                for id in opens.filter(|id| !parts.contains(id)).take(if round == 0 { usize::MAX } else { 1 }) {
+                for id in opens.take(if round == 0 { usize::MAX } else { 1 }) {
                     let mut o = o.clone();
-                    o.open.insert(id.to_string(), inside(&h, id).blocks);
+                    o.open.insert(id.to_string(), inside(&h, g, id).blocks);
                     on.push((place.clone(), o));
                     opened += 1;
                 }
@@ -290,4 +347,22 @@ fn the_outline_the_page_draws_is_the_engines() {
         faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n")
     );
     assert!(opened > 200, "{opened} blocks opened in {views} views");
+}
+
+/// What the picture says by where a thing stands is what the outline says: in every frame the layers of the order stand one below
+/// another, each on one height, so a line between two of them runs down and the blocks of a cycle stand side by side; a line
+/// crosses no other block and no title; every word stands in its box. And opening a block moves nothing past another box: what
+/// is not opened keeps its place in the order of its layer. Asked by the layout engine the page has, of every program, for the
+/// program and each of its folders, with each block opened and one more in it.
+#[test]
+fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
+    let programs: Vec<Value> = graphs()
+        .iter()
+        .map(|(name, g)| json!({"name": name, "data": page(g), "views": places(g).into_iter().map(|(view, _)| view).collect::<Vec<_>>()}))
+        .collect();
+    let answer = node("outlines_laid.mjs", &["../viewer/vendor/elk.bundled.js"], &programs);
+    let faults: Vec<&str> = answer["faults"].as_array().expect("what is broken").iter().filter_map(Value::as_str).collect();
+    let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} faults in {} pictures:\n{shown}", faults.len(), answer["laid"]);
+    assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
 }
