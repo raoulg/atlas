@@ -1053,10 +1053,10 @@ fn a_class_holds_no_blocks() {
     }
 }
 
-/// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the
-/// other. An import tells it only where nothing but imports cross. The file and the line are where the using code stands. The
-/// links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles have a
-/// tie for the thinnest, and how many links only imports cross.
+/// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the other. An
+/// import tells it only where nothing but imports cross. The file, from the folder that holds the program, and the line are where the using
+/// code stands. The links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles
+/// have a tie for the thinnest, and how many links only imports cross.
 fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usize), String> {
     let (mut ties, mut imports) = (0, 0);
     let last = |id: &str| id.rsplit(['.', ':']).next().unwrap_or(id).to_string();
@@ -1079,6 +1079,7 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
                     && says(&l.user, &last(src), user)
                     && says(&l.used, &named, used)
                     && Path::new(&user.file).ends_with(&l.file)
+                    && Path::new(&l.file).is_relative()
                     && (from..=to.max(from)).contains(&l.line)
             };
             if l.uses != crossing.len() || !crossing.iter().any(tells) {

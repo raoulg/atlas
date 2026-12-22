@@ -2,7 +2,7 @@
 //! uses by a set of blocks (`docs/reference/mathematics.md`, "Outline"), whatever the set comes from.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
@@ -231,6 +231,8 @@ pub struct Link {
 /// The program's own code cut as fine as a block can be, a class and what a module holds beside its classes, and what these
 /// pieces use of one another (`Graph::dependences`). Every outline is a quotient of this one.
 pub(crate) struct Pieces<'g> {
+    /// The folder that holds the program, which a file is said from.
+    folder: PathBuf,
     /// The nodes of the graph.
     nodes: HashMap<&'g str, &'g Node>,
     /// The names two of its types share.
@@ -277,7 +279,7 @@ impl<'g> Pieces<'g> {
                 uses.entry((a, b)).or_default().push(u);
             }
         }
-        Pieces { nodes, shared: Shared::among(&g.nodes), frames, at, uses }
+        Pieces { folder: g.folder(), nodes, shared: Shared::among(&g.nodes), frames, at, uses }
     }
 
     /// A piece of the graph as Atlas says it (`model::said`).
@@ -299,7 +301,7 @@ impl<'g> Pieces<'g> {
             EdgeKind::Imports => g.edges.iter().find(import).and_then(|e| e.line),
             _ => user.sites.iter().find(|s| s.to == by.dst).map(|s| s.line),
         };
-        let file = Path::new(&user.file).strip_prefix(&g.project_root).map_or_else(|_| user.file.clone(), crate::tree::path_str);
+        let file = Path::new(&user.file).strip_prefix(&self.folder).map_or_else(|_| user.file.clone(), crate::tree::path_str);
         Some(Telling { by, file, line: line.or(user.span.map(|s| s.0)).unwrap_or(1) })
     }
 
@@ -368,7 +370,7 @@ pub(crate) fn says(u: &Reliance) -> u8 {
     }
 }
 
-/// The use a line is told by, and where it is written, its file from the project's root: a call where its site stands, an import
+/// The use a line is told by, and where it is written, its file from the folder that holds the program: a call where its site stands, an import
 /// where its statement does, and a type where the function or class that names it is defined.
 pub(crate) struct Telling<'g> {
     pub(crate) by: Reliance<'g>,
@@ -1067,13 +1069,13 @@ impl<'g> Hierarchy<'g> {
         }
     }
 
-    /// What `inside` takes to open the block `b`, its name or else its id; none where it holds no blocks of its own, or is no block
-    /// of the hierarchy.
+    /// What `inside` takes to open the block `b`, the shortest that gives its blocks: its name, or else its id. None where it holds
+    /// no blocks of its own, or is no block of the hierarchy.
     fn way_into(&self, b: &Block) -> Option<String> {
         let id = self.id(b)?;
         let inside = self.inside(&id).ok().filter(|inside| inside.blocks.len() > 1)?;
         let bare = id.strip_prefix(PART).unwrap_or(&id).to_string();
-        [b.name.clone(), bare, id].into_iter().find(|name| self.inside(name).as_ref() == Ok(&inside))
+        [b.name.clone(), bare, id].into_iter().find(|name| self.inside(name).is_ok_and(|by_name| by_name.blocks == inside.blocks))
     }
 
     /// The blocks inside the block `name`, a part, a package or a module, by its id or by a name no other block has, with the

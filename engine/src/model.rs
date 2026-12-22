@@ -4,6 +4,7 @@
 //! contract with the frontend; `ts-rs` generates the TypeScript side from these types.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
 
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
@@ -2249,6 +2250,19 @@ impl<'de> Deserialize<'de> for Graph {
 impl Graph {
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
+    }
+
+    /// The deepest folder that holds the whole program: every part's, and every module of its own. A file is said from there.
+    pub fn folder(&self) -> PathBuf {
+        let own = |n: &&Node| n.kind == NodeKind::Module && !n.library && !n.file.is_empty();
+        let modules = self.nodes.iter().filter(own).filter_map(|n| Path::new(&n.file).parent());
+        let parts = self.parts.iter().map(|p| Path::new(&p.dir)).filter(|dir| !dir.as_os_str().is_empty());
+        let mut held = parts.chain(modules);
+        let mut folder = held.next().map(Path::to_path_buf).unwrap_or_default();
+        for dir in held {
+            while !dir.starts_with(&folder) && folder.pop() {}
+        }
+        folder
     }
 
     /// What the route that starts at `start` can run: the functions it calls, the classes it
