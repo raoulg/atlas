@@ -191,7 +191,15 @@ in `engine/tests/plans.mjs`, read from the graph and never from a plan.
 case for each.
 **In Atlas.** A sum type (`Result`, an enum, a union) is taken apart where it arises, and a
 choice between alternatives is made once, in a place with a name. A union written in place in a
-signature is the coproduct a named one is, one object however and wherever it is written. The
+signature is the coproduct a named one is, one object however and wherever it is written. It has
+no name of its own, and a module defines what it names, so no module defines it: it is its
+variants. It depends on nothing but them, and code that writes it uses them: `find() -> Frame |
+Missing` uses `Frame` and `Missing`, as `f(a: Frame, b: Missing)` does, and nothing of a module that
+writes the same union elsewhere, or gives it a name `find` does not write. A quotient sends a sum to
+what it sends the variants to, so a written sum stands in a block (a module, a package, a part, a
+library) exactly when all its variants stand there, and a union over two blocks stands in neither.
+It goes by its variants' names, in the order the code declares them. Which module is read first
+is no part of any of this. The
 copairing has to stand somewhere: one function that takes the sum apart is where it stands, and
 `sums` asks only when two or more take it. `1 + T`, a value that may be absent (`T | None`,
 `Option<T>`), is not asked by `sums`: its consumers ask whether it is there, not which outcome it
@@ -1786,8 +1794,9 @@ own arrow.
 back to one that depends on it. The blocks are the quotient the picture draws (`flow::units`): the
 packages below one package and that package's own module beside them, and the top-level packages
 of a part. A dependence is what the code calls, builds, imports and extends and the types it takes,
-gives and holds. A test is a way in from outside, not a layer.
-**Where.** Principle `layers`; `Index::test` (`principles.rs`).
+gives and holds; a sum written in place is its variants, so what writes it depends on them
+(Coproducts). A test is a way in from outside, not a layer.
+**Where.** Principle `layers`; `Graph::uses`; `Index::test` (`principles.rs`).
 
 ### Layered drawing
 **What.** A graph without cycles can be drawn in layers, every edge pointing one way.
