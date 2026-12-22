@@ -301,6 +301,35 @@ fn a_view_of_a_route_the_program_does_not_have_is_refused_by_name() {
     }
 }
 
+/// A folder a tool cannot answer about is named once, with what is wrong with it: one that is not there, whatever else the
+/// tool was asked, and one the reading leaves out. Every tool that takes a folder says so in one form.
+#[test]
+fn a_folder_that_cannot_be_read_is_named_once_with_why() {
+    let repo = std::env::temp_dir().join(format!("atlas-mcp-refused-{}", std::process::id())).join("shop");
+    let _ = std::fs::remove_dir_all(&repo);
+    for (file, text) in [
+        ("pyproject.toml", "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n"),
+        ("src/shop/__init__.py", "def run() -> int:\n    return 1\n"),
+        ("src/node_modules/left/index.js", "export const left = 1;\n"),
+    ] {
+        std::fs::create_dir_all(repo.join(file).parent().unwrap()).unwrap();
+        std::fs::write(repo.join(file), text).unwrap();
+    }
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let tools = ["check", "routes", "route", "choices", "view", "changes", "revelation", "seals"];
+    for (folder, why) in [("nowhere", "does not exist"), ("src/nowhere", "does not exist"), ("src/node_modules", "holds no file")] {
+        let at = repo.join(folder);
+        let asked = tools.map(|t| call(1, t, json!({ "path": at, "entry": "run", "rev": "HEAD~1" })));
+        for (tool, reply) in tools.iter().zip(session(&asked)) {
+            let said = text(&reply);
+            assert_eq!(reply["result"]["isError"], true, "{tool} of {folder}: {said}");
+            assert_eq!(said.matches(at.to_str().unwrap()).count(), 1, "{tool} names {folder} once: {said}");
+            assert!(said.contains(why) && !said.contains("HEAD~1"), "{tool} says why it does not read {folder}: {said}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+}
+
 /// So do the tools that tell the prophecies and what an edit changed: `revelation` and `seals` list the prophecies that
 /// stand in the folder, by the names the program gives them and with the built code that leans on them wherever it stands,
 /// and `changes` lists the routes that start in the folder or run a step that changed in it, and no finding or step of
@@ -350,5 +379,13 @@ fn prophecies_and_changes_are_told_of_the_folder_in_the_words_of_the_program() {
     // what leans on a prophecy may stand outside its folder
     let leans = |said: &str| said.lines().any(|l| l.contains("main"));
     assert!(leans(&whole[0]) && leans(&stock[0]) && !leans(&sales[0]), "{}\n{}\n{}", whole[0], stock[0], sales[0]);
+    // a folder without code holds no prophecy, and the tools say so of it by name
+    write("data/items.csv", "item\n");
+    for (tool, said) in tools.iter().zip(ask("data")).take(2) {
+        assert!(
+            said.contains(repo.join("data").to_str().unwrap()) && said.contains("no code"),
+            "{tool} of a folder without code: {said:?}"
+        );
+    }
     let _ = std::fs::remove_dir_all(repo.parent().unwrap());
 }
