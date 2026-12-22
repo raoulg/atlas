@@ -200,23 +200,21 @@ them. Code uses what it writes, the name or the types, and only the reader sees 
 from a function to the type says it (`Edge::spelled`): `find() -> Frame | Missing` uses `Frame` and
 `Missing`, as `f(a: Frame, b: Missing)` does, also where the two are imported under other names, and
 nothing of a module that writes the same union elsewhere, or gives it a name `find` does not write.
-A quotient sends a sum to
-what it sends the variants to, so a written sum stands in a block (a module, a package, a part, a
-library) exactly when all its variants stand there, and a union over two blocks stands in neither.
-Each quotient is asked of the variants, never of the block a finer one gives the sum: a union over
-two modules of one package stands in no module, and in that package. A library is no block of the
-repository, so a union with one of its types among the variants stands in no package and no part.
-What draws or reads a block asks none of a sum that stands in none: a function has a part for its
-language and an entry for its place among the ways in, and a sum has no code and no entry; the
-overview puts a type where it is made and taken ("The types of one home"), which says nothing of
-where it is defined. So the box of a written sum says the smallest package or module that holds it,
-and nothing where none does, and takes the hue of the overview's package it stands in, and no
-package's hue where it stands in none.
-It goes by its variants' names, each as Atlas says a type (`orders.Frame | billing.Frame` where two
-go by one name), in the order the code declares them: by their modules' names, in a module by their
-lines, and what lies past the code last. Which module is read first
-is no part of any of this. The
-copairing has to stand somewhere: one function that takes the sum apart is where it stands, and
+A quotient sends a sum to what it sends the variants to, so a written sum stands in a block (a
+module, a package, a part, a library) exactly when all its variants stand there, and a union over
+two blocks stands in neither. Each quotient is asked of the variants, never of the block a finer one
+gives the sum: a union over two modules of one package stands in no module, and in that package. A
+library is no block of the repository, so a union with one of its types among the variants stands in
+no package and no part. What draws or reads a block asks none of a sum that stands in none: a
+function has a part for its language and an entry for its place among the ways in, and a sum has no
+code and no entry; the overview puts a type where it is made and taken ("The types of one home"),
+which says nothing of where it is defined. So the box of a written sum says the smallest package or
+module that holds it, and nothing where none does, and takes the hue of the overview's package it
+stands in, and no package's hue where it stands in none. It goes by its variants' names, each as
+Atlas says a type (`billing.Frame | orders.Frame` where two go by one name), in the order the code
+declares them: by their modules' names, in a module by their lines, and what lies past the code
+last. Which module is read first is no part of any of this. The copairing has to stand somewhere:
+one function that takes the sum apart is where it stands, and
 `sums` asks only when two or more take it. `1 + T`, a value that may be absent (`T | None`,
 `Option<T>`), is not asked by `sums`: its consumers ask whether it is there, not which outcome it
 is. By naturality, `h ∘ [f, g] = [h ∘ f, h ∘ g]`: arms that each make their value by the same step
