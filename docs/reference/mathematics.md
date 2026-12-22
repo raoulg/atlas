@@ -209,8 +209,9 @@ repository, so a union with one of its types among the variants stands in no pac
 What draws or reads a block asks none of a sum that stands in none: a function has a part for its
 language and an entry for its place among the ways in, and a sum has no code and no entry; the
 overview puts a type where it is made and taken ("The types of one home"), which says nothing of
-where it is defined. So a box of a written sum says the smallest package or module that holds it and
-takes the hue of its package, and says nothing and takes no package's hue where there is none.
+where it is defined. So the box of a written sum says the smallest package or module that holds it,
+and nothing where none does, and takes the hue of the overview's package it stands in, and no
+package's hue where it stands in none.
 It goes by its variants' names, each as Atlas says a type (`orders.Frame | billing.Frame` where two
 go by one name), in the order the code declares them: by their modules' names, in a module by their
 lines, and what lies past the code last. Which module is read first

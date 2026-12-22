@@ -31,7 +31,7 @@
 //! gone, so that the mark goes with the fix.
 
 use atlas_engine::model::sum;
-use atlas_engine::{flow, parts, EdgeKind, Node, Options};
+use atlas_engine::{flow, parts, EdgeKind, Graph, Node, NodeKind, Options};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -115,11 +115,16 @@ fn subject(fact: &str) -> Option<String> {
     (matches!(w[0], "home" | "side") && w.len() > 2).then(|| w[..w.len() - 1].join(" "))
 }
 
-/// The page's data of a program: its graph and its flow.
+/// The page's data of a program.
 fn data(program: &Path) -> String {
-    let graph = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
-    let mut data = serde_json::to_value(&graph).expect("the graph is data");
-    data["flow"] = serde_json::to_value(flow::of(&graph)).expect("the flow is data");
+    page(program, &parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program"))
+}
+
+/// The page's data of a program read as `graph`: the graph, its flow and what its modules use of one another.
+fn page(program: &Path, graph: &Graph) -> String {
+    let mut data = serde_json::to_value(graph).expect("the graph is data");
+    data["flow"] = serde_json::to_value(flow::of(graph)).expect("the flow is data");
+    data["uses"] = serde_json::to_value(graph.between_modules()).expect("the uses are data");
     let data = data.to_string();
     // `ATLAS_PLANS_DATA=dir` keeps each program's data there, for `node plans.mjs ../viewer/plan.js DATA ROUTE` by hand
     if let Ok(keep) = std::env::var("ATLAS_PLANS_DATA") {
@@ -287,39 +292,121 @@ fn all_programs() -> (PathBuf, Vec<PathBuf>) {
 }
 
 /// A sum written in place is its variants (`docs/reference/mathematics.md`, "Coproducts"), so a quotient sends it where it
-/// sends them: it stands in a module, a part or a library exactly when all its variants stand there, and no module holds
-/// it, nor any line of the code. So for each one of every program.
+/// sends them: it stands in a module, a package, a part or a library exactly when all its variants stand there, and no
+/// module holds it, nor any line of the code. A library stands in no part of the repository. So for each one of every
+/// program, in the graph and in the page: the units that hold it, the one whose hue its boxes take, and the smallest package
+/// or module of the code that holds it, which its box says it stands in, and nothing where there is none.
 #[test]
 fn a_sum_written_in_place_stands_where_all_its_variants_do() {
-    fn one<'a>(blocks: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-        let all: BTreeSet<&str> = blocks.collect();
-        (all.len() == 1).then(|| all.into_iter().next()).flatten().filter(|b| !b.is_empty())
+    fn one<T: PartialEq>(blocks: impl IntoIterator<Item = Option<T>>) -> Option<T> {
+        let all: Vec<Option<T>> = blocks.into_iter().collect();
+        let same = all.windows(2).all(|w| w[0] == w[1]);
+        all.into_iter().next().flatten().filter(|_| same)
     }
     let (tests, all) = all_programs();
-    // the sums of the programs, by whether the modules, and by whether the libraries, of their variants are one
+    // for each sort of block, whether the variants of a sum of the programs stand in one, or not
     let mut seen: BTreeSet<(&str, bool)> = BTreeSet::new();
     for program in &all {
         let name = program.strip_prefix(&tests).unwrap().display().to_string();
         let g = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
-        let (nodes, libraries) = (g.index(), flow::of(&g).types.library);
-        for n in g.nodes.iter().filter(|n| sum::is(&n.id)) {
+        let (nodes, flow) = (g.index(), flow::of(&g));
+        let sums: Vec<&Node> = g.nodes.iter().filter(|n| sum::is(&n.id)).collect();
+        if sums.is_empty() {
+            continue;
+        }
+        let page = modules_said(program, &g);
+        let units: BTreeSet<&String> = flow.units.tops.iter().flat_map(|(_, us)| us).chain(flow.units.kids.values().flatten()).collect();
+        let in_unit = |m: &str, u: &str| match u.strip_suffix('$') {
+            Some(own) => m == own,
+            None => m == u || m.strip_prefix(u).is_some_and(|rest| rest.starts_with('.')),
+        };
+        for n in sums {
             let variants: Vec<&Node> = sum::variants(&n.id).map(|v| nodes[v]).collect();
             assert!(n.file.is_empty() && n.span.is_none(), "{name}: {} is of no line", n.id);
             assert!(!g.edges.iter().any(|e| e.kind == EdgeKind::Contains && e.dst == n.id), "{name}: no module holds {}", n.id);
-            let module = one(variants.iter().map(|v| v.module.as_str()));
-            assert_eq!(n.module, module.unwrap_or(""), "{name}: the module of {}", n.id);
-            if let Some(part) = one(variants.iter().map(|v| v.part.as_str())) {
-                assert_eq!(n.part, part, "{name}: the part of {}", n.id);
-            }
-            let of = |id: &str| libraries.get(id).map_or("", String::as_str);
+            let some = |s: &'_ str| (!s.is_empty()).then(|| s.to_string());
+            let module = one(variants.iter().map(|v| some(&v.module)));
+            assert_eq!(some(&n.module), module, "{name}: the module of {}", n.id);
+            // the repository's own code: what it defines, no name past it and no library read as code
+            let own = |v: &Node| v.kind != NodeKind::External && !v.library;
+            let part = one(variants.iter().map(|v| some(&v.part).filter(|_| own(v))));
+            assert_eq!(some(&n.part), part, "{name}: the part of {}", n.id);
+            let of = |id: &str| flow.types.library.get(id).cloned();
             let library = one(variants.iter().map(|v| of(&v.id)));
-            assert_eq!(of(&n.id), library.unwrap_or(""), "{name}: the library of {}", n.id);
-            seen.extend([("module", module.is_some()), ("library", library.is_some())]);
+            assert_eq!(of(&n.id), library, "{name}: the library of {}", n.id);
+            // the page: each unit that holds every variant, the top one, and the smallest package or module of the code
+            let said = |word: &str| -> BTreeSet<&str> {
+                let of_sum =
+                    |f: &'_ String| f.strip_prefix(word)?.strip_prefix(' ')?.strip_suffix(n.id.as_str())?.strip_suffix(' ').map(str::len);
+                page.iter().filter_map(|f| of_sum(f).map(|len| &f[word.len() + 1..word.len() + 1 + len])).collect()
+            };
+            let holds = |u: &&String| variants.iter().all(|v| own(v) && in_unit(&v.module, u));
+            let held: BTreeSet<&str> = units.iter().copied().filter(holds).map(String::as_str).collect();
+            assert_eq!(said("in"), held, "{name}: the packages that hold {}", n.id);
+            let tops = flow.units.tops.iter().flat_map(|(_, us)| us).filter(holds).map(String::as_str);
+            assert_eq!(said("hue"), tops.collect(), "{name}: the package whose hue {} takes", n.id);
+            let steps: Vec<Vec<&str>> = variants.iter().map(|v| v.module.split('.').collect()).collect();
+            let shared = (0..steps[0].len()).take_while(|i| steps.iter().all(|s| s.get(*i) == steps[0].get(*i))).count();
+            let smallest = steps[0][..shared].join(".");
+            let on = (shared > 0 && variants.iter().all(|v| own(v))).then_some(smallest.as_str());
+            assert_eq!(said("on"), on.into_iter().collect(), "{name}: where the box of {} says it stands", n.id);
+            seen.extend([("module", module.is_some()), ("package", !held.is_empty() && module.is_none()), ("library", library.is_some())]);
+            if variants.iter().all(|v| own(v)) {
+                seen.insert(("part", part.is_some()));
+            }
         }
     }
     if std::env::var("ATLAS_PLANS").is_err() {
-        assert_eq!(seen.len(), 4, "the programs hold sums over one module and several, of one library and of none: {seen:?}");
+        assert_eq!(seen.len(), 8, "the programs hold sums of one block and of none, of every sort: {seen:?}");
     }
+}
+
+/// What the page says of the modules of a program and of its sums written in place, and no fault of it (`plans.mjs`,
+/// `--modules`).
+fn modules_said(program: &Path, g: &Graph) -> BTreeSet<String> {
+    let mut said = asked(program, &page(program, g), None, &["--modules"]);
+    let (facts, faults) = said.remove("@modules").expect("the model answers");
+    assert!(faults.is_empty(), "{}: {faults:#?}", program.display());
+    facts
+}
+
+/// Every module of every program can be selected, and what its panel says is what the graph says: of two modules, that one
+/// uses the other exactly where the code in it uses something of the other (`Graph::uses`), each use counted once; and of
+/// one, that it defines the classes and functions written in it. A sum written in place is written in no module, and code
+/// that writes it uses its variants, whichever other module writes it too.
+#[test]
+fn a_module_says_what_the_graph_says_of_it() {
+    let (tests, all) = all_programs();
+    let mut related = 0;
+    for program in &all {
+        let name = program.strip_prefix(&tests).unwrap().display().to_string();
+        let g = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
+        let nodes = g.index();
+        let module = |id: &str| {
+            let n = nodes.get(id)?;
+            nodes.get(if n.kind == NodeKind::Module { id } else { n.module.as_str() }).filter(|m| m.kind == NodeKind::Module).map(|m| &m.id)
+        };
+        let mut uses: BTreeMap<(&String, &String), usize> = BTreeMap::new();
+        for u in g.uses() {
+            if let (Some(a), Some(b)) = (module(u.src), module(u.dst)) {
+                if a != b {
+                    *uses.entry((a, b)).or_default() += 1;
+                }
+            }
+        }
+        related += uses.len();
+        let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module).map(|n| format!("module {}", n.id));
+        let defined = |n: &&Node| matches!(n.kind, NodeKind::Class | NodeKind::Function) && !n.library && !sum::is(&n.id);
+        let defines = g.nodes.iter().filter(defined).map(|n| format!("defines {} {}", n.module, n.id));
+        let expected: BTreeSet<String> =
+            modules.chain(defines).chain(uses.into_iter().map(|((a, b), n)| format!("uses {a} > {b} {n}"))).collect();
+        let said: BTreeSet<String> = modules_said(program, &g)
+            .into_iter()
+            .filter(|f| ["module ", "defines ", "uses "].iter().any(|word| f.starts_with(word)))
+            .collect();
+        assert_eq!(said, expected, "{name}");
+    }
+    assert!(related > 0 || std::env::var("ATLAS_PLANS").is_ok(), "modules of the programs use one another");
 }
 
 /// Every plan written down holds of the plan the viewer builds, and every picture of every route is the image of its

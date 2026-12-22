@@ -25,7 +25,7 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libShut, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups};`)(D, window);
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libShut, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, holderOf, sumVariants};`)(D, window);
 const {V} = M;
 
 const SIDES = {in: "left", out: "right", mid: "between", both: "both"};
@@ -1605,7 +1605,40 @@ function ownArrows() {
   return facts.sort();
 }
 
-// with no route named, every route of the program but its tests; `--own` the own arrows of the overview's fine plan;
+// What the page says of the modules and packages of the program: `module A` for each module a reader can select, with what
+// its panel says it defines (`defines A id`), and what it says of two modules (`uses A > B N`, N uses, once from either side:
+// a side that says otherwise is a fault, and so is a module or a definition the page does not hold); and for each sum
+// written in place the packages and modules that hold it (`in U id`), the top one whose hue its boxes take (`hue U id`) and
+// what its box says it stands in (`on U id`)
+function modulesSaid() {
+  const facts = [], faults = [], units = new Set([...D.flow.units.tops.flatMap(([, us]) => us), ...Object.values(D.flow.units.kids).flat()]);
+  const held = (id, kind, by) => { if (M.byId.get(id)?.kind !== kind) faults.push(`${by} names ${id}, no ${kind} of the page`); };
+  const says = {to: new Map(), by: new Map()};
+  for (const m of D.nodes.filter(n => n.kind === "module")) {
+    const {defines, to, by} = M.moduleSays(m.id);
+    facts.push(`module ${m.id}`, ...defines.map(d => `defines ${m.id} ${d}`));
+    for (const d of defines) if (!M.byId.has(d)) faults.push(`${m.id} defines ${d}, no node of the page`);
+    for (const [side, list] of [["to", to], ["by", by]]) for (const t of list) {
+      held(t.src, "module", m.id); held(t.dst, "module", m.id);
+      for (const u of t.items) for (const id of [u.src, u.dst]) if (!M.byId.has(id)) faults.push(`${m.id} names ${id}, no node of the page`);
+      const n = Object.values(t.counts).reduce((s, k) => s + k, 0);
+      if (n !== t.items.length) faults.push(`${t.src} > ${t.dst} counts ${n} of ${t.items.length} uses`);
+      says[side].set(`${t.src} > ${t.dst}`, n);
+    }
+  }
+  for (const k of new Set([...says.to.keys(), ...says.by.keys()])) if (says.to.get(k) !== says.by.get(k)) faults.push(`${k}: ${says.to.get(k)} uses from one side, ${says.by.get(k)} from the other`);
+  for (const [k, n] of says.to) facts.push(`uses ${k} ${n}`);
+  for (const n of D.nodes.filter(n => M.sumVariants(n.id))) {
+    for (const u of units) if (M.inUnit(n.id, u)) facts.push(`in ${u} ${n.id}`);
+    const hue = M.unitOfNode(n), on = M.holderOf(n);
+    if (hue) facts.push(`hue ${hue} ${n.id}`);
+    if (on !== null) facts.push(`on ${on} ${n.id}`);
+  }
+  return {facts, faults};
+}
+
+// with no route named, every route of the program but its tests; `--modules` what the page says of its modules
+// (`modulesSaid`); `--own` the own arrows of the overview's fine plan;
 // `--overview` asks the overview, with the test code and without;
 // `--focus` every focus, with the test code and without; `--kinds` the routes of each kind; `--views` every view state; `--ends`
 // whether every route ends at a place, and which end at 1; `--gives ROUTE...` what each route closed gives its caller;
@@ -1641,6 +1674,7 @@ function drawnBeside(route) {
   return {closed, open, compact, button: M.shapesFold(closed.ranks), config: M.receiverReads(route)};
 }
 if (routes[0] === "--drawn") said(Object.fromEntries(routes.slice(1).map(r => [r, drawnBeside(r)])));
+else if (routes[0] === "--modules") said({"@modules": modulesSaid()});
 else if (routes[0] === "--own") said({"@own": {facts: ownArrows(), faults: []}});
 else if (routes[0] === "--views") said({"@views": {facts: [], faults: viewFaults()}});
 else if (routes[0] === "--ends") { const {faults, findings} = routeEnds(); said({"@ends": {facts: findings, faults}}); }
