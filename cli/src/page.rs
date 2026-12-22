@@ -10,7 +10,7 @@ use anyhow::{Context, Result};
 use atlas_engine::changes::{self, Named};
 use atlas_engine::diff::Diff;
 use atlas_engine::flow::Flow;
-use atlas_engine::language::{languages, Language};
+use atlas_engine::language::{self, Language};
 use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Finding;
 use atlas_engine::repo::Repo;
@@ -151,10 +151,13 @@ pub(crate) struct Opens {
 /// or lies in none, is read as it is.
 pub(crate) fn project_around(dir: &Path, opts: &Options) -> PathBuf {
     let Some(place) = Repo::resolved(dir).filter(|p| p.is_dir()) else { return dir.to_path_buf() };
-    let Ok(held) = Repo::read(&place, &[]) else { return dir.to_path_buf() };
+    let Ok(held) = language::read(&place, opts) else { return dir.to_path_buf() };
+    if held.asked().is_some() {
+        return from_here(held.root());
+    }
     let alone = parts::roots(&held, opts);
     let own = |l: &dyn Language| alone.is_empty() || alone.iter().any(|(_, lang)| *lang == l.lang());
-    let manifests: Vec<&str> = languages().iter().filter(|l| own(l.as_ref())).flat_map(|l| l.manifests()).copied().collect();
+    let manifests: Vec<&str> = language::languages().iter().filter(|l| own(l.as_ref())).flat_map(|l| l.manifests()).copied().collect();
     let holds = |d: &Path| manifests.iter().any(|m| Repo::has(d, m));
     if alone.iter().any(|(d, _)| holds(d)) {
         return dir.to_path_buf();
