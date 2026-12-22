@@ -1452,3 +1452,34 @@ pub fn a_module_opens_on_its_signature(language: &str, clean: &str, shortcut: &s
         assert_eq!(view.open.libraries, homes.into_iter().chain(libraries).collect(), "{language}: {side}: {file}'s signature is open");
     }
 }
+
+/// Every program below `dirs`, as `below` finds them.
+#[allow(dead_code)]
+pub fn programs(dirs: &[PathBuf]) -> Vec<PathBuf> {
+    let mut out = vec![];
+    for d in dirs {
+        below(d, &mut out);
+    }
+    out
+}
+
+/// Every program below `dir`: a directory with a manifest, and one that holds several beside one another, but for the two sides of
+/// a pair, a repository of several parts.
+fn below(dir: &Path, out: &mut Vec<PathBuf>) {
+    let manifest = |d: &Path| ["pyproject.toml", "Cargo.toml", "package.json"].iter().any(|m| d.join(m).is_file());
+    if manifest(dir) {
+        out.push(dir.to_path_buf());
+        return;
+    }
+    let named = |d: &Path| d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut dirs: Vec<PathBuf> =
+        std::fs::read_dir(dir).expect("reads the directory").flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    dirs.sort();
+    dirs.retain(|d| !["node_modules", "typings", "target", "vendor", ".atlas"].contains(&named(d).as_str()));
+    if dirs.iter().filter(|d| manifest(d) && !["clean", "shortcut"].contains(&named(d).as_str())).count() > 1 {
+        out.push(dir.to_path_buf());
+    }
+    for d in dirs {
+        below(&d, out);
+    }
+}

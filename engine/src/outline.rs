@@ -11,6 +11,9 @@ use crate::look::{Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
 use crate::story::Starts;
 
+mod cut;
+pub use cut::Cut;
+
 /// A block: a name, and the ids of the hierarchy it holds. An id holds what stands in it (a package its modules, a module
 /// its classes and functions), and `pkg$` the package's own module alone.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]

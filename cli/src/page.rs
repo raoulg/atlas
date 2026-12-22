@@ -12,6 +12,7 @@ use atlas_engine::diff::Diff;
 use atlas_engine::flow::Flow;
 use atlas_engine::language::{self, Language};
 use atlas_engine::model::Part;
+use atlas_engine::outline::Cut;
 use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Finding;
 use atlas_engine::repo::{below, Repo};
@@ -301,14 +302,17 @@ impl Opens {
 }
 
 /// One project as the viewer is handed it: the graph, the flow its routes are read from, what its
-/// modules use of one another, the findings at the nodes they are about, how its things stand to two readings when it is their
-/// union, and where the page opens.
+/// modules use of one another, the finest cut its outlines are quotients of (none for two readings drawn as one, whose outline
+/// is not derived), the findings at the nodes they are about, how its things stand to two readings when it is their union, and
+/// where the page opens.
 #[derive(Serialize)]
 struct Project<'a> {
     #[serde(flatten)]
     graph: &'a Graph,
     flow: &'a Flow,
     uses: Vec<ModuleUses>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<Cut>,
     findings: &'a [Finding],
     #[serde(skip_serializing_if = "Option::is_none")]
     diff: Option<Marked<'a>>,
@@ -389,6 +393,7 @@ fn payload(graph: &Graph, flow: &Flow, findings: &Findings, compared: Option<&Co
         graph,
         flow,
         uses: graph.between_modules(),
+        outline: compared.is_none().then(|| Cut::of(graph)),
         findings: &findings.found,
         diff: compared.zip(findings.changed).map(|(compared, findings)| Marked { compared, findings }),
         open: opens.route.as_deref(),

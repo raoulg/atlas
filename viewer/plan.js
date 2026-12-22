@@ -213,7 +213,7 @@ const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // (one call by its path through the route, or every call of a function), families into their
 // members, coarse places into their parts, directories into their files, a library or a home of the program's own types into
 // its types. What is not named is closed. `compact` draws a route with each fact its steps share once (`compactOf`)
-const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
+const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, outline: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
 const short = id => id.startsWith(ROOT) ? id.slice(ROOT.length) : id.replace(/^ext:/, "");
 const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", mutates:"types", variant:"types", inherits:"inherits"};
 
@@ -3580,6 +3580,166 @@ const united = () => {
   }
   return {places, pills, frames, roles, home, fine, oracle, calling: A.calling || B.calling};
 };
+
+// ---- the outline: what the blocks of a place use of one another ----
+// The quotient of the uses by a set of blocks (docs/reference/mathematics.md, "Outline"), taken here from the finest cut the
+// engine hands the page (`outline::Cut`), so that opening a block asks no one; `engine/tests/outlines.rs` holds it to the
+// engine's own answer. A block is an id of the hierarchy (a package, a module, `pkg$` for a package's own module, a class) or a
+// part; two readings drawn as one have no cut, since what their outline is is not derived
+const CUT = D.outline || null;
+const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const lastName = id => { const last = id.replace(/\$$/, "").split(".").pop().split("::").pop(); return id.endsWith("$") ? `${last} itself` : last; };
+const idStandsIn = (inner, id) => inner.startsWith(id) && (inner.length === id.length || inner[id.length] === "." || inner[id.length] === "$");
+// a block by the name the flowchart gives its box, so that a note on a package is on it in both views
+const blockStepOf = id => (id.startsWith("part:") ? id : (byId.get(id)?.kind === "class" ? "cls:" : "unit:") + id);
+const outlineOpen = id => (id.startsWith("part:") ? V.open.parts.has(id.slice(5)) : V.open.units.has(id));
+const codeOf = id => CUT.parts[id] || [id];
+// the blocks among `ids` that count: those with code of the program, and with test code where it is asked for. A level of one
+// block that is no test code is passed through: `through` names the blocks on the way
+const outlineLevel = (ids, tests, through = []) => {
+  const code = ids.filter(id => !CUT.bare.has(id)), alone = code.every(id => CUT.tests.has(id)), all = tests || alone, held = code.filter(id => all || !CUT.tests.has(id));
+  return (held.length === 1 && !alone && insideOf(held[0], tests, [...through, held[0]])) || {blocks: held, tests: all, through};
+};
+// what stands in a block, by the same rule; nothing where that is the block's own code alone, as in a module without classes
+const insideOf = (id, tests, through = [id]) => {
+  const level = CUT.inside[id] && outlineLevel(CUT.inside[id], tests, through);
+  return level && !(level.blocks.length === 1 && level.blocks[0] === `${id}$`) ? level : null;
+};
+// the rest of the program around `ids`: the coarsest blocks none of them stands in and that stand in none of them
+const outsideOf = (ids, tests) => {
+  const code = ids.flatMap(codeOf), out = [];
+  const untouched = u => !code.some(id => idStandsIn(id, u)), inside = u => code.some(id => idStandsIn(u, id));
+  for (const [part, tops] of UNITS.tops) {
+    const whole = CUT.parts[`part:${part}`];
+    if (whole?.every(untouched)) { out.push(...whole); continue; }
+    const walk = u => { if (inside(u)) return; if (untouched(u)) out.push(u); else unitsBelow(u).forEach(walk); };
+    tops.forEach(walk);
+  }
+  return out.filter(u => !CUT.bare.has(u) && (tests || !CUT.tests.has(u)));
+};
+// the blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program
+const outlinePlace = () => {
+  const isPart = n => CUT.parts[`part:${n}`];
+  const named = [...new Set([...V.focus].flatMap(n => (isPart(n) ? [`part:${n}`] : blocksNamed(n).map(b => b.replace(/^cls:/, "")))))].filter(b => CUT.known.has(b));
+  const asked = named.length ? named : isPart(V.part) ? [`part:${V.part}`] : null;
+  const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
+  return {...level, rest: outsideOf(level.blocks, level.tests)};
+};
+// the strongly connected parts of the relation `next` over `ids`, those of more than one (Tarjan)
+const rounds = (ids, next) => {
+  const index = new Map(), low = new Map(), stack = [], out = [];
+  const visit = v => {
+    index.set(v, index.size); low.set(v, index.get(v)); stack.push(v);
+    for (const w of next(v)) {
+      if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v), low.get(w))); }
+      else if (stack.includes(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+    }
+    if (low.get(v) === index.get(v)) { const held = stack.splice(stack.indexOf(v)); if (held.length > 1) out.push(held); }
+  };
+  for (const v of ids) if (!index.has(v)) visit(v);
+  return out;
+};
+// the order among the blocks of one frame: `lines` are what they use of one another, `{from, to, uses, telling}`. The blocks of
+// a cycle are one in the order and stand side by side; a block stands one below the lowest that uses it
+const orderOf = (ids, lines, codeAt) => {
+  const holds = (a, b) => byText(codeAt(a), codeAt(b));
+  const cycles = rounds(ids, v => lines.filter(l => l.from === v).map(l => l.to)).map(held => {
+    const links = lines.filter(l => held.includes(l.from) && held.includes(l.to)).sort((x, y) => x.uses - y.uses || holds(x.from, y.from) || holds(x.to, y.to));
+    return {blocks: held.sort(holds), links, against: links.length > 1 && links[1].uses > links[0].uses ? links[0] : null};
+  }).sort((x, y) => holds(x.blocks[0], y.blocks[0]));
+  const one = id => cycles.find(c => c.blocks.includes(id))?.blocks[0] ?? id, depth = new Map(ids.map(id => [one(id), 0]));
+  const above = lines.map(l => [one(l.from), one(l.to)]).filter(([a, b]) => a !== b);
+  for (let grew = true; grew;) { grew = false; for (const [a, b] of above) if (depth.get(b) <= depth.get(a)) { depth.set(b, depth.get(a) + 1); grew = true; } }
+  const layers = Array.from({length: ids.length ? Math.max(...depth.values()) + 1 : 0}, () => []);
+  for (const id of ids) { const at = layers[depth.get(one(id))], c = cycles.find(c => c.blocks.includes(id)); if (!c) at.push(id); else if (!at.includes(id)) at.push(...c.blocks); }
+  return {layers, cycles};
+};
+// The outline the view asks for. `frames`: the picture and each opened block, with the blocks in it in their order. `blocks`:
+// those that are closed, and the rest of the program. `lines`: what they use of one another, the image of the finest uses. An
+// opened block is a frame and nothing else: what a closed one says is said of it, and closing it gives it back
+const outlineOf = () => {
+  const place = outlinePlace(), {tests, rest} = place, frames = new Map(), blocks = new Map();
+  const fill = (key, parent, id, level) => {
+    const F = {key, parent, id, through: level.through, held: []};
+    frames.set(key, F);
+    for (const b of level.blocks) {
+      // a module's own code stands in the block that is opened under the same id
+      const own = level.through.includes(b), k = own ? `own:${b}` : blockStepOf(b), inner = !own && insideOf(b, tests);
+      F.held.push(k);
+      if (inner && outlineOpen(b)) fill(k, key, b, inner);
+      else blocks.set(k, {key: k, parent: key, id: b, holds: codeOf(b), opens: !!inner});
+    }
+  };
+  fill("", null, null, place);
+  if (rest.length) blocks.set(REST, {key: REST, parent: "", id: null, holds: rest, rest: true});
+  const all = [...blocks.values()], at = new Map(all.flatMap(b => b.holds.map(h => [h, b])));
+  const home = CUT.pieces.map(p => (p.test && !tests ? null : at.get(p.frames.find(f => at.has(f))) || null));
+  for (const b of all) Object.assign(b, {doc: (b.id ? CUT.docs[b.id] : b.holds.length === 1 && CUT.docs[b.holds[0]]) || "", offers: new Map(), runs: new Set(), functions: 0, entries: [], touches: new Map()});
+  CUT.pieces.forEach((p, i) => {
+    const b = home[i];
+    if (!b) return;
+    b.functions += p.functions || 0;
+    b.entries.push(...(p.entries || []));
+    for (const t of p.touches || []) { if (!b.touches.has(t.kind)) b.touches.set(t.kind, {kind: t.kind, glyph: t.glyph, times: 0, places: new Set()}); const k = b.touches.get(t.kind); k.times += t.times; k.places.add(t.place); }
+  });
+  const lines = new Map(), add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
+  for (const u of CUT.uses) {
+    const a = home[u.from], b = home[u.to];
+    if (!a || !b || a === b) continue;
+    const key = `${a.key}>${b.key}`;
+    if (!lines.has(key)) lines.set(key, {from: a.key, to: b.key, uses: 0, names: new Map(), telling: u.telling});
+    const L = lines.get(key);
+    if (u.telling[0] < L.telling[0]) L.telling = u.telling;
+    for (const [name, n] of u.names) {
+      L.uses += n;
+      add(L.names, name, n);
+      if (!b.offers.has(name)) b.offers.set(name, new Map());
+      add(b.offers.get(name), a.key, n);
+    }
+  }
+  for (const [from, to, functions] of CUT.runs) { const a = home[from], b = home[to]; if (a && b && a !== b) for (const f of functions) b.runs.add(f); }
+  const name = i => ({name: CUT.said[i], id: D.nodes[i].id, kind: D.nodes[i].kind});
+  const ranked = (x, y) => y.uses - x.uses || byText(x.name, y.name) || byText(x.id, y.id);
+  for (const b of all) {
+    b.interface = [...b.offers].map(([i, by]) => ({...name(i), uses: [...by.values()].reduce((s, n) => s + n, 0), by: [...by].map(([block, uses]) => ({block, uses}))})).sort(ranked);
+    b.open = {used: b.runs.size, of: b.functions, functions: [...b.runs].map(i => D.nodes[i].id).sort(byText)};
+    const ways = new Map();
+    for (const [, kind, label] of b.entries.sort((x, y) => x[0] - y[0])) { if (!ways.has(kind)) ways.set(kind, []); ways.get(kind).push(label); }
+    b.entries = [...ways].map(([kind, labels]) => ({kind, labels}));
+    b.touches = [...b.touches.values()].sort((x, y) => byText(x.kind, y.kind)).sort((x, y) => y.times - x.times).map(k => ({kind: k.kind, glyph: k.glyph, places: [...k.places].sort(byText)}));
+    delete b.offers; delete b.runs; delete b.functions;
+  }
+  // the order in each frame is the one among what it holds, an opened block as the one it was: opening it moves no other
+  const parentOf = k => (blocks.get(k) || frames.get(k)).parent;
+  const inFrame = (k, f) => { while (k !== undefined && k !== null && parentOf(k) !== f) k = parentOf(k); return k ?? null; };
+  for (const F of frames.values()) {
+    const between = new Map();
+    for (const L of lines.values()) {
+      if (L.from === REST || L.to === REST) continue;
+      const a = inFrame(L.from, F.key), b = inFrame(L.to, F.key);
+      if (a === null || b === null || a === b) continue;
+      const key = `${a}>${b}`, S = between.get(key);
+      if (!S) between.set(key, {from: a, to: b, uses: L.uses, telling: L.telling, lines: [L]});
+      else { S.uses += L.uses; S.lines.push(L); if (L.telling[0] < S.telling[0]) S.telling = L.telling; }
+    }
+    Object.assign(F, orderOf(F.held, [...between.values()], k => codeOf((blocks.get(k) || frames.get(k)).id).join()));
+    F.cycles.forEach(c => {
+      c.links.forEach(l => l.lines.forEach(L => { L.round = true; }));
+      // the link that runs against the flow is the image of its finest lines; the one that says most of it carries its words
+      c.against?.lines.forEach(L => { L.against = true; L.says = L.telling === c.against.telling; });
+    });
+  }
+  for (const L of lines.values()) {
+    L.names = [...L.names].map(([i, uses]) => ({...name(i), uses})).sort(ranked);
+    const [, src, dst, line] = L.telling;
+    L.telling = {user: CUT.said[src], used: CUT.said[dst], src: D.nodes[src].id, dst: D.nodes[dst].id, line};
+  }
+  return {place, tests, frames, blocks, lines: [...lines.values()]};
+};
+if (CUT) {
+  CUT.tests = new Set(CUT.tests); CUT.bare = new Set(CUT.bare);
+  CUT.known = new Set([...CUT.top, ...Object.keys(CUT.inside), ...Object.values(CUT.inside).flat()]);
+}
 
 // where a place of the world stands, by what the route does with its content (counted on the coarsest picture): left what
 // it finds and uses, right what it leaves there, between the steps what one leaves for a later one to use, twice what it

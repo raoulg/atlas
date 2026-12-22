@@ -1,0 +1,33 @@
+// The outline the page draws, as data: `node outlines.mjs PLAN_JS ASKED_JSON` reads a list of programs, each the page's data
+// and the views it is asked for, and prints for each view what the model says of it (`outlineOf` in `viewer/plan.js`): every
+// block by what it holds, the lines, and the order in each frame. `engine/tests/outlines.rs` compares it with `Outline::of`.
+import fs from "node:fs";
+
+const [planJs, askedJson] = process.argv.slice(2);
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, outlineOf, putInFocus, plan};";
+const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views}) => {
+  const M = new Function("D", "window", model)(data, {});
+  return views.map(view => {
+    Object.assign(M.V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests});
+    for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set((view.open || {})[k] || []);
+    const {frames, blocks, lines, tests} = M.outlineOf();
+    const said = k => (blocks.has(k) ? blocks.get(k).holds.join("+") : `opened ${frames.get(k).id}`);
+    const one = ({doc, interface: names, open, entries, touches, rest}) => ({doc, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest});
+    return {
+      tests,
+      blocks: Object.fromEntries([...blocks].map(([k, b]) => [said(k), one(b)])),
+      opens: [...blocks.values()].filter(b => b.opens).map(b => b.id),
+      lines: lines.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, names: l.names.map(({name, id, uses}) => ({name, id, uses}))})),
+      frames: [...frames.values()].map(F => ({
+        of: F.id || "",
+        layers: F.layers.map(l => l.map(said)),
+        cycles: F.cycles.map(c => ({
+          blocks: c.blocks.map(said),
+          links: c.links.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, against: l === c.against})),
+          telling: c.against ? lines.filter(l => l.says && c.against.lines.includes(l)).map(l => ({user: l.telling.user, used: l.telling.used, line: l.telling.line})) : null,
+        })),
+      })),
+    };
+  });
+});
+process.stdout.write(JSON.stringify(answers));
