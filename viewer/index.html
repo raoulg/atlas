@@ -138,9 +138,14 @@ main{container:picture / inline-size}
 #crumbs button.fold.on{background:var(--panel);color:var(--ink)}
 #crumbs button.fold.on::before{content:"● ";color:var(--ink-2)}
 #crumbs button.count{border-style:dashed}
-#crumbs .lbl{letter-spacing:.06em;text-transform:uppercase;font-size:10px;margin-left:8px}
-#crumbs .lbl:first-child{margin-left:0}
+#crumbs .lbl{letter-spacing:.06em;text-transform:uppercase;font-size:10px;padding-left:8px}
+#crumbs .lbl:first-child{padding-left:0}
 #crumbs .none{font-family:var(--mono);color:var(--ink-2)}
+/* the picture runs on beneath this bar: its words stand on the page's ground, as its buttons do, and the ground of each reaches to
+   the next, so that a line of the bar has one ground as wide as what it says */
+#crumbs .lbl,#crumbs .none,#crumbs .path .sep,#crumbs .path button.step,#crumbs .path button.up,#crumbs button.fold:not(.on){background:var(--bg)}
+#crumbs .path > *,#crumbs .folds > *{box-shadow:0 0 0 5px var(--bg)}
+#crumbs button.all{box-shadow:0 0 0 5px var(--bg),-8px 0 0 5px var(--bg)}
 #crumbs button{font:inherit;font-family:var(--mono);font-size:11px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:0;padding:1px 9px;cursor:pointer}
 #crumbs button:hover{border-color:var(--ink-3)}
 #crumbs button.all{margin-left:8px;font-weight:600}
