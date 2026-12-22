@@ -742,7 +742,7 @@ Id: `layers`.
 
 The code of a part, quotiented by package, is a preorder: a package depends on another when its code
 uses what the other holds: calls, builds, extends or requests it, or takes, returns or holds one of
-its types. An import counts where no code of the importing module uses what it names. Where that
+its types. Of the names an import brings, those count that no code of the importing module uses. Where that
 preorder is a partial order, the packages have layers: each can be read, tested and replaced with
 only what lies below it. A cycle has no below. The packages in it are one package in all but name,
 and the link that closes it is usually one call against the flow.
@@ -764,9 +764,12 @@ the code of the package in none of them, its `__init__.py`, `lib.rs` or `mod.rs`
 level with one package and no code of its own is passed through, as the picture passes it. A block
 depends on another by the calls, constructions, base classes and requests of its code, and by the
 types its signatures and fields name (what a function takes and returns, what a type holds, a
-variant of a sum): a cycle through types alone is a cycle. An import is the trace of a use: it
-counts once, and only where no code of the importing module uses what it names (`from x import
-Param`, with `Param` only in a comment or a text), so a link weighs the uses it stands for. A union
+variant of a sum): a cycle through types alone is a cycle. An import is the trace of a use: each
+name it brings counts once, and only where no code of the importing module uses what that name names,
+so a link weighs the uses it stands for. Of a constant or an alias the graph holds no use, so its
+import always counts (`from x import LIMIT`), beside whatever else of that module is used. A name a
+package hands on is the one it hands on, so what is imported from an `__init__.py`, a `mod.rs` or a
+`lib.rs` leads to the module that writes it. A union
 written in place names its variants: `find() -> Frame | Missing` depends on where `Frame` and
 `Missing` stand, and not on another module that writes the same union or gives it a name. Test code
 is a way in from outside, not a layer: a test, and the code of a test module (a pytest file, a
@@ -776,8 +779,8 @@ the same blocks and the same uses, and shows where a cycle stands among the bloc
 order.
 
 What it cannot see: a package's own module that holds no code the graph keeps (only imports, or
-values no function changes) is no block, so what is imported from it alone (`from pkg import
-__version__`) links nothing. Test code is known by where it stands; a test helper in a module of
+values no function changes) is no block, so a value it writes itself (`from pkg import __version__`)
+links nothing. Test code is known by where it stands; a test helper in a module of
 the program is the program's. The imports of a Rust test module are the tests', and the graph
 keeps none of them for the module around it. A request from one part to another is in the graph
 of the repository as a whole; `atlas-code check` reads each part alone.

@@ -129,13 +129,15 @@ pub struct Outlined {
     pub touches: Vec<Kind>,
 }
 
-/// A name of a block's interface: a class for its methods and itself, a function by itself, a module where an import that
-/// names no more is all the graph has.
+/// A name of a block's interface (`Offered`): a class for its methods and itself, a function by itself, a constant or an alias
+/// an import names, a module where an import names no more.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Name {
     pub name: String,
     pub id: String,
-    pub kind: NodeKind,
+    /// The kind of the piece it is; none for a constant or an alias, of which the graph holds no piece.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<NodeKind>,
     pub uses: usize,
     pub by: Vec<By>,
 }
@@ -213,7 +215,10 @@ pub struct Link {
 /// The program's own code cut as fine as a block can be, a class and what a module holds beside its classes, and what these
 /// pieces use of one another (`Graph::dependences`). Every outline is a quotient of this one.
 pub(crate) struct Pieces<'g> {
+    /// The nodes of the graph.
     nodes: HashMap<&'g str, &'g Node>,
+    /// The names two of its types share.
+    shared: Shared,
     /// Each piece by the frames it stands in, the innermost first: the class and those around it, the module's own code
     /// (`pkg$`), the module, and the packages above it.
     frames: Vec<Vec<String>>,
@@ -225,8 +230,6 @@ pub(crate) struct Pieces<'g> {
 impl<'g> Pieces<'g> {
     pub(crate) fn of(g: &'g Graph, tests: bool) -> Pieces<'g> {
         let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
-        let node = |id: &str| nodes.get(id).copied();
-        let own = g.nodes.iter().filter(|n| !n.library && n.kind != NodeKind::External && (tests || !model::test_code(n, node)));
         // the class a node stands in within its module: a method written in another module than its class stands in that module
         let class = |n: &'g Node, module: &str| -> Option<&'g str> {
             let mut id = n.id.as_str();
@@ -238,7 +241,7 @@ impl<'g> Pieces<'g> {
             }
         };
         let mut stands: BTreeMap<(&str, &str), Vec<&str>> = BTreeMap::new();
-        for n in own.filter(|n| n.kind == NodeKind::Module || !n.module.is_empty()) {
+        for n in g.own_code(tests).into_values().filter(|n| n.kind == NodeKind::Module || !n.module.is_empty()) {
             let module = if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() };
             let class = if n.kind == NodeKind::Module { None } else { class(n, module) };
             stands.entry((module, class.unwrap_or(""))).or_default().push(&n.id);
@@ -258,7 +261,35 @@ impl<'g> Pieces<'g> {
                 uses.entry((a, b)).or_default().push(u);
             }
         }
-        Pieces { nodes, frames, at, uses }
+        Pieces { nodes, shared: Shared::among(&g.nodes), frames, at, uses }
+    }
+
+    /// A piece of the graph as Atlas says it (`model::said`).
+    pub(crate) fn said(&self, id: &str) -> String {
+        model::said(id, |id| self.nodes.get(id).copied(), &self.shared)
+    }
+
+    /// What the use `u` names, as Atlas says it: the piece it uses, or the constant or alias it imports.
+    pub(crate) fn used(&self, u: &Reliance<'g>) -> String {
+        u.value().map_or_else(|| self.said(u.dst), str::to_string)
+    }
+
+    /// The use that says most of what `uses`, a line, stand for, and where it is written: a call says more than a type, and a type
+    /// more than an import.
+    pub(crate) fn telling(&self, g: &Graph, uses: &[Reliance<'g>]) -> Option<Telling<'g>> {
+        let by = *uses.iter().min_by_key(|u| match u.kind {
+            EdgeKind::Imports => 2,
+            EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
+            _ => 0,
+        })?;
+        let user = self.nodes.get(by.src)?;
+        let import = |e: &&model::Edge| e.kind == EdgeKind::Imports && e.src == by.src && e.dst == by.dst && e.via.as_deref() == by.via;
+        let line = match by.kind {
+            EdgeKind::Imports => g.edges.iter().find(import).and_then(|e| e.line),
+            _ => user.sites.iter().find(|s| s.to == by.dst).map(|s| s.line),
+        };
+        let file = Path::new(&user.file).strip_prefix(&g.project_root).map_or_else(|_| user.file.clone(), crate::tree::path_str);
+        Some(Telling { by, file, line: line.or(user.span.map(|s| s.0)).unwrap_or(1) })
     }
 
     /// The functions the uses run, each beside the piece that runs it: a call its function, and building a class the initializer
@@ -287,7 +318,7 @@ impl<'g> Pieces<'g> {
     }
 
     /// The quotient of the uses by `blocks`: a piece stands in the block that names the innermost of its frames.
-    pub(crate) fn by<'b>(&self, blocks: Vec<&'b Block>) -> Quotient<'b, 'g> {
+    pub(crate) fn by<'q>(&'q self, blocks: Vec<&'q Block>) -> Quotient<'q, 'g> {
         let named: HashMap<&str, usize> =
             blocks.iter().enumerate().flat_map(|(i, b)| b.holds.iter().map(move |h| (h.as_str(), i))).collect();
         let home: Vec<Option<usize>> = self.frames.iter().map(|fs| fs.iter().find_map(|f| named.get(f.as_str()).copied())).collect();
@@ -299,7 +330,29 @@ impl<'g> Pieces<'g> {
                 }
             }
         }
-        Quotient { blocks, home, lines }
+        Quotient { pieces: self, blocks, home, lines }
+    }
+}
+
+/// The use a line is told by, and where it is written, its file from the project's root: a call where its site stands, an import
+/// where its statement does, and a type where the function or class that names it is defined.
+pub(crate) struct Telling<'g> {
+    pub(crate) by: Reliance<'g>,
+    pub(crate) file: String,
+    pub(crate) line: u32,
+}
+
+/// What a use names in the interface of the block it crosses into: a piece of the graph, or a constant or an alias, by the
+/// module that writes it and its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct Offered<'g> {
+    pub(crate) piece: &'g str,
+    pub(crate) value: Option<&'g str>,
+}
+
+impl Offered<'_> {
+    pub(crate) fn id(&self) -> String {
+        self.value.map_or_else(|| self.piece.to_string(), |value| format!("{}.{value}", self.piece))
     }
 }
 
@@ -310,8 +363,9 @@ fn above(id: &str) -> Option<&str> {
 }
 
 /// The quotient of the uses by a set of blocks: the block of each piece, and between two blocks the uses their line stands for.
-pub(crate) struct Quotient<'b, 'g> {
-    pub(crate) blocks: Vec<&'b Block>,
+pub(crate) struct Quotient<'q, 'g> {
+    pieces: &'q Pieces<'g>,
+    pub(crate) blocks: Vec<&'q Block>,
     home: Vec<Option<usize>>,
     lines: BTreeMap<(usize, usize), Vec<Reliance<'g>>>,
 }
@@ -331,6 +385,26 @@ impl<'q, 'g> Round<'q, 'g> {
 }
 
 impl<'g> Quotient<'_, 'g> {
+    /// The block a piece of the program stands in, by its place among `blocks`.
+    pub(crate) fn home(&self, id: &str) -> Option<usize> {
+        self.home[*self.pieces.at.get(id)?]
+    }
+
+    /// What the use `u` names of the block it crosses into, which offers only what it holds: a method is named by its class where
+    /// the block holds that class, and by itself where its class stands in another.
+    pub(crate) fn offered(&self, u: &Reliance<'g>) -> Offered<'g> {
+        if u.value().is_some() {
+            return Offered { piece: u.dst, value: u.value() };
+        }
+        let class = self.pieces.nodes.get(u.dst).and_then(|n| n.cls.as_deref()).filter(|c| self.home(c) == self.home(u.dst));
+        Offered { piece: class.unwrap_or(u.dst), value: None }
+    }
+
+    /// A name of an interface as Atlas says it.
+    pub(crate) fn said(&self, o: &Offered<'g>) -> String {
+        o.value.map_or_else(|| self.pieces.said(o.piece), str::to_string)
+    }
+
     /// The cycles among the blocks but `border`, each named in the order of its blocks' ids: where the blocks have no order.
     pub(crate) fn cycles(&self, border: Option<usize>) -> Vec<Round<'_, 'g>> {
         let id = |b: usize| &self.blocks[b].holds;
@@ -354,15 +428,6 @@ impl<'g> Quotient<'_, 'g> {
         out.sort_by_key(|c| id(c.blocks[0]));
         out
     }
-}
-
-/// The use that says most of what a line stands for: a call says more than a type, and a type more than an import.
-pub(crate) fn telling<'u, 'g>(uses: &'u [Reliance<'g>]) -> Option<&'u Reliance<'g>> {
-    uses.iter().min_by_key(|u| match u.kind {
-        EdgeKind::Imports => 2,
-        EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
-        _ => 0,
-    })
 }
 
 /// The strongly connected components of a graph of `next.len()` nodes (Tarjan).
@@ -414,24 +479,21 @@ impl Outline {
         let pieces = Pieces::of(g, asked.tests);
         let border = asked.rest.as_ref().map(|_| 0);
         let q = pieces.by(asked.rest.iter().chain(&asked.blocks).collect());
-        let shared = Shared::among(&g.nodes);
         let node = |id: &str| pieces.nodes.get(id).copied();
-        let said = |id: &str| model::said(id, node, &shared);
         let name = |b: usize| q.blocks[b].name.clone();
 
         // what each use names in the block it crosses into
-        let mut offers: Vec<BTreeMap<&str, BTreeMap<usize, usize>>> = vec![BTreeMap::new(); q.blocks.len()];
+        let mut offers: Vec<BTreeMap<Offered, BTreeMap<usize, usize>>> = vec![BTreeMap::new(); q.blocks.len()];
         for ((a, b), uses) in &q.lines {
             for u in uses {
-                let named = node(u.dst).and_then(|n| n.cls.as_deref()).unwrap_or(u.dst);
-                *offers[*b].entry(named).or_default().entry(*a).or_default() += 1;
+                *offers[*b].entry(q.offered(u)).or_default().entry(*a).or_default() += 1;
             }
         }
 
         // the functions of each block that another block runs
         let mut runs: Vec<BTreeSet<&str>> = vec![BTreeSet::new(); q.blocks.len()];
         for (a, f) in pieces.runs(g) {
-            if let (Some(a), Some(b)) = (q.home[a], q.home[pieces.at[f]]) {
+            if let (Some(a), Some(b)) = (q.home[a], q.home(f)) {
                 if a != b {
                     runs[b].insert(f);
                 }
@@ -441,17 +503,17 @@ impl Outline {
         // what each block holds
         let mut held: Vec<Vec<&Node>> = vec![vec![]; q.blocks.len()];
         for n in &g.nodes {
-            if let Some(b) = pieces.at.get(n.id.as_str()).and_then(|p| q.home[*p]) {
+            if let Some(b) = q.home(&n.id) {
                 held[b].push(n);
             }
         }
         let outlined = |b: usize| {
             let mut interface: Vec<Name> = offers[b]
                 .iter()
-                .map(|(id, by)| Name {
-                    name: said(id),
-                    id: id.to_string(),
-                    kind: node(id).map_or(NodeKind::Module, |n| n.kind),
+                .map(|(o, by)| Name {
+                    name: q.said(o),
+                    id: o.id(),
+                    kind: node(o.piece).map(|n| n.kind).filter(|_| o.value.is_none()),
                     uses: by.values().sum(),
                     by: by.iter().map(|(a, uses)| By { block: name(*a), uses: *uses }).collect(),
                 })
@@ -484,7 +546,7 @@ impl Outline {
         lines.sort_by_key(|(a, b)| (place(*a), place(*b)));
         let crossing = |a: usize, b: usize| {
             let mut names: Vec<Crossing> =
-                offers[b].iter().filter_map(|(id, by)| Some(Crossing { name: said(id), id: id.to_string(), uses: *by.get(&a)? })).collect();
+                offers[b].iter().filter_map(|(o, by)| Some(Crossing { name: q.said(o), id: o.id(), uses: *by.get(&a)? })).collect();
             names.sort_by(|x, y| y.uses.cmp(&x.uses).then_with(|| x.name.cmp(&y.name)).then_with(|| x.id.cmp(&y.id)));
             names
         };
@@ -502,14 +564,13 @@ impl Outline {
                 .map(|r| {
                     let against = r.against().map(|(a, b, _)| (a, b));
                     let link = |&(a, b, uses): &(usize, usize, &[Reliance])| {
-                        let u = telling(uses)?;
-                        let (file, line) = written(g, node(u.src)?, u);
+                        let Telling { by, file, line } = pieces.telling(g, uses)?;
                         Some(Link {
                             from: name(a),
                             to: name(b),
                             uses: uses.len(),
-                            user: said(u.src),
-                            used: said(u.dst),
+                            user: pieces.said(by.src),
+                            used: pieces.used(&by),
                             file,
                             line,
                             against: against == Some((a, b)),
@@ -587,18 +648,6 @@ fn touches(held: &[&Node]) -> Vec<Kind> {
         by.into_iter().map(|(kind, (times, places))| (times, Kind { kind, places: places.into_iter().collect() })).collect();
     out.sort_by_key(|(times, _)| std::cmp::Reverse(*times));
     out.into_iter().map(|(_, k)| k).collect()
-}
-
-/// Where the use `u` of `user` is written, its file from the project's root: a call where its site stands, an import where its
-/// statement does, and a type where the function or class that names it is defined.
-fn written(g: &Graph, user: &Node, u: &Reliance) -> (String, u32) {
-    let import = |e: &&model::Edge| e.kind == EdgeKind::Imports && e.src == u.src && e.dst == u.dst;
-    let line = match u.kind {
-        EdgeKind::Imports => g.edges.iter().find(import).and_then(|e| e.line),
-        _ => user.sites.iter().find(|s| s.to == u.dst).map(|s| s.line),
-    };
-    let file = Path::new(&user.file).strip_prefix(&g.project_root).map_or_else(|_| user.file.clone(), crate::tree::path_str);
-    (file, line.or(user.span.map(|s| s.0)).unwrap_or(1))
 }
 
 // ---------- the answer as text, and as a diagram ----------
@@ -754,7 +803,7 @@ impl Outlined {
 impl Name {
     /// The name, and that it is a module where it is one: what is used of it has no name in the graph.
     fn said(&self) -> String {
-        format!("{}{}", self.name, if self.kind == NodeKind::Module { " (module)" } else { "" })
+        format!("{}{}", self.name, if self.kind == Some(NodeKind::Module) { " (module)" } else { "" })
     }
 }
 

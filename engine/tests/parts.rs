@@ -103,15 +103,15 @@ fn a_package_beside_the_package_is_read() {
 }
 
 /// A second package is the project's own as the first is: an import of it is an `imports` edge
-/// (`zoo_keeper.keep` imports `aardvark`, `aardvark` its own `feed`, `aardvark.feed` the first
-/// package's `Animal`), a name it re-exports is followed to where it is defined (`keep` returns
-/// `aardvark.feed.Meal`, not a library's `aardvark.Meal`), and its root offers its doors: the
+/// (`aardvark` imports its own `feed`, `aardvark.feed` the first package's `Animal`), a name it
+/// re-exports is followed to where it is defined (`keep` imports and returns `aardvark.feed.Meal`,
+/// not a library's `aardvark.Meal`), and its root offers its doors: the
 /// names in its `__all__` (`Meal`, not `feed`), else its public names (`aaa.first`).
 #[test]
 fn a_second_package_is_the_projects_own() {
     let g = analyze_repo(&[manifests()], &Options::default()).unwrap();
     let edge = |kind: EdgeKind, src: &str, dst: &str| g.edges.iter().any(|e| e.kind == kind && e.src == src && e.dst == dst);
-    assert!(edge(EdgeKind::Imports, "zoo_keeper.keep", "aardvark"), "`from aardvark import Meal`");
+    assert!(edge(EdgeKind::Imports, "zoo_keeper.keep", "aardvark.feed.Meal"), "`from aardvark import Meal`");
     assert!(edge(EdgeKind::Imports, "zoo_keeper.keep", "aardvark.feed.feed"), "`from aardvark.feed import feed`");
     assert!(edge(EdgeKind::Imports, "aardvark", "aardvark.feed.Meal"), "the second package imports its own module");
     assert!(edge(EdgeKind::Imports, "aardvark.feed", "zoo_keeper.Animal"), "the second package imports from the first");

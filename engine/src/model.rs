@@ -1792,7 +1792,8 @@ pub struct Edge {
     pub dst: String,
     pub kind: EdgeKind,
     /// The attribute or field that carries a `has` edge; the parameter (or `self`) a
-    /// `mutates` edge changes.
+    /// `mutates` edge changes; the name an import brings of the module it ends at, where the
+    /// graph holds no piece of that name (a constant, an alias).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub via: Option<String>,
     /// How many original edges a quotient edge stands for.
@@ -1865,23 +1866,31 @@ pub struct Reliance<'g> {
     pub src: &'g str,
     pub dst: &'g str,
     pub kind: EdgeKind,
-    /// The attribute or field that holds the type, the parameter it changes (`Edge::via`).
+    /// The attribute or field that holds the type, the parameter it changes, the constant or alias it imports (`Edge::via`).
     pub via: Option<&'g str>,
+}
+
+impl<'g> Reliance<'g> {
+    /// The constant or alias it imports of the module it ends at, by its name: what the graph holds no piece of.
+    pub fn value(&self) -> Option<&'g str> {
+        self.via.filter(|_| self.kind == EdgeKind::Imports)
+    }
 }
 
 /// What the imports of a program name, and what the code of each module uses (`Graph::dependences`).
 struct Named<'g> {
     /// What each module imports.
-    imports: HashMap<&'g str, Vec<&'g str>>,
+    imports: HashMap<&'g str, Vec<Reliance<'g>>>,
     /// What the code of each module uses, its test code as well.
     used: HashMap<String, Vec<&'g str>>,
     nodes: &'g IndexMap<&'g str, &'g Node>,
 }
 
 impl Named<'_> {
-    /// Whether code of `module` uses what an import of `target` names.
-    fn is_used(&self, module: &str, target: &str) -> bool {
-        self.used.get(module).into_iter().flatten().any(|used| self.names(target, used, &mut vec![]))
+    /// Whether code of `module` uses what `import` names. A constant or an alias is no piece of the graph (`Edge::via`), so of
+    /// that the import is the one trace.
+    fn is_used(&self, module: &str, import: &Reliance) -> bool {
+        import.value().is_none() && self.used.get(module).into_iter().flatten().any(|used| self.names(import.dst, used, &mut vec![]))
     }
 
     /// Whether the name `target` stands for the piece `used`: a definition for itself and what it holds; a module for what is
@@ -1899,7 +1908,8 @@ impl Named<'_> {
             return false;
         }
         through.push(target);
-        self.imports.get(target).into_iter().flatten().any(|handed| below(handed) && self.names(handed, used, through))
+        let handed = self.imports.get(target).into_iter().flatten().filter(|u| u.value().is_none() && below(u.dst));
+        handed.into_iter().any(|u| self.names(u.dst, used, through))
     }
 }
 
@@ -2287,13 +2297,20 @@ impl Graph {
         out.into_iter().collect()
     }
 
-    /// What the program's own code depends on (`mathematics.md`, "Uses"): the uses between its own pieces that count, each once.
-    /// Library code is not the program's, and test code is a way in from outside, unless `tests` asks for it. An import is
-    /// the trace of a use, and counts where no code of the importing module uses what it names (`Named`). `layers` and the
-    /// outline both read this, so a link weighs the same in a finding and on a line.
-    pub fn dependences(&self, tests: bool) -> Vec<Reliance<'_>> {
+    /// The program's own code, by id: what no library holds and what the graph has the code of, without the test code, a way in
+    /// from outside, unless `tests` asks for it.
+    pub fn own_code(&self, tests: bool) -> IndexMap<&str, &Node> {
         let nodes = self.index();
-        let own = |id: &str| nodes.get(id).copied().filter(|n| !n.library && n.kind != NodeKind::External);
+        let own = |n: &Node| !n.library && n.kind != NodeKind::External && (tests || !test_code(n, |id| nodes.get(id).copied()));
+        nodes.iter().filter(|(_, n)| own(n)).map(|(id, n)| (*id, *n)).collect()
+    }
+
+    /// What the program depends on (`mathematics.md`, "Uses"): the uses between the pieces of its own code (`own_code`) that
+    /// count, each once. An import is the trace of a use: each name it brings counts where no code of the importing module uses what that name names (`Named`).
+    /// `layers` and the outline both read this, so a link weighs the same in a finding and on a line.
+    pub fn dependences(&self, tests: bool) -> Vec<Reliance<'_>> {
+        let nodes = self.own_code(true);
+        let own = |id: &str| nodes.get(id).copied();
         let module = |n: &Node| if n.kind == NodeKind::Module { n.id.clone() } else { n.module.clone() };
         let uses: Vec<(Reliance, &Node, &Node)> = self
             .uses()
@@ -2304,14 +2321,14 @@ impl Graph {
         let mut named = Named { imports: HashMap::new(), used: HashMap::new(), nodes: &nodes };
         for (u, src, _) in &uses {
             match u.kind {
-                EdgeKind::Imports => named.imports.entry(u.src).or_default().push(u.dst),
+                EdgeKind::Imports => named.imports.entry(u.src).or_default().push(*u),
                 _ => named.used.entry(module(src)).or_default().push(u.dst),
             }
         }
-        let counts = |n: &Node| tests || !test_code(n, |id| nodes.get(id).copied());
+        let counted = self.own_code(tests);
         uses.iter()
-            .filter(|(_, src, dst)| counts(src) && counts(dst))
-            .filter(|(u, src, _)| u.kind != EdgeKind::Imports || !named.is_used(&module(src), u.dst))
+            .filter(|(u, ..)| counted.contains_key(u.src) && counted.contains_key(u.dst))
+            .filter(|(u, src, _)| u.kind != EdgeKind::Imports || !named.is_used(&module(src), u))
             .map(|(u, ..)| *u)
             .collect()
     }

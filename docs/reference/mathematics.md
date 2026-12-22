@@ -1899,13 +1899,19 @@ own arrow.
 in place is its variants, so what writes it uses them (Coproducts). Each use is one element of the relation, however
 often the code of `a` repeats it, so the weight of a set of uses is a count of elements, and weights add under a
 quotient. Two fibers are taken before anything is counted: library code is not the program's, and test code is a way in
-from outside, which counts only where the place asked about holds nothing else. An import is not a use but the trace of one. Where code of the importing module uses what the import
-names, the use is an element already, and the import would count it twice; where none does, the import is the only trace
-the graph holds, and it is counted. What an import names is what stands where it points: a definition with what it
-holds; a module with what is written in it, and, for a package, what the package's own module hands on from below it
-(`from orders import price`, where `orders/__init__.py` imports `price` from `orders/lines.py`). The rule is about the
-module that imports and what the import names, and about no block, so it is settled before any quotient is taken.
-**Where.** `Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the outline both read.
+from outside, which counts only where the place asked about holds nothing else (`Graph::own_code`).
+
+An import is not a use but the trace of one, and it is asked of each name it brings. Where code of the importing module uses
+what a name names, the use is an element already, and the import would count it twice; where none does, the import is the
+only trace the graph holds, and it is counted. A name a module hands on is one name with the one it hands on
+(`orders.price` is `orders.lines.price`, where `orders/__init__.py` imports it), so an import ends where what it names is
+written, through however many modules hand it on. What it names is then one of three things: a definition with what it
+holds; a constant or an alias, of which the graph holds no piece and so no use, by its own name in the module that writes it
+(`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a module, for what is written in it
+and what it hands on from below it. The rule is about the module that imports and what the import names, and about no block,
+so it is settled before any quotient is taken.
+**Where.** `GraphBuilder::add_import`, where an import ends, with the name of a constant or an alias (`Edge::via`);
+`Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the outline both read.
 
 ### Outline
 **What.** The quotient of a relation by a partition: a block uses another where a piece of the one uses a piece of the
@@ -1913,7 +1919,9 @@ other, and the weight of that line is the number of uses it stands for.
 **In Atlas.** An outline is the quotient of *uses* by a set of blocks. A block is a name and what it holds, given by the
 ids of the hierarchy (a part, a package, a package's own code, a module, a class); a piece of the code stands in the
 innermost of these that a block names. The outline asks nothing about where the blocks come from: a level of the
-hierarchy is one set of blocks, and a grouping someone proposes is another. Quotients compose: the outline of a coarser
+hierarchy is one set of blocks, and a grouping someone proposes is another. The blocks are the values of one map, so no
+two go by one name and no piece stands in two: `web` beside `shop.web`, each by the fewest of its last names that tell it
+apart. Quotients compose: the outline of a coarser
 set of blocks is the outline of a finer one taken by the map between the two, its lines, its names and the functions
 others run all images of the finer ones. A use inside one block is no line. The blocks of a program are those the picture draws:
 its parts beside one another, the top level of a part, what stands in a package, and in a module its classes beside the
@@ -1923,15 +1931,17 @@ Asked of a place in the program, an outline has a border. The blocks are those t
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
 no level of the program puts in one: a path out of the place into one package outside and back from another would close a
 cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle.
-**Where.** `outline.rs`: `Outline::of` of a set of `Blocks`; `Pieces`, the finest cut there is, and `Pieces::by`, its quotient;
+**Where.** `outline.rs`: `Outline::of` of a set of `Blocks`, which one constructor makes a map; `Pieces`, the finest cut there is, and `Pieces::by`, its quotient;
 `Hierarchy`, the blocks a program has. `atlas-code outline` and the MCP tool `outline` give it as text, as data and as a
 diagram; the laws are asked of every program under the pairs in `engine/tests/outline.rs`.
 
 ### Interface of a block
 **What.** The image of the lines into a block: which of its elements something outside it uses.
-**In Atlas.** Each use that crosses into a block names one thing: a method, a constructor or a field its class (Currying: a
-class is the arrow it carries), a function or a class itself, and a module only where an import that names no more is all
-the graph has. The interface of a block is the set of those names, each with how often it is used and by whom. It
+**In Atlas.** Each use that crosses into a block names one thing the block holds: a method, a constructor or a field its
+class (Currying: a class is the arrow it carries), a function or a class itself, a constant or an alias by the name an
+import brings, and a module only where an import that names no more is all the graph has. A method written in another block
+than its class (`impl Shape` in `draw`) is what that block holds of it, so it goes by itself, `Shape.draw`. The interface
+of a block is the set of those names, each with how often it is used and by whom. It
 belongs to the block and not to a line: two blocks that use the same name use one name of it. The names stand by how
 often they are used, equal ones by name. A block's interface is empty exactly where no line ends at it.
 
@@ -1942,7 +1952,7 @@ relation between a piece of the code and a function, and a quotient keeps of it 
 of the uses. Openness counts functions and nothing else, so that both numbers count one kind of thing; a type that is only
 taken or held is in the interface and opens no function. A function the world runs (a command, a route, a name a package exports) is an entry; entries are counted
 apart and never added, since an entry nothing in the program calls is neither used by another block nor unused.
-**Where.** `outline.rs`: `Name`, `Openness` over `Pieces::runs`, `Ways` for the entries.
+**Where.** `outline.rs`: `Name`, what a use names in `Quotient::offered`; `Openness` over `Pieces::runs`, `Ways` for the entries.
 
 ### One direction
 **What.** A directed graph without cycles. A preorder has a quotient that is a partial order, its strongly connected

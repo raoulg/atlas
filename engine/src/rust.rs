@@ -185,6 +185,7 @@ pub fn parse(repo: &Repo, opts: &crate::Options) -> Result<(GraphBuilder, String
                     tree,
                     bindings: HashMap::new(),
                     wildcards: vec![],
+                    uses: vec![],
                     globs: vec![],
                     generics,
                     symbols: HashMap::new(),
@@ -204,7 +205,7 @@ pub fn parse(repo: &Repo, opts: &crate::Options) -> Result<(GraphBuilder, String
     let module_ids: HashSet<String> = modules.keys().cloned().collect();
     for m in modules.values_mut() {
         let _items = crate::clock::of("items", &m.krate, false);
-        collect_uses(m, &crate_ids, &module_ids, &mut store);
+        collect_uses(m, &crate_ids, &module_ids);
         store.bindings.insert(m.id.clone(), m.bindings.clone());
     }
     {

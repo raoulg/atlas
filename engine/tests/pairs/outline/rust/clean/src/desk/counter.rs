@@ -1,5 +1,5 @@
 use crate::parcels::{read_parcel, Parcel};
-use crate::tariff::Tariff;
+use crate::tariff::{Tariff, CURRENCY};
 
 pub fn take_in() {
     let tariff = Tariff { per_kilo: 2.5 };
@@ -9,5 +9,5 @@ pub fn take_in() {
 }
 
 fn receipt(parcel: &Parcel, tariff: &Tariff) -> String {
-    format!("{}: {:.2}", parcel.place, parcel.price(tariff))
+    format!("{}: {:.2} {CURRENCY}", parcel.place, parcel.price(tariff))
 }

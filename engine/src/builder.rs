@@ -184,9 +184,36 @@ impl GraphBuilder {
         self.add_call(src, dst, kind, via, vec![]);
     }
 
-    /// The import of `dst` by the module `src`, written on `line`; the first is the one kept.
-    pub fn add_import(&mut self, src: &str, dst: &str, line: u32) {
-        self.add(src, dst, EdgeKind::Imports, None, vec![], Some(line));
+    /// The import by the module `src`, written on `line`, of what `path` names, as a line to where that is written
+    /// (`written`); the first import of a name is the one kept.
+    pub fn add_import(&mut self, src: &str, path: &str, line: u32, handed: &dyn Fn(&str, &str) -> Option<String>) {
+        if let Some((dst, name)) = self.written(path, handed) {
+            self.add(src, &dst, EdgeKind::Imports, name, vec![], Some(line));
+        }
+    }
+
+    /// Where the program writes what `path` names: the module or the definition it is, or, for a name the graph holds no piece
+    /// of (a constant, an alias), the module that writes it and the name. A name a module hands on (`handed`: what it binds the
+    /// name to) is one name with the one it hands on, so it is followed to where that is written, through however many hand it
+    /// on; a path into a definition (a variant, a member) names the definition.
+    fn written(&self, path: &str, handed: &dyn Fn(&str, &str) -> Option<String>) -> Option<(String, Option<String>)> {
+        let mut at = path.to_string();
+        let mut asked: HashSet<String> = HashSet::new();
+        while !self.nodes.contains_key(&at) {
+            let above = std::iter::successors(at.rsplit_once('.'), |(above, _)| above.rsplit_once('.')).map(|(above, _)| above);
+            let holder = above.into_iter().find_map(|above| self.nodes.get(above))?;
+            if holder.kind != NodeKind::Module {
+                return Some((holder.id.clone(), None));
+            }
+            let below = &at[holder.id.len() + 1..];
+            let (name, member) = below.split_once('.').map_or((below, None), |(name, member)| (name, Some(member)));
+            let Some(next) = handed(&holder.id, name).filter(|_| !asked.contains(&at)) else {
+                return Some((holder.id.clone(), Some(name.to_string())));
+            };
+            let next = member.map_or(next.clone(), |member| format!("{next}.{member}"));
+            asked.insert(std::mem::replace(&mut at, next));
+        }
+        Some((at, None))
     }
 
     /// The union of two or more resolved `variants` that a signature writes in place, by the id its variants give it
@@ -245,7 +272,7 @@ impl GraphBuilder {
         }
         let spelled = if sum::is(dst) { Spelled::InPlace } else { Spelled::ByName };
         let dst = self.names_of_sums.get(dst).map_or(dst, String::as_str).to_string();
-        let input = via.clone().filter(|_| kind == EdgeKind::Mutates);
+        let input = via.clone().filter(|_| matches!(kind, EdgeKind::Mutates | EdgeKind::Imports));
         if self.edge_set.insert((src.to_string(), dst.clone(), kind, input)) {
             self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled, line });
         } else if self.names_of_sums.values().any(|name| *name == dst) {

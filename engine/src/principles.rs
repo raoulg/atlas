@@ -16,7 +16,7 @@ use crate::model::{
     Compare, Dir, Edge, EdgeKind, EntryKind, Graph, Held, Leaves, Node, NodeKind, Param, Part, Reliance, Returns, Shared, Signature, Site,
     Touch, World,
 };
-use crate::outline::{last_name, telling, Hierarchy, Pieces};
+use crate::outline::{last_name, Hierarchy, Pieces};
 use crate::shapes::Array;
 
 /// A design principle Atlas checks. The principles are a closed set; each has its id, what it asks of
@@ -1510,8 +1510,9 @@ fn layers(ix: &Index) -> Vec<Finding> {
         let shared = (0..q.blocks.len()).map(above).reduce(|a, b| if a == b { a } else { String::new() }).filter(|p| !p.is_empty());
         let anchor = |p: &str| ix.node(p).filter(|n| !n.file.is_empty());
         for cycle in q.cycles(None) {
-            let example =
-                |uses: &[Reliance]| telling(uses).map_or(String::new(), |u| format!("`{}` → `{}`", ix.label(u.src), ix.label(u.dst)));
+            let example = |uses: &[Reliance<'_>]| {
+                pieces.telling(ix.g, uses).map_or(String::new(), |u| format!("`{}` → `{}`", pieces.said(u.by.src), pieces.used(&u.by)))
+            };
             let mut evidence: Vec<String> = cycle
                 .links
                 .iter()

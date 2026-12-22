@@ -133,6 +133,11 @@ fn atlas_view_reads_as_its_algebra() {
 /// (`rust.body.Body.call`, `flow.Ix.step_of`), and why the finding stands does not.
 const REVIEWED: &[(&str, &str, &str)] = &[
     (
+        "layers",
+        "atlas-engine",
+        "`knowledge` names a type of `pytypes` in one table (`PYTHON_FILE_CLASSES`: `FileArg`, what a parameter is handed), and `pytypes` looks its facts up in `knowledge`: the type says a fact about a library, and its place is beside the table",
+    ),
+    (
         "nothing",
         "atlas-code.serve.Server.progress",
         "`progress` writes the server's shared Progress value through a Mutex; Atlas does not trace the lock's interior mutation",

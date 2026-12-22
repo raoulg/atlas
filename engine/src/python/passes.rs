@@ -268,23 +268,36 @@ fn resolve_relative(m: &Module, dots: usize, name: Option<&str>) -> String {
     base.join(".")
 }
 
-fn import_edge(m: &Module, target: &str, line: u32, module_ids: &HashSet<String>, store: &mut GraphBuilder, own: &Own) {
-    if !own.holds(target) {
-        return;
-    }
-    if module_ids.contains(target) || store.nodes.contains_key(target) {
-        store.add_import(&m.id, target, line);
-    } else if let Some((modid, _)) = target.rsplit_once('.') {
-        if module_ids.contains(modid) {
-            store.add_import(&m.id, modid, line);
+/// The lines of the imports of the project's own code (`GraphBuilder::add_import`). A module hands on what it imports under the
+/// name, and what a star brings of a module that assigns it. A name it assigns is written in it, but for a second name of a
+/// definition beside it (`graaf = triple`), which is that definition.
+fn add_imports(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, own: &Own) {
+    let written =
+        |m: &Module| top_assignments(m).iter().filter_map(|a| a.child_by_field_name("left")).map(|l| text(l, &m.src).to_string()).collect();
+    let assigned: HashMap<&str, HashSet<String>> =
+        modules.values().filter(|m| own.holds(&m.id)).map(|m| (m.id.as_str(), written(m))).collect();
+    let assigns = |module: &str, name: &str| assigned.get(module).is_some_and(|names| names.contains(name));
+    let handed = |module: &str, name: &str| {
+        let m = modules.get(module)?;
+        let bound = m.bindings.get(name);
+        let beside = bound.and_then(|t| t.rsplit_once('.')).is_some_and(|(home, _)| home == module);
+        if assigns(module, name) && !beside {
+            return None;
+        }
+        let starred = || m.stars.iter().find(|s| assigns(s, name)).map(|s| format!("{s}.{name}"));
+        bound.cloned().or_else(starred).filter(|t| own.holds(t))
+    };
+    for m in modules.values() {
+        for (path, line) in m.imports.iter().filter(|(path, _)| own.holds(path)) {
+            store.add_import(&m.id, path, *line, &handed);
         }
     }
 }
 
-pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, store: &mut GraphBuilder, own: &Own) {
+pub(super) fn collect_imports(m: &mut Module) {
     let tree_root = m.tree.root_node();
     let mut bindings: Vec<(String, String)> = vec![];
-    let mut edges: Vec<(String, u32)> = vec![];
+    let mut imports: Vec<(String, u32)> = vec![];
     for st in walk(tree_root, &["import_statement", "import_from_statement"]) {
         let src = &m.src;
         let line = st.start_position().row as u32 + 1;
@@ -294,13 +307,13 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
                     let target = n.child_by_field_name("name").map(|x| text(x, src)).unwrap_or("").to_string();
                     let alias = n.child_by_field_name("alias").map(|x| text(x, src)).unwrap_or("").to_string();
                     bindings.push((alias, target.clone()));
-                    edges.push((target, line));
+                    imports.push((target, line));
                 } else {
                     let target = text(n, src).to_string();
                     let head = target.split('.').next().unwrap_or("").to_string();
                     bindings.push((head.clone(), head));
                     bindings.push((target.clone(), target.clone()));
-                    edges.push((target, line));
+                    imports.push((target, line));
                 }
             }
         } else {
@@ -318,7 +331,7 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
                 if named_children(st).iter().any(|n| n.kind() == "wildcard_import") {
                     m.stars.push(modname.clone());
                 }
-                edges.push((modname.clone(), line));
+                imports.push((modname.clone(), line));
                 continue;
             }
             for n in names {
@@ -333,7 +346,7 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
                 };
                 let target = format!("{modname}.{nm}");
                 bindings.push((alias, target.clone()));
-                edges.push((target, line));
+                imports.push((target, line));
             }
         }
     }
@@ -357,9 +370,7 @@ pub(super) fn collect_imports(m: &mut Module, module_ids: &HashSet<String>, stor
         })
         .collect();
     m.bindings.extend(renamed);
-    for (target, line) in edges {
-        import_edge(m, &target, line, module_ids, store, own);
-    }
+    m.imports = imports;
 }
 
 /// What `from module import *` binds where it is written: each name the module declares in
@@ -405,6 +416,7 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
     let signatures = crate::clock::stage("signatures");
     let aliases = type_aliases(modules);
     add_sums(modules, store, &aliases, own);
+    add_imports(modules, store, own);
     let ids: Vec<String> = store.nodes.keys().cloned().collect();
     // bases and annotated fields
     for id in &ids {

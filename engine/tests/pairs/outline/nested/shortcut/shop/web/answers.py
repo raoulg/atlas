@@ -1,5 +1,7 @@
 from shop.orders.order import Order, read_order
 
+TITLE = "Orders"
+
 
 def answer(line: str) -> str:
     return said(read_order(line))
