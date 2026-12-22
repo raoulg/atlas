@@ -64,11 +64,15 @@ function turning({V, outlineOf, openOutline, closeOutline, lastOpened}, O, at, a
     if (!F.key) continue;
     const within = k => { for (let f = O.frames.get(k); f; f = O.frames.get(f.parent)) if (f.key === F.key) return true; return false; };
     const left = [...O.frames.keys()].filter(k => !within(k)).sort();
+    // what the view goes on having open: all it had, but for the blocks whose frames stood in the closed one
+    const gone = new Set([...O.frames.values()].filter(f => f.key && within(f.key)).map(f => f.id));
+    const open = [opened[0].filter(k => !gone.has(`part:${k}`)), opened[1].filter(k => !gone.has(k))];
     for (const order of [x => x, x => x.reverse()]) {
       again();
       for (const k of ["parts", "units"]) V.open[k] = new Set(order([...V.open[k]]));
       closeOutline(F.id);
       closed++;
+      if (!same(state(), open)) say("closing", `${at}: with ${F.id} closed the view has ${JSON.stringify(state())} open for ${JSON.stringify(open)}`);
       const now = outlineOf();
       if (!same(frames(now), left)) say("closing", `${at}: with ${F.id} closed the frames are ${frames(now)} for ${left}`);
       if (!now.blocks.has(F.key)) say("closing", `${at}: ${F.id} is closed and is no block`);

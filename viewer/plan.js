@@ -4128,12 +4128,15 @@ const frameLaid = async (O, key, size, lay, room, order = new Map()) => {
     "elk.layered.spacing.edgeNodeBetweenLayers": few ? "17" : "12", "elk.layered.spacing.edgeEdgeBetweenLayers": few ? "9" : "6",
     "elk.padding": `[top=0,left=${pad},bottom=${root.children.some(c => c.id.startsWith("door:") && c.height === 1) ? 0 : pad},right=${pad}]`,
   };
-  const laid = root.children.length ? await lay(root) : {children: [], edges: [], width: 0, height: 0}, pos = new Map(), runs = new Map(), doors = [];
+  // the layout is the page's, which keeps it and hands it out again for the same graph: what stands beside it is put in a copy
+  const kept = root.children.length ? await lay(root) : {children: [], edges: [], width: 0, height: 0}, laid = {...kept, children: [...kept.children]};
+  const pos = new Map(), runs = new Map(), doors = [];
   let {width: w, height: h} = laid;
   // the grid: each column as wide as its widest block, each row as high as its highest
   if (grid) {
     const cells = [];
-    for (const row of grid.rows) cells.push(await Promise.all(row.map(box)));
+    // one after another: the page lays out one graph at a time, and drops the one it is at for the next it is asked for
+    for (const row of grid.rows) { const boxes = []; for (const k of row) boxes.push(await box(k)); cells.push(boxes); }
     const wide = cells[0].map((_, i) => Math.max(...cells.map(r => r[i]?.width || 0))), top = Math.min(...rows.flat().map(k => laid.children.find(c => c.id === k).y));
     const x0 = grid.beside ? w - pad + 2 * gap.side : pad;
     let y = grid.beside ? top : laid.children.length ? h - pad + (rows.length ? 2 * gap.side : 0) : 0;

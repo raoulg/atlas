@@ -1,7 +1,8 @@
 // The outline as the page lays it out, held to what its picture says: `node outlines_laid.mjs PLAN_JS ELK_JS ASKED_JSON` reads a
 // list of programs, each the page's data and the views it is asked for, lays out each view and every view with one more of its
-// blocks opened (`outlineLaid` in `viewer/plan.js`, by the layout engine the page has), and each view in a narrow window and as one
-// of many blocks, and prints how many it laid out and what it found broken. `engine/tests/outlines.rs` holds that to be nothing.
+// blocks opened, and with one in it and one beside it opened too (`outlineLaid` in `viewer/plan.js`, by the layout engine the page
+// has and in the way the page asks it), and each view in a narrow window and as one of many blocks, and prints how many it laid out
+// and what it found broken. `engine/tests/outlines.rs` holds that to be nothing.
 import fs from "node:fs";
 import {createRequire} from "node:module";
 
@@ -17,12 +18,25 @@ let laid = 0, opened = 0;
 const opening = ids => ({parts: ids.filter(id => id.startsWith("part:")).map(id => id.slice(5)), units: ids.filter(id => !id.startsWith("part:"))});
 for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
   const M = new Function("D", "window", model)(data, {}), glance = M.CUT.glance;
+  // the layouts as the page does them (`laidOut`): one graph at a time, and one answer for one graph, which it keeps. A graph it
+  // has an answer for asks for no layout
+  const answers = new Map();
+  let running = false;
+  const lay = graph => {
+    const key = JSON.stringify(graph);
+    if (answers.has(key)) return answers.get(key);
+    if (running) faults.push(`${name}: a layout is asked for while another runs`);
+    running = true;
+    const done = elk.layout(graph).finally(() => { running = false; });
+    answers.set(key, done);
+    return done;
+  };
   const draw = async (view, open, room = WIDE, many = glance) => {
     Object.assign(M.V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: false});
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(opening(open)[k] || []);
     M.CUT.glance = many;
     laid++;
-    const P = await M.outlineLaid(size, g => elk.layout(g), room), said = `${name} ${JSON.stringify(view)} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
+    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify(view)} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
     faults.push(...broken(P, M.CARD, many).map(why => `${said}: ${why}`));
     return {...P, said};
   };
@@ -44,6 +58,14 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       const once = await draw(view, [b.id]), next = [...once.O.blocks.values()].find(c => c.opens);
       kept(closed, once);
       if (next) kept(once, await draw(view, [b.id, next.id]));
+      // and with a block beside it: each stands as it did when it was opened alone, and the picture is the one an address opens
+      // on, in a page that has laid out nothing yet
+      const beside = [...closed.O.blocks.values()].find(c => c.opens && c.parent === b.parent && c.id < b.id);
+      if (!beside) continue;
+      const both = await draw(view, [b.id, beside.id]), drawn = P => JSON.stringify([[...P.pos], [...P.runs]]);
+      kept(once, both);
+      answers.clear();
+      if (drawn(await draw(view, [b.id, beside.id])) !== drawn(both)) faults.push(`${both.said}: an address opens on another picture`);
     }
   }
 }

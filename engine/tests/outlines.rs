@@ -499,7 +499,9 @@ fn a_folder_that_holds_the_whole_is_the_whole() {
 /// another, each on one height, so a line between two of them runs down and the blocks of a cycle stand side by side; a line
 /// crosses no other block and no title; every word stands in its box. And opening a block moves nothing past another box: what
 /// is not opened keeps its place in the order of its layer. Asked by the layout engine the page has, of every program, for the
-/// program and each of its folders, with each block opened and one more in it.
+/// program and each of its folders, with each block opened, with one more in it and with one beside it. It is asked as the page asks
+/// it, which lays out one graph at a time and keeps each layout for the next time its graph comes: so an address opens on the
+/// picture a person comes to by opening the blocks.
 #[test]
 fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     let programs: Vec<Value> = graphs()
