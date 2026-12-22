@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
-use indexmap::IndexMap;
+use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -79,6 +79,15 @@ pub mod sum {
     /// any other id.
     pub fn variants(id: &str) -> impl Iterator<Item = &str> {
         is(id).then(|| id[1..id.len() - 1].split(" | ")).into_iter().flatten()
+    }
+
+    /// Where a sum written in place stands in a quotient of the program into blocks (its modules, its parts, the libraries):
+    /// in the block its variants stand in, all of them, and in none where two of them stand apart or one stands in none.
+    /// `blocks` gives each variant's.
+    pub fn stands<T: PartialEq>(blocks: impl IntoIterator<Item = Option<T>>) -> Option<T> {
+        let mut blocks = blocks.into_iter();
+        let one = blocks.next()??;
+        blocks.all(|b| b.as_ref() == Some(&one)).then_some(one)
     }
 }
 
@@ -721,7 +730,7 @@ pub fn type_name(id: &str) -> &str {
 }
 
 /// A node's own name: the name its reader gave it, which the view draws (`bare` in `viewer/plan.js`), or for an id the
-/// reading holds no node of, the type's own name the id says (`type_name`). A sum is named as the code writes it
+/// reading holds no node of, the type's own name the id says (`type_name`). A sum written in place is named by its variants
 /// (`Fit | Failed`), a shaped array with its shape (`Float[Tensor, ... dim]`). What Atlas says a node by, wherever it
 /// says it, is this name with what the view adds to it (`said`).
 pub fn name_of<'a>(node: Option<&'a Node>, id: &'a str) -> &'a str {
@@ -1766,6 +1775,16 @@ pub struct Edge {
     pub uses: bool,
 }
 
+/// One piece of the code using another (`Graph::uses`): what uses, what it uses and how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Reliance<'g> {
+    pub src: &'g str,
+    pub dst: &'g str,
+    pub kind: EdgeKind,
+    /// The attribute or field that holds the type, the parameter it changes (`Edge::via`).
+    pub via: Option<&'g str>,
+}
+
 /// Where a body compares one value with its cases: `args.mode == "train"`,
 /// `mode in {"a", "b"}`, `mode is Mode.FAST`, `case "a":`, `"a" =>`.
 #[derive(Serialize, Deserialize, TS, Clone, Debug, Default, PartialEq, Eq)]
@@ -2086,6 +2105,22 @@ impl<'de> Deserialize<'de> for Graph {
     }
 }
 
+/// How the signature of `f` writes the sum `id` of `variants` in what it takes (or changes) or gives (`kind`): by its name,
+/// and in place, as a union of types each of which it names (`Param::holds`).
+fn writes(f: &Node, kind: EdgeKind, id: &str, variants: &[&str]) -> (bool, bool) {
+    let own = [(&f.params, &f.returns)];
+    let signatures = own.into_iter().chain(f.overloads.iter().map(|s| (&s.params, &s.returns)));
+    let holds: Vec<&[String]> = match kind {
+        EdgeKind::Takes | EdgeKind::Mutates => signatures.flat_map(|(ps, _)| ps.iter().map(|p| p.holds.as_slice())).collect(),
+        EdgeKind::Returns => signatures.filter_map(|(_, r)| r.as_ref().map(|r| r.holds.as_slice())).collect(),
+        _ => vec![],
+    };
+    let has = |h: &[String], id: &str| h.iter().any(|name| name == type_name(id));
+    let named = |h: &&[String]| has(h, id);
+    let written = |h: &&[String]| !has(h, id) && variants.iter().all(|v| has(h, v));
+    (holds.iter().any(named), holds.iter().any(written))
+}
+
 impl Graph {
     pub fn node(&self, id: &str) -> Option<&Node> {
         self.nodes.iter().find(|n| n.id == id)
@@ -2116,6 +2151,37 @@ impl Graph {
         seen
     }
 
+    /// What each piece of the code uses of another, in the order of the edges, each use once: every edge but a module's or a
+    /// class's to what it holds. A sum written in place is its variants (`mathematics.md`, "Coproducts"), so a signature that
+    /// writes one uses them, whether the program names that sum elsewhere or not, and the sum itself uses nothing.
+    pub fn uses(&self) -> Vec<Reliance<'_>> {
+        let nodes = self.index();
+        let mut variants: HashMap<&str, Vec<&str>> = HashMap::new();
+        for e in self.edges.iter().filter(|e| e.kind == EdgeKind::Variant) {
+            variants.entry(e.src.as_str()).or_default().push(e.dst.as_str());
+        }
+        let mut out: IndexSet<Reliance> = IndexSet::new();
+        for e in self.edges.iter().filter(|e| e.kind != EdgeKind::Contains && !sum::is(&e.src)) {
+            let whole = Reliance { src: &e.src, dst: &e.dst, kind: e.kind, via: e.via.as_deref() };
+            if sum::is(whole.dst) {
+                out.extend(sum::variants(whole.dst).map(|dst| Reliance { dst, ..whole }));
+                continue;
+            }
+            let of = variants.get(whole.dst).map_or(&[][..], Vec::as_slice);
+            let (named, written) = match nodes.get(whole.src) {
+                Some(f) if !of.is_empty() => writes(f, e.kind, whole.dst, of),
+                _ => (true, false),
+            };
+            if named || !written {
+                out.insert(whole);
+            }
+            if written {
+                out.extend(of.iter().map(|dst| Reliance { dst, ..whole }));
+            }
+        }
+        out.into_iter().collect()
+    }
+
     /// Nodes by id, in insertion order.
     pub fn index(&self) -> IndexMap<&str, &Node> {
         self.nodes.iter().map(|n| (n.id.as_str(), n)).collect()
@@ -2126,8 +2192,15 @@ impl Graph {
     /// replace, what its calls reach and the types they hand and give, the values its own code uses,
     /// binds and sets and the error it hands on, a value named by its step, whose calls make its touches
     /// whole and whose code decides where they go), an edge's ends, a make target's own with its
-    /// Makefile, its part and what it runs, the root of each library, the parts and the root.
+    /// Makefile, its part and what it runs, the root of each library, the parts and the root. A sum
+    /// written in place is its variants, so its id is the sum of theirs, each mapped.
     pub fn rename(&mut self, to: &dyn Fn(&str) -> String) {
+        let to = &|id: &str| -> String {
+            match sum::is(id) {
+                true => sum::of(&sum::variants(id).map(to).collect::<Vec<_>>()),
+                false => to(id),
+            }
+        };
         let m = |s: &mut String| {
             if !s.is_empty() {
                 *s = to(s)
@@ -2298,6 +2371,43 @@ mod tests {
         ] {
             assert_eq!(type_name(id), name, "{id}");
             assert_eq!(resolve_held(&[written.to_string()], &|_| Some(id.to_string())), [name], "{id}");
+        }
+    }
+
+    /// A signature that writes a union in place uses its variants, and one that names the sum uses the sum, though both take
+    /// one type (`mathematics.md`, "Coproducts"): also where a variant is a shaped array, which is held by its whole name.
+    #[test]
+    fn a_signature_uses_what_it_writes_of_a_sum() {
+        let shape = "ext:jaxtyping.Float[Tensor, b d]";
+        for variants in [["app.Paid", "app.Refused"], [shape, "ext:torch.Tensor"]] {
+            let takes = |id: &str, holds: &[&str]| Node {
+                id: id.into(),
+                kind: NodeKind::Function,
+                params: vec![Param { name: "x".into(), holds: holds.iter().map(|h| h.to_string()).collect(), ..Default::default() }],
+                ..Default::default()
+            };
+            let edge = |src: &str, dst: &str, kind| Edge {
+                src: src.into(),
+                dst: dst.into(),
+                kind,
+                via: None,
+                weight: None,
+                arms: vec![],
+                uses: false,
+            };
+            let written = variants.map(type_name);
+            let g = Graph {
+                nodes: vec![takes("app.names", &["Outcome"]), takes("app.writes", &written)],
+                edges: ["app.names", "app.writes"]
+                    .map(|f| edge(f, "ui.Outcome", EdgeKind::Takes))
+                    .into_iter()
+                    .chain(variants.map(|v| edge("ui.Outcome", v, EdgeKind::Variant)))
+                    .collect(),
+                ..Default::default()
+            };
+            let of = |f: &str| g.uses().into_iter().filter(|u| u.src == f).map(|u| u.dst.to_string()).collect::<Vec<_>>();
+            assert_eq!(of("app.names"), ["ui.Outcome"]);
+            assert_eq!(of("app.writes"), variants);
         }
     }
 

@@ -91,6 +91,7 @@ pub fn seals_report(root: &str, seals: &[Seal]) -> String {
 /// zero. A prophecy that is fulfilled has lost its marker, and is not here.
 pub fn revelation(g: &Graph) -> Vec<Stand> {
     let nodes: std::collections::HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let uses = g.uses();
     let mut out: Vec<Stand> = g
         .nodes
         .iter()
@@ -104,15 +105,12 @@ pub fn revelation(g: &Graph) -> Vec<Stand> {
                 .map(|m| format!("{}.{m}", n.id))
                 .filter_map(|id| nodes.get_key_value(id.as_str()).map(|(k, _)| *k))
                 .collect();
-            let mut leaned: Vec<String> = g
-                .edges
+            let mut leaned: Vec<String> = uses
                 .iter()
-                .filter(|e| !matches!(e.kind, EdgeKind::Contains | EdgeKind::Imports))
-                .filter(|e| e.dst == n.id || members.contains(&e.dst.as_str()))
-                .filter(|e| {
-                    nodes.get(e.src.as_str()).is_some_and(|s| s.prophecy.is_none() && s.cls.as_deref() != Some(n.id.as_str()) && !s.library)
-                })
-                .map(|e| e.src.clone())
+                .filter(|e| e.kind != EdgeKind::Imports)
+                .filter(|e| e.dst == n.id || members.contains(&e.dst))
+                .filter(|e| nodes.get(e.src).is_some_and(|s| s.prophecy.is_none() && s.cls.as_deref() != Some(n.id.as_str()) && !s.library))
+                .map(|e| e.src.to_string())
                 .collect();
             leaned.sort();
             leaned.dedup();

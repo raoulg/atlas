@@ -6,8 +6,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use indexmap::IndexMap;
 
 use crate::model::{
-    ext, sum, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Signature, Site, Slot, Stats,
-    Touch, Unresolved, World,
+    ext, name_of, sum, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Signature, Site, Slot,
+    Stats, Touch, Unresolved, World,
 };
 
 /// Per-class facts that only matter during resolution.
@@ -185,8 +185,11 @@ impl GraphBuilder {
     /// The sum a union written in place is, of two or more resolved `variants`: a union of the
     /// same types is the same type however and wherever it is written, so it is the sum the
     /// program names for them when it names one (`Result = Fit | Failed`), else one node of its
-    /// own, standing where `at` first writes it.
-    pub fn written_sum(&mut self, variants: &[String], written: &str, at: &Node) -> String {
+    /// own, which is its variants and nothing else (`mathematics.md`, "Coproducts"): it has no line of the code, stands in
+    /// the module all its variants stand in, where there is one (`sum::stands`), and goes by their names in the order the
+    /// code declares them, the program's own before those past the code. How a signature writes the union (`_written`) and
+    /// where (`_at`) are no part of it.
+    pub fn written_sum(&mut self, variants: &[String], _written: &str, _at: &Node) -> String {
         let mut key = variants.to_vec();
         key.sort();
         key.dedup();
@@ -206,20 +209,16 @@ impl GraphBuilder {
             return id.to_string();
         }
         let id = sum::of(&key);
-        self.add_node(Node {
-            id: id.clone(),
-            kind: NodeKind::Class,
-            name: written.split_whitespace().collect::<Vec<_>>().join(" "),
-            file: at.file.clone(),
-            span: at.span,
-            module: at.module.clone(),
-            ..Default::default()
-        });
-        self.add_edge(&at.module, &id, EdgeKind::Contains, None);
         for v in &key {
-            if ext::is(v) {
-                self.ext_node(v);
-            }
+            self.ext_node(v);
+        }
+        let module = sum::stands(key.iter().map(|v| self.nodes.get(v).map(|n| n.module.clone())));
+        let mut declared: Vec<(bool, Option<(&Node, u32)>, &String)> =
+            key.iter().map(|v| (ext::is(v), self.nodes.get(v).map(|n| (n, n.span.map_or(0, |s| s.0))), v)).collect();
+        declared.sort_by_key(|(past, at, v)| (*past, at.map(|(n, line)| (n.module.as_str(), line)), *v));
+        let name = declared.iter().map(|(_, at, v)| name_of(at.map(|(n, _)| n), v)).collect::<Vec<_>>().join(" | ");
+        self.add_node(Node { id: id.clone(), kind: NodeKind::Class, name, module: module.unwrap_or_default(), ..Default::default() });
+        for v in &key {
             self.add_edge(&id, v, EdgeKind::Variant, None);
         }
         id
@@ -479,12 +478,23 @@ impl GraphBuilder {
     }
 
     /// Library code read as code: every node of a library module is the library's, and no route
-    /// into the program. A name outside the code is no code of its own.
+    /// into the program. A name outside the code is no code of its own. A sum written in place is the library's where only
+    /// the library's code writes it.
     pub fn mark_library(&mut self) {
+        let of_library = |n: &Node| n.library || self.nodes.get(&n.module).map_or(false, |m| m.library);
+        let program: HashSet<&str> = self
+            .edges
+            .iter()
+            .filter(|e| sum::is(&e.dst) && self.nodes.get(&e.src).is_some_and(|n| !of_library(n)))
+            .map(|e| e.dst.as_str())
+            .collect();
         let library: HashSet<String> = self
             .nodes
             .values()
-            .filter(|n| n.kind != NodeKind::External && (n.library || self.nodes.get(&n.module).map_or(false, |m| m.library)))
+            .filter(|n| match sum::is(&n.id) {
+                true => !program.contains(n.id.as_str()),
+                false => n.kind != NodeKind::External && of_library(n),
+            })
             .map(|n| n.id.clone())
             .collect();
         for id in &library {

@@ -125,7 +125,8 @@ fn covering(g: &Graph, decisions: &[Decision], f: &Finding) -> Option<usize> {
     if f.file.is_empty() {
         return None;
     }
-    let file = absolute(g, g.node(&f.node).map_or(f.file.as_str(), |n| n.file.as_str()));
+    // a node of no file (a sum written in place) is asked about where the finding stands
+    let file = absolute(g, g.node(&f.node).map(|n| n.file.as_str()).filter(|at| !at.is_empty()).unwrap_or(&f.file));
     let covers = |d: &Decision| match &d.covers {
         Covers::Line(at, line) => *at == file && *line == f.line,
         Covers::Paths(dir, patterns) => {

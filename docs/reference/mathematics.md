@@ -252,6 +252,9 @@ of its members alone, and where the code does not say which member runs, it may 
 the MCP tool `choices`; `parts::apart`, `parts::versions`, `parts::beyond`, `parts::merge`, `Language::library_code`, `Graph::rename`, `Graph::libraries` and
 `model::Dependency`, held by `engine/tests/versions.rs`, `two_versions_of_a_library_are_two_libraries` and
 `a_library_two_parts_read_is_read_over_both_their_reach` (`pairs.rs`) and `a_merge_holds_each_id_once` (`merge.rs`); `Site::fails` and `settle_fails` (`builder.rs`);
+a sum written in place: `model::sum` (`of` its id, `stands` where it stands), `GraphBuilder::written_sum`, `Graph::uses`, `Graph::rename`, held by
+`a_program_read_in_another_order_is_the_same_graph` and `a_cycle_is_one_of_what_the_modules_name` (`reading_order.rs`), the pair `sums/desk`,
+`two_parts_are_named_apart` (`pairs.rs`) and `a_sum_written_in_place_stands_where_all_its_variants_do` (`plans.rs`);
 a declared method: `Node::declared`, set by each reader, held by the pair `abstract` (`pairs.rs`, `a_declared_method_*`).
 
 ### Lenses

@@ -606,9 +606,13 @@ pub fn assign(g: &mut Graph, repo: &Repo, language: &dyn crate::language::Langua
         .collect();
     g.parts = parts;
     let known: HashSet<&String> = ids.iter().collect();
+    let part = |id: &str| known.get(&id.split('.').next().unwrap_or("").to_string()).map_or(&ids[0], |p| *p);
     for n in &mut g.nodes {
-        let head = n.id.split('.').next().unwrap_or("").to_string();
-        n.part = if known.contains(&head) { head } else { ids[0].clone() };
+        // a sum written in place stands in the part all its variants stand in
+        n.part = match crate::model::sum::is(&n.id) {
+            true => crate::model::sum::stands(crate::model::sum::variants(&n.id).map(|v| Some(part(v)))).unwrap_or(&ids[0]).clone(),
+            false => part(&n.id).clone(),
+        };
     }
     // a Makefile beside the packages is a route into the first, as a script is
     for t in &mut g.make {

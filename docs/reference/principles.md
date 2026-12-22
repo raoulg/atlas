@@ -228,7 +228,8 @@ is one, named (`Result = Fit | Failed`, `type Result = Fit | Failed`) or written
 signature (`def report(r: Fit | Failed)`): a union of the same types is the same sum however
 and wherever it is written, so `Fit | Failed`, `Optional[Fit | Failed]`, `Fit | Failed | None`
 and TypeScript's `Fit | Failed | undefined` are one sum, and the name a program gives it is its
-name. A Rust `enum` is the sum of its variants that carry data: a variant that carries a type of
+name. A union no name is given is its variants and nothing else (`mathematics.md`, "Coproducts"): it
+goes by their names in the order the code declares them, and no module holds it. A Rust `enum` is the sum of its variants that carry data: a variant that carries a type of
 the program is that type, one that carries none (`Fit { score: f64 }`, `Fit(f64)`) a type of its
 own, `Outcome::Fit`. `Result` and `Either` are the library's sums, which arise in a library's call.
 
@@ -236,8 +237,9 @@ The rule asks about a sum that a function of the program gives back, or a librar
 two or more public functions in other modules take it: each of them chooses again. One function
 that takes it is not asked. A coproduct is taken apart by a copairing, and that has to stand
 somewhere, once: `evaluate(e: Expr)` over `Num | Add`, or a `describe` that gives each caller
-what it needs. The finding stands at the sum (where its name is, or where it is first written),
-and for a library's sum at the first function that takes it.
+what it needs. The finding stands at the sum where its name is; for a union written in place, which
+has no line of its own, at the function that gives it back; and for a library's sum at the first
+function that takes it.
 
 What it cannot see. A single type that may be absent (`T | None`, `Optional[T]`, `Option<T>`,
 `T | undefined`) is not asked: its consumers ask whether it is there, not which outcome it is,
@@ -761,7 +763,9 @@ itself`: the code of the package in none of them, its `__init__.py`, `lib.rs` or
 `index.ts`). A level with one package and no code of its own is passed through, as the picture
 passes it. A block depends on another by the calls, constructions, imports, base classes and
 requests of its code, and by the types its signatures and fields name (what a function takes and
-returns, what a type holds, a variant of a sum): a cycle through types alone is a cycle. Test code
+returns, what a type holds, a variant of a sum): a cycle through types alone is a cycle. A union
+written in place names its variants: `find() -> Frame | Missing` depends on where `Frame` and
+`Missing` stand, and not on another module that writes the same union or gives it a name. Test code
 is a way in from outside, not a layer: a test, and the code of a test module (a pytest file, a
 TypeScript test file, a Rust `#[cfg(test)]` item or module and a crate's `tests/`). Atlas names each
 cycle with its links, the thinnest first.
