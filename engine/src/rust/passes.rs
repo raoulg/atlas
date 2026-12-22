@@ -320,7 +320,27 @@ fn collect_use(n: TsNode, prefix: &[String], src: &[u8], out: &mut Vec<(String, 
     }
 }
 
-pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, module_ids: &HashSet<String>, store: &mut GraphBuilder) {
+/// The lines of the `use`s of the workspace's own code (`GraphBuilder::add_import`). A module hands on what it binds a name to,
+/// and what a glob brings of a module that defines the name.
+fn add_uses(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
+    const VALUES: &[&str] = &["const_item", "static_item", "type_item", "macro_definition"];
+    let defines = |m: &Module, name: &str| {
+        let named = |i: &TsNode| i.child_by_field_name("name").is_some_and(|n| text(n, &m.src) == name);
+        m.symbols.contains_key(name) || items(m.tree.root_node()).iter().any(|i| VALUES.contains(&i.kind()) && named(i))
+    };
+    let handed = |module: &str, name: &str| {
+        let m = modules.get(module)?;
+        let globbed = || m.wildcards.iter().find(|w| modules.get(*w).is_some_and(|w| defines(w, name))).map(|w| format!("{w}.{name}"));
+        m.bindings.get(name).cloned().or_else(globbed).filter(|t| !ext::is(t))
+    };
+    for m in modules.values() {
+        for (path, line) in &m.uses {
+            store.add_import(&m.id, path, *line, &handed);
+        }
+    }
+}
+
+pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, module_ids: &HashSet<String>) {
     let mut out = vec![];
     let mut wild = vec![];
     // for each name and glob: whether test code imports it, which the module around it does not, and the line of its `use`
@@ -332,12 +352,12 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
         wild_tested.resize(wild.len(), test);
     }
     let mut bindings = vec![];
-    let mut edges = vec![];
+    let mut uses = vec![];
     let is_module = |id: &str| module_ids.contains(id);
     for ((alias, parts), (test, line)) in out.into_iter().zip(tested) {
         let id = path_to_id(m, &parts, crate_ids, &is_module);
         if !ext::is(&id) && !test {
-            edges.push((id.clone(), line));
+            uses.push((id.clone(), line));
         }
         bindings.push((alias, id));
     }
@@ -351,7 +371,7 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
             }
         } else {
             if !test {
-                edges.push((id.clone(), line));
+                uses.push((id.clone(), line));
             }
             m.wildcards.push(id);
         }
@@ -359,15 +379,7 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
     for (k, v) in bindings {
         m.bindings.insert(k, v);
     }
-    for (target, line) in edges {
-        if module_ids.contains(&target) || store.nodes.contains_key(&target) {
-            store.add_import(&m.id, &target, line);
-        } else if let Some((modid, _)) = target.rsplit_once('.') {
-            if module_ids.contains(modid) {
-                store.add_import(&m.id, modid, line);
-            }
-        }
-    }
+    m.uses = uses;
 }
 
 /// The `impl` blocks of the modules `ids`: methods on their types, and the traits they implement; and the
@@ -459,6 +471,7 @@ pub(super) fn collect_impls(
 
 /// Fields, signatures and bodies into edges: the program's, and those of the library's code read.
 pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, crate_ids: &HashMap<String, String>) {
+    add_uses(modules, store);
     let ids: Vec<String> = store.nodes.keys().cloned().collect();
     for id in &ids {
         let (kind, module) = (store.nodes[id].kind, store.nodes[id].module.clone());

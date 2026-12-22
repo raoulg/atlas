@@ -36,6 +36,9 @@ pub(super) struct Module {
     pub(super) tree: Tree,
     pub(super) bindings: HashMap<String, String>,
     pub(super) wildcards: Vec<String>,
+    /// What each `use` of the workspace's own code names, by its dotted path, with the line it is written on; a test's is not
+    /// the module's.
+    pub(super) uses: Vec<(String, u32)>,
     /// The libraries' modules a glob import brings every name of: `ext:plotters.prelude` for
     /// `use plotters::prelude::*`.
     pub(super) globs: Vec<String>,

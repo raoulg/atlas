@@ -63,6 +63,8 @@ pub(super) struct Module {
     pub(super) symbols: HashMap<String, String>,
     /// The modules it imports every public name of: `from .core import *`.
     pub(super) stars: Vec<String>,
+    /// What each of its imports names, by its dotted path, with the line it is written on.
+    pub(super) imports: Vec<(String, u32)>,
     /// Where each definition is, by its first line and its name: its byte range.
     pub(super) defs: std::cell::OnceCell<HashMap<(u32, String), (usize, usize)>>,
 }
@@ -439,6 +441,7 @@ pub(super) fn load_module(parser: &mut Parser, id: &str, path: &Path, is_pkg: bo
         bindings: HashMap::new(),
         symbols: HashMap::new(),
         stars: vec![],
+        imports: vec![],
         defs: std::cell::OnceCell::new(),
     })
 }

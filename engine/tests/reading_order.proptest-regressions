@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e2c356d56fdebe0df71555dfb8559cf7c7c7429b590e461d9989ceddc37ab5b1 # shrinks to p = Drawn { defines: [(1, 2, Type), (0, 2, Type), (0, 3, Type), (3, 1, Type), (4, 2, Type), (4, 3, Type), (3, 2, Alias(0)), (2, 1, Alias(1))], functions: [(0, [([[7, 5]], [6, 1]), ([], [5])])], renames: [true, false, true, true] }

@@ -1,7 +1,7 @@
 import sys
 
 from post.parcels import Parcel, read_parcel
-from post.tariff import Tariff
+from post.tariff import CURRENCY, Tariff
 
 
 def main() -> None:
@@ -11,4 +11,4 @@ def main() -> None:
 
 
 def receipt(parcel: Parcel, tariff: Tariff) -> str:
-    return f"{parcel.place}: {parcel.price(tariff):.2f}"
+    return f"{parcel.place}: {parcel.price(tariff):.2f} {CURRENCY}"

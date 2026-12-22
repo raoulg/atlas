@@ -16,7 +16,7 @@ use crate::model::{
     Compare, Dir, Edge, EdgeKind, EntryKind, Graph, Held, Leaves, Node, NodeKind, Param, Part, Reliance, Returns, Shared, Signature, Site,
     Touch, World,
 };
-use crate::outline::{last_name, telling, Hierarchy, Pieces};
+use crate::outline::{last_name, Hierarchy, Pieces};
 use crate::shapes::Array;
 
 /// A design principle Atlas checks. The principles are a closed set; each has its id, what it asks of
@@ -1497,9 +1497,9 @@ fn layers(ix: &Index) -> Vec<Finding> {
     let pieces = Pieces::of(ix.g, false);
     let mut out = vec![];
     for level in Hierarchy::of(ix.g).levels() {
-        let q = pieces.by(level.blocks.iter().collect());
+        let q = pieces.by(level.blocks().iter().collect());
         // a block by its id: a part by its name, any other by the one unit it is
-        let id = |b: usize| if level.of.is_empty() { q.blocks[b].name.as_str() } else { q.blocks[b].holds[0].as_str() };
+        let id = |b: usize| if level.of().is_empty() { q.blocks[b].name.as_str() } else { q.blocks[b].holds[0].as_str() };
         // the package the blocks stand under: the one they all share, else the one they are listed under
         let above = |b: usize| -> String {
             match id(b).strip_suffix('$') {
@@ -1510,8 +1510,9 @@ fn layers(ix: &Index) -> Vec<Finding> {
         let shared = (0..q.blocks.len()).map(above).reduce(|a, b| if a == b { a } else { String::new() }).filter(|p| !p.is_empty());
         let anchor = |p: &str| ix.node(p).filter(|n| !n.file.is_empty());
         for cycle in q.cycles(None) {
-            let example =
-                |uses: &[Reliance]| telling(uses).map_or(String::new(), |u| format!("`{}` → `{}`", ix.label(u.src), ix.label(u.dst)));
+            let example = |uses: &[Reliance<'_>]| {
+                pieces.telling(ix.g, uses).map_or(String::new(), |u| format!("`{}` → `{}`", pieces.said(u.by.src), pieces.used(&u.by)))
+            };
             let mut evidence: Vec<String> = cycle
                 .links
                 .iter()
@@ -1524,7 +1525,7 @@ fn layers(ix: &Index) -> Vec<Finding> {
             let Some(at) = shared
                 .as_deref()
                 .and_then(anchor)
-                .or_else(|| anchor(&level.of))
+                .or_else(|| anchor(level.of()))
                 .or_else(|| ix.node(id(cycle.blocks[0]).trim_end_matches('$')))
             else {
                 continue;

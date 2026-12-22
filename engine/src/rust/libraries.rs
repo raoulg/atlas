@@ -292,6 +292,7 @@ impl Libraries {
             tree,
             bindings: HashMap::new(),
             wildcards: vec![],
+            uses: vec![],
             globs: vec![],
             generics,
             symbols: HashMap::new(),
@@ -307,7 +308,7 @@ impl Libraries {
     fn collect(m: &mut Module, store: &mut GraphBuilder, crate_ids: &HashMap<String, String>) {
         collect_symbols(m, store);
         let declared: HashSet<String> = children(m).into_keys().map(|c| format!("{}.{c}", m.id)).collect();
-        collect_uses(m, crate_ids, &declared, store);
+        collect_uses(m, crate_ids, &declared);
     }
 
     /// A module parsed to follow a path through.

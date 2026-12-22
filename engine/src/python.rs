@@ -430,9 +430,8 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
     for m in modules.values_mut() {
         collect_symbols(m, &mut store);
     }
-    let module_ids: HashSet<String> = modules.keys().cloned().collect();
     for m in modules.values_mut() {
-        collect_imports(m, &module_ids, &mut store, &own);
+        collect_imports(m);
     }
     star_imports(&mut modules);
     for m in modules.values() {

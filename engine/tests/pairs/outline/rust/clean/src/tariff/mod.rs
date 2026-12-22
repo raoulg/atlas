@@ -3,4 +3,4 @@
 mod limits;
 mod table;
 
-pub use table::Tariff;
+pub use table::{Tariff, CURRENCY};

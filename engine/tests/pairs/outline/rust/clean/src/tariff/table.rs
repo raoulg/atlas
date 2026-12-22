@@ -1,5 +1,7 @@
 use crate::tariff::limits::HEAVIEST;
 
+pub const CURRENCY: &str = "euros";
+
 pub struct Tariff {
     pub per_kilo: f64,
 }

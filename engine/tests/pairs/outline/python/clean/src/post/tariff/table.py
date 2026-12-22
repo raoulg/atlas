@@ -2,6 +2,8 @@ from dataclasses import dataclass
 
 from post.tariff.limits import HEAVIEST
 
+CURRENCY = "euros"
+
 
 @dataclass(frozen=True)
 class Tariff:
