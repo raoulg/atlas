@@ -128,6 +128,7 @@ fn calls(src: &str, dst: &str) -> Edge {
         arms: vec![],
         uses: false,
         spelled: Spelled::ByName,
+        line: None,
     }
 }
 

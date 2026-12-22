@@ -31,7 +31,17 @@ fn calls(src: &str, dst: &str) -> Edge {
 }
 
 fn edge(src: &str, dst: &str, kind: EdgeKind) -> Edge {
-    Edge { src: src.into(), dst: dst.into(), kind, via: None, weight: None, arms: vec![], uses: false, spelled: Spelled::ByName }
+    Edge {
+        src: src.into(),
+        dst: dst.into(),
+        kind,
+        via: None,
+        weight: None,
+        arms: vec![],
+        uses: false,
+        spelled: Spelled::ByName,
+        line: None,
+    }
 }
 
 const MODULES: [&str; 4] = ["a.x", "a.y", "b.z", "b.w"];
