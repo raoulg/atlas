@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::principles::check;
-use atlas_engine::{EdgeKind, Graph, Node, NodeKind, Options};
+use atlas_engine::{EdgeKind, EntryKind, Graph, Node, NodeKind, Options};
 
 mod common;
 
@@ -137,7 +137,7 @@ fn an_entry_is_counted_apart() {
         let commands: Vec<(&str, usize)> = o
             .blocks
             .iter()
-            .flat_map(|b| b.entries.iter().filter(|e| e.kind == "command").map(|e| (b.name.as_str(), e.labels.len())))
+            .flat_map(|b| b.entries.iter().filter(|e| e.kind == EntryKind::Cli).map(|e| (b.name.as_str(), e.labels.len())))
             .collect();
         let [(holder, 1)] = commands[..] else { panic!("{language}: one command: {commands:?}") };
         assert!(block(&o, holder).interface.is_empty() && block(&o, holder).open.used == 0, "{language}: {:?}", block(&o, holder));
@@ -255,12 +255,12 @@ fn on_every_program(law: impl Fn(&Graph, &Blocks) -> Result<(), String>) {
 }
 
 /// A cycle stands in the outline of a level exactly where `layers` asks about one on it, and its links weigh as much in the
-/// finding as in the outline.
+/// finding as in the outline, in the same order: the finding says of each link the number the outline does.
 #[test]
 fn a_cycle_is_one_exactly_where_layers_asks() {
     let mut met = 0;
     for (name, g) in graphs() {
-        let mut outlined: Vec<(BTreeSet<String>, usize)> = vec![];
+        let mut outlined: Vec<(BTreeSet<String>, Vec<usize>)> = vec![];
         for level in Hierarchy::of(g).levels() {
             let id = |b: &String| {
                 let b = level.blocks.iter().find(|x| x.name == *b).expect("a block of the level");
@@ -271,11 +271,17 @@ fn a_cycle_is_one_exactly_where_layers_asks() {
                 }
             };
             let cycles = Outline::of(g, &level).cycles;
-            outlined.extend(cycles.iter().map(|c| (c.blocks.iter().map(id).collect(), c.links.iter().map(|l| l.uses).sum())));
+            outlined.extend(cycles.iter().map(|c| (c.blocks.iter().map(id).collect(), c.links.iter().map(|l| l.uses).collect())));
         }
+        // the numbers a finding says, one for each link
+        let weight = |line: &String| line.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).next_back();
         let findings = check(g).into_iter().filter(|f| f.principle == "layers");
-        let mut asked: Vec<(BTreeSet<String>, usize)> =
-            findings.map(|f| (f.about("block").iter().map(|b| b.to_string()).collect(), f.about("from").len())).collect();
+        let mut asked: Vec<(BTreeSet<String>, Vec<usize>)> = findings
+            .map(|f| {
+                let links = f.evidence.iter().filter(|e| e.contains('→'));
+                (f.about("block").iter().map(|b| b.to_string()).collect(), links.filter_map(weight).collect())
+            })
+            .collect();
         outlined.sort();
         asked.sort();
         assert_eq!(outlined, asked, "{name}");
@@ -367,13 +373,14 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
     });
 }
 
-/// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test, and an import
+/// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
+/// `tests` asks for it), and an import
 /// where no code of the module it stands in uses what it names.
-fn counted(g: &Graph) -> Vec<(String, String, EdgeKind)> {
+fn counted(g: &Graph, tests: bool) -> Vec<(String, String, EdgeKind)> {
     let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let module = |id: &str| nodes.get(id).map_or("", |n| if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() });
     let own = |id: &str| nodes.get(id).is_some_and(|n| !n.library && n.kind != NodeKind::External);
-    let test = |id: &str| atlas_engine::test_code(nodes[id], |x| nodes.get(x).copied());
+    let test = |id: &str| !tests && atlas_engine::test_code(nodes[id], |x| nodes.get(x).copied());
     let all: Vec<_> = g.uses().into_iter().filter(|u| own(u.src) && own(u.dst) && u.kind != EdgeKind::Mutates).collect();
     // what a name stands for: itself and what is in it, and for a package what its module imports from below it
     fn names(target: &str, used: &str, module: &dyn Fn(&str) -> String, imports: &dyn Fn(&str) -> Vec<String>, deep: usize) -> bool {
@@ -404,7 +411,11 @@ fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
     let inner = class.filter(|c| g.node(c).is_some_and(|c| c.module == module));
     let depth = |held: &str| match held.strip_suffix('$') {
         Some(own) => (own == module).then_some(own.len() + 1),
-        None if inner.is_some_and(|c| c == held || c.starts_with(&format!("{held}."))) && held.len() > module.len() => Some(held.len() + 1),
+        None if inner.is_some_and(|c| c == held || c.starts_with(&format!("{held}.")) || c.starts_with(&format!("{held}::")))
+            && held.len() > module.len() =>
+        {
+            Some(held.len() + 1)
+        }
         None => (module == held || module.starts_with(&format!("{held}."))).then_some(held.len()),
     };
     let all = blocks.blocks.iter().chain(&blocks.rest);
@@ -415,10 +426,10 @@ fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
 type Quotient = (BTreeMap<(String, String), usize>, BTreeMap<String, BTreeSet<String>>);
 
 /// The quotient of the uses that count by `block`, worked out apart from the engine.
-fn quotient(g: &Graph, block: &dyn Fn(&str) -> Option<String>) -> Quotient {
+fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Quotient {
     let (mut lines, mut runs): Quotient = Default::default();
     let function = |id: &str| g.node(id).is_some_and(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method));
-    for (src, dst, kind) in counted(g) {
+    for (src, dst, kind) in counted(g, tests) {
         let (Some(a), Some(b)) = (block(&src), block(&dst)) else { continue };
         if a == b {
             continue;
@@ -446,7 +457,7 @@ fn said(o: &Outline) -> Quotient {
 #[test]
 fn an_outline_is_the_quotient_of_the_uses() {
     on_every_program(|g, blocks| {
-        let apart = quotient(g, &|id| home(g, blocks, id).map(str::to_string));
+        let apart = quotient(g, blocks.tests, &|id| home(g, blocks, id).map(str::to_string));
         let o = said(&Outline::of(g, blocks));
         if o != apart {
             Err(format!("it says {o:?}, the uses {apart:?}"))
@@ -464,6 +475,8 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
     let refined = std::sync::atomic::AtomicUsize::new(0);
     on_every_program(|g, blocks| {
         let h = Hierarchy::of(g);
+        // what a block holds that another block of the set names is that one's (a class beside its module's own code)
+        let named: HashSet<&String> = blocks.blocks.iter().chain(&blocks.rest).flat_map(|b| &b.holds).collect();
         let mut coarse_of: HashMap<String, String> = HashMap::new();
         let mut finer = vec![];
         for b in blocks.blocks.iter().chain(&blocks.rest) {
@@ -471,14 +484,16 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
                 let inside = h.inside(id).map(|i| i.blocks).unwrap_or_default();
                 refined.fetch_add(inside.len(), std::sync::atomic::Ordering::Relaxed);
                 // each piece named by what it holds, which no other piece of the finer set does
-                for holds in inside.into_iter().map(|i| i.holds).filter(|holds| *holds != [id.clone()]).chain([vec![id.clone()]]) {
+                for holds in
+                    inside.into_iter().map(|i| i.holds).filter(|holds| !holds.iter().any(|h| named.contains(h))).chain([vec![id.clone()]])
+                {
                     coarse_of.insert(holds.join(" "), b.name.clone());
                     finer.push(Block { name: holds.join(" "), holds });
                 }
             }
         }
         let coarse = Outline::of(g, blocks);
-        let fine = Outline::of(g, &Blocks { of: blocks.of.clone(), blocks: finer, rest: None, tests: false });
+        let fine = Outline::of(g, &Blocks { of: blocks.of.clone(), blocks: finer, rest: None, tests: blocks.tests });
         let mut lines: BTreeMap<(String, String), BTreeMap<String, usize>> = BTreeMap::new();
         for l in &fine.lines {
             let (a, b) = (coarse_of[&l.from].clone(), coarse_of[&l.to].clone());

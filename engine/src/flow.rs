@@ -441,6 +441,19 @@ fn glob(q: &[u8], p: &[u8]) -> bool {
     }
 }
 
+impl Place {
+    /// The kind of the world the place is of, the constructor sentence 1 gives it (`worldKindOf` in `viewer/plan.js`): a file, a
+    /// folder and what a type keeps on the disk are the disk's, a command a process's, and every other place names its kind
+    /// first in its id.
+    pub fn kind(&self) -> &str {
+        match self.id.strip_prefix("w:").and_then(|id| id.split([':', '~']).next()).unwrap_or("") {
+            "File" | "Type" => "Disk",
+            "open" => "Process",
+            kind => kind,
+        }
+    }
+}
+
 fn place(id: String, label: String, short: String, glyph: &'static str) -> Place {
     Place { id, label, short, glyph, file: String::new(), coarse: None, group: String::new() }
 }
