@@ -380,6 +380,47 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
     assert!(focused > 20, "{focused} folders are a focus");
 }
 
+/// A folder and the name of its code are one place, so they have one outline (mathematics.md, "One fine plan, every picture its
+/// image", the focus): for every package of every program whose files hold no other code, the outline its folder opens on has the
+/// blocks and the lines of the one with its name in focus.
+#[test]
+fn a_folder_and_the_name_of_its_code_have_one_outline() {
+    let (mut asked, mut whose): (Vec<(&Graph, Vec<Value>)>, Vec<Vec<String>>) = (vec![], vec![]);
+    for (_, g) in graphs() {
+        let starts = Starts::of(g);
+        let modules = g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && !n.file.is_empty());
+        let modules: Vec<(&str, &str)> = modules.map(|n| (n.id.as_str(), n.file.as_str())).collect();
+        let names: BTreeSet<&str> = modules.iter().flat_map(|(id, _)| id.match_indices('.').map(|(i, _)| &id[..i])).collect();
+        let (mut views, mut of) = (vec![], vec![]);
+        for name in names {
+            let by = |id: &str| id.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
+            let files: BTreeSet<&str> = modules.iter().filter(|(id, _)| by(id)).map(|(_, f)| *f).collect();
+            let folder = starts.outline(&|f: &str| files.contains(f));
+            if folder.focus.is_empty() || modules.iter().any(|(id, f)| files.contains(f) && !by(id)) {
+                continue;
+            }
+            let named = Sight { focus: BTreeSet::from([name.to_string()]), ..folder.clone() };
+            views.extend([&folder, &named].map(|view| serde_json::to_value(view).expect("a view is data")));
+            of.push(name.to_string());
+        }
+        asked.push((g, views));
+        whose.push(of);
+    }
+    let (mut faults, mut several) = (vec![], 0);
+    for (((name, _), of), answers) in graphs().iter().zip(&whose).zip(drawn(&asked)) {
+        for (package, pair) in of.iter().zip(answers.chunks(2)) {
+            several += usize::from(pair[0]["frames"][0]["names"].as_object().is_some_and(|names| names.len() > 1));
+            if ["blocks", "lines"].iter().any(|k| pair[0][k] != pair[1][k]) {
+                let blocks = |page: &Value| page["blocks"].as_object().map(|b| b.keys().cloned().collect::<Vec<_>>());
+                faults.push(format!("{name}: the folder of {package} has {:?}, its name {:?}", blocks(&pair[0]), blocks(&pair[1])));
+            }
+        }
+    }
+    let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} folders have another outline than their names:\n{shown}", faults.len());
+    assert!(several > 20, "{several} folders of several blocks");
+}
+
 /// A place is one in the outline and in the flowchart, though each has blocks the other has not: the flowchart of a block of the
 /// outline is of the code in it, and of a package's own module that holds no code of the package around it. The view keeps the
 /// name, so the way back is to the same block.

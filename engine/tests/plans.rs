@@ -603,8 +603,9 @@ fn a_name_in_focus_is_the_blocks_of_its_code() {
 
 /// A place of the repository and the name of its code are one set of modules, so they name the same blocks (mathematics.md,
 /// "One fine plan, every picture its image", the focus; #497): for every module of every program and every package around
-/// one, whose files hold no other code, the focus the reading of those files starts at (`story::start`), a file for a module
-/// in one of its own and a folder for the rest, is on the blocks the page reads in the name (`blocksNamed`).
+/// one, whose files hold no other code, the focus those files are in the flowchart (`Starts::flowchart`), a file for a module
+/// in one of its own and a folder for the rest, is on the blocks the page reads in the name (`blocksNamed`). The outline has
+/// blocks of its own, and is asked the same in `outlines.rs`.
 #[test]
 fn a_place_starts_at_the_blocks_its_name_names() {
     use atlas_engine::story::{Start, Starts};
@@ -626,7 +627,7 @@ fn a_place_starts_at_the_blocks_its_name_names() {
             if modules.iter().any(|(id, f)| files.contains(f) && !by(name, id)) {
                 return None;
             }
-            match starts.at(&|f: &str| files.contains(f), files.len() == 1) {
+            match starts.flowchart(&|f: &str| files.contains(f), files.len() == 1) {
                 Start::View(view) if !view.focus.is_empty() => Some(view.focus.into_iter().collect()),
                 _ => None,
             }

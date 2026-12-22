@@ -2048,11 +2048,12 @@ what else its module holds.
 
 *One place, two sets of blocks.* The blocks cover what the relation needs: the flowchart's the code, the outline's every end of
 every use. So the own module of a package that holds no code is a block of the outline where a use ends in it (Outline), and no box
-of the flowchart. A place goes over by its name, which the view keeps whichever of the two is drawn. The flowchart reads the name
-as the smallest set of its blocks that holds it: a package's own module without a box is the package around it, which also stands
-for its blocks beside it in the focus, and every other name is itself. The way back needs no inverse, since the name was kept: the
-outline is of the same block. Going over loses the block from sight and never from the view, and the flowchart says in its title
-what it draws.
+of the flowchart. Each reads the name of a package as those of its own blocks that stand in it, and the folder of the package as
+its name. A place goes over by its name, which the view keeps whichever of the two is drawn. The flowchart reads the name as the
+smallest set of its blocks that holds it: a package's own module without a box is the package around it, which also stands for its
+blocks beside it in the focus, and every other name is itself. The way back needs no inverse, since the name was kept: the outline
+is of the same block. Going over loses the block from sight and never from the view, and the flowchart says in its title what it
+draws.
 
 *Opening.* A block that is opened is replaced by the blocks in it, which stand in its frame; the blocks that stay closed are the
 set the quotient is taken by. Every picture is an image of one cut, the finest there is, so the lines with a block closed are the
