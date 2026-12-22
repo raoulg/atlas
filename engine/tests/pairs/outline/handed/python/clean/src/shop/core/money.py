@@ -2,6 +2,7 @@
 
 CURRENCY = "euros"
 VAT = 0.21
+PLACES = 2
 
 
 class Unpriced(Exception):
@@ -11,4 +12,4 @@ class Unpriced(Exception):
 def priced(said: str) -> float:
     if not said:
         raise Unpriced
-    return float(said)
+    return round(float(said), PLACES)

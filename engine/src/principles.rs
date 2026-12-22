@@ -1489,9 +1489,9 @@ fn prophecy(ix: &Index) -> Vec<Finding> {
 
 /// Packages that depend on one another in a cycle. The code quotiented by package is a preorder,
 /// and only where it is a partial order do its packages have layers. Read at every level of the
-/// package quotient the picture draws (`Hierarchy::levels`): the parts of a graph, the packages at the
+/// program (`Hierarchy::levels`): the parts of a graph, the packages at the
 /// top of each part, and the packages under each package, with the package's own module (`pkg$`,
-/// its code in none of them) a block beside them. The blocks, what they use of one another and the
+/// what is written in none of them) a block beside them. The blocks, what they use of one another and the
 /// cycles among them are those of the outline of that level (`outline::Quotient`).
 fn layers(ix: &Index) -> Vec<Finding> {
     let pieces = Pieces::of(ix.g, false);

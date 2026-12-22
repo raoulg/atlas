@@ -986,11 +986,22 @@ const PART: &str = "part:";
 
 /// The blocks a program has already: its parts, the top level of each, what stands in each package, and the classes of a
 /// module beside the module's own code. Each goes by its id, a part by `part:` and its name.
+///
+/// They are the blocks the flowchart draws (`flow::units`), and beside them the own module of a package (`pkg$`) that holds no
+/// code and in which a use starts or ends: a value it writes, a name it hands on, an import that names no more than the package.
+/// The flowchart draws code, and an outline the uses, so the blocks of a level cover every end of every use in their place.
 pub struct Hierarchy<'g> {
     g: &'g Graph,
     units: Units,
     /// The modules of the program's own, each with its part.
     modules: Vec<(&'g Node, String)>,
+    /// The packages whose own module holds no code and is an end of a use, each with whether a use of no test ends there.
+    bare: HashMap<&'g str, bool>,
+}
+
+/// Every unit, of the top of each part and below.
+fn all(units: &Units) -> impl Iterator<Item = &String> {
+    units.tops.iter().flat_map(|(_, tops)| tops).chain(units.kids.values().flatten())
 }
 
 /// The last name of an id, and `pkg$` as the package itself.
@@ -1010,17 +1021,30 @@ fn blocks<'i>(ids: impl IntoIterator<Item = &'i String>) -> Vec<Block> {
 
 impl<'g> Hierarchy<'g> {
     pub fn of(g: &'g Graph) -> Hierarchy<'g> {
-        let units = flow::units(g);
+        let code = g.own_code(false);
+        let mut ends: HashMap<&str, bool> = HashMap::new();
+        for u in g.dependences(true).iter().filter(|u| u.src != u.dst) {
+            for end in [u.src, u.dst] {
+                *ends.entry(end).or_default() |= code.contains_key(u.src) && code.contains_key(u.dst);
+            }
+        }
+        let units = flow::units_beside(g, &|module| ends.contains_key(module));
+        let drawn = flow::units(g);
+        let known: HashSet<&String> = all(&drawn).collect();
+        let bare = all(&units).filter(|u| !known.contains(u)).filter_map(|u| ends.get_key_value(u.strip_suffix('$')?));
+        let bare = bare.map(|(module, own)| (*module, *own)).collect();
         let first = units.tops.first().map_or("", |(part, _)| part.as_str());
         let part = |n: &Node| if n.part.is_empty() { first.to_string() } else { n.part.clone() };
         let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| (n, part(n))).collect();
-        Hierarchy { g, units, modules }
+        Hierarchy { g, units, modules, bare }
     }
 
-    /// Every level the picture draws: the parts beside one another, the top level of each part, and what stands in each
-    /// package.
+    /// Every level of the program: the parts beside one another, the top level of each part, and what stands in each package.
     pub fn levels(&self) -> Vec<Blocks> {
-        let level = |of: &str, held: Vec<Block>| Blocks::new(of, held, vec![], false);
+        let level = |of: &str, mut held: Vec<Block>| {
+            held.retain(|b| b.holds.iter().all(|id| !self.is_bare(id) || self.counts(id, false)));
+            Blocks::new(of, held, vec![], false)
+        };
         let parts = (self.units.tops.len() > 1).then(|| level("", self.parts()));
         let tops = self.units.tops.iter().map(|(part, tops)| level(part, blocks(tops)));
         let kids = self.units.kids.iter().map(|(u, kids)| level(u, blocks(kids)));
@@ -1039,9 +1063,17 @@ impl<'g> Hierarchy<'g> {
         Block { name: id.to_string(), holds: heads.into_iter().map(str::to_string).collect() }
     }
 
+    /// Whether `id` is the own module of a package that holds no code.
+    fn is_bare(&self, id: &str) -> bool {
+        id.strip_suffix('$').is_some_and(|own| self.bare.contains_key(own))
+    }
+
     /// Whether what stands in `id` counts: a module that is no test, or any module where `tests` are asked for. A class counts as
-    /// its module does.
+    /// its module does, and a module that holds no code by the uses that end in it.
     fn counts(&self, id: &str, tests: bool) -> bool {
+        if id.strip_suffix('$').and_then(|own| self.bare.get(own)).is_some_and(|used| !used && !tests) {
+            return false;
+        }
         let class = self.g.node(id).filter(|n| n.kind == NodeKind::Class);
         let own = class.map(|n| n.module.as_str()).or_else(|| id.strip_suffix('$'));
         self.modules.iter().any(|(n, _)| (tests || !n.test) && own.map_or_else(|| stands_in(&n.id, id), |own| own == n.id))
@@ -1105,7 +1137,7 @@ impl<'g> Hierarchy<'g> {
     /// The blocks a folder holds, by whether a file lies in it: the coarsest wholly inside it, and what is in it where that
     /// is one; the outermost level where the folder holds all of the program or none of it.
     pub fn folder(&self, lies: &dyn Fn(&str) -> bool) -> Blocks {
-        let held = Starts::of(self.g).held(lies);
+        let held = self.held(lies);
         match held.as_slice() {
             [] => self.top(),
             [(part, ids, whole)] if *whole || ids.is_empty() => match self.units.tops.len() {
@@ -1131,6 +1163,37 @@ impl<'g> Hierarchy<'g> {
                     around
                 }
             }
+        }
+    }
+
+    /// What of the program a folder holds, for each part it holds code of: the coarsest blocks of the part wholly inside it, and
+    /// whether they are all of the part. They are those the flowchart finds there (`Starts::held`), with the own modules of
+    /// packages that it does not draw.
+    fn held(&self, lies: &dyn Fn(&str) -> bool) -> Vec<(String, Vec<String>, bool)> {
+        let modules: HashSet<&str> = self.modules.iter().filter(|(n, _)| lies(&n.file)).map(|(n, _)| n.id.as_str()).collect();
+        let own = |(part, drawn, whole): (String, Vec<String>, bool)| {
+            let tops = self.units.tops.iter().find(|(name, _)| *name == part).map_or(&[][..], |(_, tops)| tops);
+            let code = |u: &str| self.is_bare(u) || drawn.iter().any(|d| stands_in(d, u) || stands_in(u, d));
+            let mut held: Vec<String> = vec![];
+            let mut open: Vec<&String> = tops.iter().rev().collect();
+            while let Some(u) = open.pop() {
+                if !self.lies_in(u, &modules) {
+                    open.extend(self.units.kids.get(u).into_iter().flatten().rev());
+                } else if code(u) {
+                    held.push(u.clone());
+                }
+            }
+            let whole = whole && tops.iter().all(|u| !self.is_bare(u) || !self.counts(u, false) || held.contains(u));
+            (part, held, whole)
+        };
+        Starts::of(self.g).held(lies).into_iter().map(own).collect()
+    }
+
+    /// Whether the unit `u` is wholly made of `modules`: each unit in it is, or it is one of them.
+    fn lies_in(&self, u: &str, modules: &HashSet<&str>) -> bool {
+        match self.units.kids.get(u) {
+            Some(kids) => kids.iter().all(|k| self.lies_in(k, modules)),
+            None => modules.contains(u.strip_suffix('$').unwrap_or(u)),
         }
     }
 
@@ -1216,8 +1279,7 @@ impl<'g> Hierarchy<'g> {
     /// block has, or two have, is refused with the names there are.
     fn find(&self, name: &str) -> Result<String, String> {
         let tops = &self.units.tops;
-        let units: BTreeSet<&str> =
-            tops.iter().flat_map(|(_, tops)| tops).chain(self.units.kids.values().flatten()).map(String::as_str).collect();
+        let units: BTreeSet<&str> = all(&self.units).map(String::as_str).collect();
         // a module is a package or a block, and a package the picture passes through is found by what stands in it
         let known = |id: &str| units.iter().any(|u| stands_in(u, id)) || self.modules.iter().any(|(n, _)| n.id == id);
         if known(name) {
