@@ -1,0 +1,6 @@
+[project]
+name = "post"
+version = "0.1.0"
+
+[project.scripts]
+post = "post.desk.counter:main"

@@ -20,6 +20,7 @@ pub mod lang;
 pub mod language;
 pub mod model;
 pub mod options;
+pub mod outline;
 pub mod parts;
 pub mod paths;
 pub mod places;
