@@ -2989,7 +2989,11 @@ const kindCode = () => {
   const key = `${SIDE}|${V.kind}|${V.part}`;
   if (!kindCodes.has(key)) {
     const runs = new Set(), around = new Set();
-    for (const e of overviewEntries()) for (const id of [e.id, ...reach(e.id, null, e.id).nodes]) { runs.add(id); for (let i = id; i; i = i.includes(".") ? i.slice(0, i.lastIndexOf(".")) : "") around.add(i); }
+    for (const e of overviewEntries()) for (const id of [e.id, ...reach(e.id, null, e.id).nodes]) {
+      runs.add(id);
+      // what a function stands in: its class by its own name, and its module, which a method written outside its class's module does not name
+      for (const at of [id, byId.get(id)?.module || ""]) for (let i = at; i; i = i.includes(".") ? i.slice(0, i.lastIndexOf(".")) : "") around.add(i);
+    }
     kindCodes.set(key, {runs, around});
   }
   return kindCodes.get(key);
