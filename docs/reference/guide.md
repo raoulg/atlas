@@ -80,12 +80,16 @@ Read it from left to right:
 - **Shift-click a package** in the overview to focus on it: the picture keeps the packages
   in focus with what they take on the left and what they give on the right, and the
   rest of the code as one box on either side. A library is one box until you click it, and
-  so are the project's own types that are shared at one place, as in the overview. A folder
-  opens this way, on the command line and in Studio's file tree: on the packages it holds,
-  or on the module its scripts run. Click the rest to open it into the
-  packages that hand the focus data or take data from it, and click one of those to add
+  so are the project's own types that are shared at one place, as in the overview. In a
+  focus, shift-click a package inside it to narrow the focus to that package, the only
+  package in it to let it go, and one of the rest to add it. Click the rest to open it into
+  the packages that hand the focus data or take data from it, and click one of those to add
   it to the focus. The state bar names the packages around the focus, the most exchanged
   first, to add with one click.
+- **A folder opens on what it holds**, on the command line and in Studio's file tree: in
+  focus on its packages, or on the module its scripts run. A folder that is one part of a
+  repository of several (a `backend` beside a `frontend`) opens on that part, and a folder
+  whose one package defines types and no function on the overview, pointed at its box.
 - **A vermilion dot in a corner is a finding** of `atlas-code check` (below) about that box, pill
   or route: hover the dot for what Atlas sees there and the question it asks. The dot sits
   inside its box, so findings move no box and no line. Atlas's own picture has none.
