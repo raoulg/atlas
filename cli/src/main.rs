@@ -263,7 +263,8 @@ enum Cmd {
     ///
     /// The packages of a repository, or of a folder in it, in the order they use one another: each with the names the others
     /// reach it by, how much of it they run, what starts in it and what it touches of the world. Packages that use one another
-    /// round are named, with the link that runs back.
+    /// round are named, with the thinnest link first and where it is written. A level of one package is that package, opened; of
+    /// more than 15 blocks each is a line: what it is for and how much of it the others use.
     Outline {
         /// Repository root, a folder or file in it, or a git URL; default: the current directory
         ///

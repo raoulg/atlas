@@ -220,14 +220,20 @@ steps take what it gives straight from the entry, and clicking the entry shows t
 ## Outline: a program in blocks that say what they are for
 
 `atlas-code outline` answers, for a program you do not know, what each package is for, what it offers
-and what uses what. The blocks stand in the order they use one another, each with the first line its
-author wrote about it, the names others reach it by with how often each is used, how many of its
+and what uses what. The blocks stand in the order they use one another, each with the first sentence
+its author wrote about it, the names others reach it by with how often each is used, how many of its
 functions are used from outside, what starts in it, what it touches of the world and what it uses.
 Packages that use one another round are named, with the link that has the least in it first and where
-it is written. A folder is read with its program, the rest of which is one block around it; `--of
-<name, id or folder>` opens a block, down to the classes of one module. `--json` gives every name with who uses
-it, and `--mermaid` a flowchart a page of documentation can hold. What counts as a use, and what an
-outline is, is in [mathematics.md](mathematics.md).
+it is written. A folder is read with its program, the rest of which is one block around it, named by
+the packages that use the folder or are used by it. Where a program is one package beside its tests,
+the outline opens that package and says so.
+
+An outline ends with the way on: `--of <name, id or folder>` opens a block, down to the classes of one
+module, and it names the block that holds the most. More than 15 blocks are no longer one look, so of
+those the text says the order, the cycles, and of each block a line: what it is for and how much of it
+the others use. `--json` gives every name with who uses it, and `--mermaid` a flowchart a page of
+documentation can hold. What counts as a use, and what an outline is, is in
+[mathematics.md](mathematics.md).
 
 ## Check: the picture as a list of questions
 

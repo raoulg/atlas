@@ -28,6 +28,14 @@ pub enum Ink {
     Quiet,
 }
 
+/// The space no line breaks at.
+const TOGETHER: char = '\u{a0}';
+
+/// `words` as one word to whoever wraps a line: a name and its number.
+pub(crate) fn together(words: &str) -> String {
+    words.replace(' ', &TOGETHER.to_string())
+}
+
 /// How a report looks: what each piece is wrapped in, and the width its lines wrap at.
 pub struct Look {
     pub ink: fn(Ink, &str) -> String,
@@ -45,7 +53,7 @@ impl Look {
     }
 
     /// `text` in `ink`, starting at column `start` and wrapped onto lines that start at column
-    /// `indent`.
+    /// `indent`. Words with a no-break space between them stay on one line (`together`).
     pub(crate) fn wrapped(&self, ink: Ink, text: &str, start: usize, indent: usize) -> String {
         let mut lines = vec![];
         let mut line = String::new();
@@ -64,6 +72,6 @@ impl Look {
             col += w;
         }
         lines.push(line);
-        lines.iter().map(|l| self.paint(ink, l)).collect::<Vec<_>>().join(&format!("\n{}", " ".repeat(indent)))
+        lines.iter().map(|l| self.paint(ink, &l.replace(TOGETHER, " "))).collect::<Vec<_>>().join(&format!("\n{}", " ".repeat(indent)))
     }
 }

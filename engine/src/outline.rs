@@ -7,7 +7,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::flow::{self, Units};
-use crate::look::{Ink, Look};
+use crate::look::{together, Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
 use crate::story::Starts;
 
@@ -24,6 +24,7 @@ pub struct Block {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blocks {
     of: String,
+    asked: String,
     blocks: Vec<Block>,
     rest: Option<Block>,
     tests: bool,
@@ -44,12 +45,17 @@ impl Blocks {
         blocks.retain(|b| !b.holds.is_empty());
         apart(&mut blocks);
         let rest = blocks.pop_if(|_| around);
-        Blocks { of: of.to_string(), blocks, rest, tests }
+        Blocks { of: of.to_string(), asked: String::new(), blocks, rest, tests }
     }
 
     /// The place the blocks stand in, a part or a unit of the picture; empty where they are the parts of the program.
     pub fn of(&self) -> &str {
         &self.of
+    }
+
+    /// The place that was asked of, by its name, where it holds one block alone and `of` is that block, opened.
+    pub fn asked(&self) -> &str {
+        &self.asked
     }
 
     /// The blocks, but for the rest of the program.
@@ -104,6 +110,9 @@ pub struct Outline {
     pub program: String,
     /// The place in it the blocks stand in (`Blocks::of`).
     pub of: String,
+    /// The place that was asked of, where it holds one block alone and that is the one opened (`Blocks::asked`).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub asked: String,
     /// The blocks from the top of the order down, the rest of the program first.
     pub blocks: Vec<Outlined>,
     pub lines: Vec<Line>,
@@ -111,6 +120,10 @@ pub struct Outline {
     /// in one layer. The rest of the program is in none.
     pub layers: Vec<Vec<String>>,
     pub cycles: Vec<Cycle>,
+    /// The way on: of the blocks that hold blocks, the one that holds the most, as `Hierarchy::inside` takes it. None where no
+    /// block holds any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -120,7 +133,10 @@ pub struct Outlined {
     /// It is the rest of the program, around the place that is asked of.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rest: bool,
-    /// The first line its author wrote about it.
+    /// Of the rest of the program, what uses one of the blocks or is used by one (`Pieces::beside`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub packages: Vec<Block>,
+    /// What it is for, in its author's words (`Node::doc`).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub doc: String,
     pub interface: Vec<Name>,
@@ -163,7 +179,7 @@ pub struct Ways {
     pub labels: Vec<String>,
 }
 
-/// A kind of place of the world a block's code touches, with those places.
+/// A kind of place of the world a block's code touches, with those places: the kind as a whole where the code names none.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Kind {
     pub kind: String,
@@ -315,6 +331,19 @@ impl<'g> Pieces<'g> {
             .flat_map(|((a, _), uses)| uses.iter().map(|u| (*a, u)))
             .filter_map(|(a, u)| Some((a, run(u).filter(own)?.id.as_str())))
             .collect()
+    }
+
+    /// The packages of the rest of the program that use one of the blocks or are used by one, each by the least of its name that
+    /// tells it apart, from the blocks too.
+    pub(crate) fn beside(&self, asked: &Blocks) -> Vec<Block> {
+        let around = blocks(asked.rest.iter().flat_map(|rest| &rest.holds));
+        let inner = Block { name: String::new(), holds: asked.blocks.iter().flat_map(|b| b.holds.clone()).collect() };
+        let q = self.by(around.iter().chain([&inner]).collect());
+        let met: BTreeSet<usize> = q.lines.keys().filter(|(a, b)| (*a).max(*b) == around.len()).map(|(a, b)| *a.min(b)).collect();
+        let mut near: Vec<Block> = met.into_iter().map(|i| around[i].clone()).chain(asked.blocks.iter().cloned()).collect();
+        apart(&mut near);
+        near.truncate(near.len() - asked.blocks.len());
+        near
     }
 
     /// The quotient of the uses by `blocks`: a piece stands in the block that names the innermost of its frames.
@@ -480,6 +509,8 @@ impl Outline {
         let border = asked.rest.as_ref().map(|_| 0);
         let q = pieces.by(asked.rest.iter().chain(&asked.blocks).collect());
         let node = |id: &str| pieces.nodes.get(id).copied();
+        // the caller that names a place is no test, which names it for itself
+        let own = |id: &str| asked.tests || !node(id).is_some_and(|n| model::test_code(n, node));
         let name = |b: usize| q.blocks[b].name.clone();
 
         // what each use names in the block it crosses into
@@ -523,8 +554,9 @@ impl Outline {
                 name: name(b),
                 holds: q.blocks[b].holds.clone(),
                 rest: border == Some(b),
+                packages: if border == Some(b) { pieces.beside(asked) } else { vec![] },
                 doc: match q.blocks[b].holds.as_slice() {
-                    [one] => node(one.trim_end_matches('$')).map_or(String::new(), |n| n.doc.clone()),
+                    [one] if border != Some(b) => node(one.trim_end_matches('$')).map_or(String::new(), |n| n.doc.clone()),
                     _ => String::new(),
                 },
                 interface,
@@ -534,9 +566,16 @@ impl Outline {
                     functions: runs[b].iter().map(|f| f.to_string()).collect(),
                 },
                 entries: entries(&held[b]),
-                touches: touches(&held[b]),
+                touches: touches(&held[b], &own),
             }
         };
+
+        let program = Hierarchy::of(g);
+        let mut most: Vec<(usize, &Block)> = (0..q.blocks.len())
+            .filter(|b| border != Some(*b))
+            .map(|b| (held[b].iter().filter(|n| is_function(n)).count(), q.blocks[b]))
+            .collect();
+        most.sort_by_key(|(functions, _)| std::cmp::Reverse(*functions));
 
         let rounds = q.cycles(border);
         let layers = q.layers(&rounds, border);
@@ -553,6 +592,8 @@ impl Outline {
         Outline {
             program: g.root.clone(),
             of: asked.of.clone(),
+            asked: asked.asked.clone(),
+            next: most.iter().find_map(|(_, b)| program.way_into(b)),
             blocks: order.iter().map(|b| outlined(*b)).collect(),
             lines: lines
                 .iter()
@@ -636,13 +677,25 @@ fn entries(held: &[&Node]) -> Vec<Ways> {
     out
 }
 
-/// The places of the world `held` touches, by their kind, the kind touched most first.
-fn touches(held: &[&Node]) -> Vec<Kind> {
+/// The places of the world `held` touches, by their kind, the kind touched most first, and as a whole where the program names none.
+/// A place only a test names is none of theirs (`own` says which callers count): the code that is handed it touches its kind.
+fn touches(held: &[&Node], own: &dyn Fn(&str) -> bool) -> Vec<Kind> {
     let mut by: BTreeMap<String, (usize, BTreeSet<String>)> = BTreeMap::new();
-    for at in held.iter().flat_map(|n| &n.touches).map(|t| t.drawn()).filter(|at| !at.test) {
-        let (times, places) = by.entry(at.place.kind().to_string()).or_default();
+    for t in held.iter().flat_map(|n| &n.touches) {
+        let at = t.drawn();
+        if at.test {
+            continue;
+        }
+        let kind = at.place.kind().to_string();
+        let named = t.by.is_empty() || t.by.iter().any(|both| both.names().all(own));
+        let (times, places) = by.entry(kind.clone()).or_default();
         *times += 1;
-        places.insert(at.place.label);
+        if named {
+            places.insert(if at.place.whole() { kind } else { at.place.label });
+        }
+    }
+    for (kind, (_, places)) in by.iter_mut().filter(|(_, (_, places))| places.is_empty()) {
+        places.insert(kind.clone());
     }
     let mut out: Vec<(usize, Kind)> =
         by.into_iter().map(|(kind, (times, places))| (times, Kind { kind, places: places.into_iter().collect() })).collect();
@@ -652,6 +705,9 @@ fn touches(held: &[&Node]) -> Vec<Kind> {
 
 // ---------- the answer as text, and as a diagram ----------
 
+/// How many blocks a reader oversees at a glance. Above it the text says of each block only what it is for and how much of it the
+/// others use.
+pub const GLANCE: usize = 15;
 /// How many names a block's interface says, the rest of them as a count.
 const NAMES: usize = 5;
 /// Where the words of a line about a block start, after what the line says.
@@ -662,7 +718,7 @@ const LINKS: usize = 4;
 impl Outline {
     /// The outline as text a person reads at a glance: the blocks as they stand above one another, the cycles among them, and
     /// each block with what it is for, what it offers, how much of it is used from outside, what starts in it, what it touches
-    /// and what it uses.
+    /// and what it uses; of more blocks than `GLANCE`, a line each. It ends with the way on.
     pub fn text(&self, look: &Look) -> String {
         let title = if self.of.is_empty() { &self.program } else { &self.of };
         let inner = self.blocks.iter().filter(|b| !b.rest).count();
@@ -676,7 +732,10 @@ impl Outline {
             _ => "Each uses only what stands below it, but for those that use one another (⇄).",
         };
         let mut out = format!("{} · {inner} block{plural}\n", look.paint(Ink::Part, title));
-        out += &format!("{}\n", look.wrapped(Ink::Quiet, format!("{order} A number counts uses.").trim(), 0, 0));
+        let opened =
+            if self.asked.is_empty() { String::new() } else { format!("The one block of {} that is no test code, opened.", self.asked) };
+        let said = [opened.as_str(), order, "A number counts uses."].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        out += &format!("{}\n", look.wrapped(Ink::Quiet, &said, 0, 0));
         if self.layers.len() > 1 || !self.cycles.is_empty() {
             out += "\n";
             for layer in &self.layers {
@@ -698,19 +757,54 @@ impl Outline {
                 out += &format!("  + {}\n", c.links.len() - LINKS);
             }
         }
-        for b in &self.blocks {
+        let brief = inner > GLANCE;
+        for b in self.blocks.iter().filter(|b| b.rest || !brief) {
             out += &format!("\n{}", look.paint(Ink::Part, &b.name));
-            let about = if b.rest { few(b.holds.iter().map(|h| last_name(h)).collect(), 12) } else { b.about() };
+            let about = if b.rest { b.around() } else { b.doc.clone() };
             if !about.is_empty() {
                 out += &format!(" · {}", look.wrapped(Ink::Text, &about, b.name.chars().count() + 3, 2));
             }
             out += "\n";
-            for (what, words) in self.lines_about(b) {
+            for (what, words) in self.lines_about(b, if brief { NAMES } else { GLANCE }) {
                 let what = look.paint(Ink::Quiet, &format!("{what:<width$}", width = WORDS - 2));
                 out += &format!("  {what}{}\n", look.wrapped(Ink::Text, &words, WORDS, WORDS));
             }
         }
+        if brief {
+            out += &self.briefly(look);
+        }
+        out + "\n" + &look.wrapped(Ink::Quiet, &self.way_on(), 0, 0) + "\n"
+    }
+
+    /// Each block on a line: its name, how much of it the others use, and what it is for.
+    fn briefly(&self, look: &Look) -> String {
+        let blocks: Vec<&Outlined> = self.blocks.iter().filter(|b| !b.rest).collect();
+        let used = |b: &Outlined| format!("{} of {}", b.open.used, b.open.of);
+        let widest = |said: &dyn Fn(&Outlined) -> usize| blocks.iter().map(|b| said(b)).max().unwrap_or(0);
+        let (names, numbers) = (widest(&|b| b.name.chars().count()), widest(&|b| used(b).chars().count()));
+        let mut out =
+            format!("\n{}\n\n", look.wrapped(Ink::Quiet, "Each with how many of its functions the others use, and what it is for:", 0, 0));
+        for b in blocks {
+            let (name, used) = (format!("{:<names$}", b.name), format!("{:>numbers$}", used(b)));
+            let at = names + numbers + 6;
+            let line = format!(
+                "  {}  {}  {}",
+                look.paint(Ink::Part, &name),
+                look.paint(Ink::Count, &used),
+                look.wrapped(Ink::Text, &b.doc, at, at)
+            );
+            out += &format!("{}\n", line.trim_end());
+        }
         out
+    }
+
+    /// Where a reader goes from here.
+    fn way_on(&self) -> String {
+        let open = self.next.as_ref().map(|name| {
+            let name = if name.contains(' ') { format!("'{name}'") } else { name.clone() };
+            format!("{} opens the block that holds the most. ", together(&format!("--of {name}")))
+        });
+        format!("{}--json gives every name, who uses it and how often.", open.unwrap_or_default())
     }
 
     /// The blocks of a layer beside one another, those of a cycle joined.
@@ -718,26 +812,26 @@ impl Outline {
         let mut said: Vec<String> = vec![];
         for b in layer {
             match self.cycles.iter().find(|c| c.blocks.contains(b)) {
-                Some(c) if c.blocks[0] == *b => said.push(c.blocks.join(" ⇄ ")),
+                Some(c) if c.blocks[0] == *b => said.push(c.blocks.iter().map(|b| together(b)).collect::<Vec<_>>().join(" ⇄ ")),
                 Some(_) => {}
-                None => said.push(b.clone()),
+                None => said.push(together(b)),
             }
         }
         said.join(", ")
     }
 
-    /// What there is to say of a block, line by line; of the rest of the program, what it uses.
-    fn lines_about(&self, b: &Outlined) -> Vec<(&'static str, String)> {
+    /// What there is to say of a block, line by line; of the rest of the program, what it uses, the first `most` of it.
+    fn lines_about(&self, b: &Outlined, most: usize) -> Vec<(&'static str, String)> {
         let joined = |words: Vec<String>| words.join(", ");
         let mut uses: Vec<&Line> = self.lines.iter().filter(|l| l.from == b.name).collect();
         uses.sort_by_key(|l| std::cmp::Reverse(l.uses));
-        let uses = joined(uses.iter().map(|l| format!("{} {}", l.to, l.uses)).collect());
+        let uses = few(uses.iter().map(|l| together(&format!("{} {}", l.to, l.uses))).collect(), most);
         let own = || {
             vec![
-                ("offers", few(b.interface.iter().map(|n| format!("{} {}", n.said(), n.uses)).collect(), NAMES)),
+                ("offers", few(b.interface.iter().map(|n| together(&format!("{} {}", n.said(), n.uses))).collect(), NAMES)),
                 ("used", b.open.said()),
-                ("entries", joined(b.entries.iter().map(Ways::said).collect())),
-                ("touches", joined(b.touches.iter().map(Kind::said).collect())),
+                ("entries", joined(b.entries.iter().map(|w| together(&w.said())).collect())),
+                ("touches", joined(b.touches.iter().map(|k| together(&k.said())).collect())),
             ]
         };
         let mut out = if b.rest { vec![] } else { own() };
@@ -753,7 +847,8 @@ impl Outline {
         let plain = |s: &str| s.replace('#', "#35;").replace('"', "#quot;").replace('<', "#lt;").replace('>', "#gt;");
         let mut out = "flowchart TD\n".to_string();
         for (i, b) in self.blocks.iter().enumerate() {
-            let names = if b.rest { b.holds.iter().map(|h| last_name(h)).collect() } else { b.interface.iter().map(Name::said).collect() };
+            let names =
+                if b.rest { b.packages.iter().map(|p| p.name.clone()).collect() } else { b.interface.iter().map(Name::said).collect() };
             let entries = b.entries.iter().map(Ways::said).collect::<Vec<_>>().join(", ");
             let used = Some(b.open.said()).filter(|said| !said.is_empty()).map_or(String::new(), |said| format!("used: {said}"));
             let about = if b.rest { vec![few(names, NAMES)] } else { vec![few(names, NAMES), used, entries] };
@@ -778,7 +873,7 @@ impl Outline {
 fn few(names: Vec<String>, most: usize) -> String {
     match names.len().saturating_sub(most) {
         0 | 1 => names.join(", "),
-        more => format!("{}, + {more}", names[..most].join(", ")),
+        more => format!("{}, {}", names[..most].join(", "), together(&format!("+ {more}"))),
     }
 }
 
@@ -791,12 +886,12 @@ fn listed(names: &[String]) -> String {
 }
 
 impl Outlined {
-    /// What its author wrote it is for; `…` where the line stops in the middle of a sentence, which a line as long as its file is
-    /// wide does.
-    fn about(&self) -> String {
-        const WIDE: usize = 60;
-        let ends = self.doc.ends_with(['.', '!', '?']) || self.doc.chars().count() < WIDE;
-        format!("{}{}", self.doc, if ends { "" } else { " …" })
+    /// The rest of the program by what of it uses the blocks or is used by them.
+    fn around(&self) -> String {
+        match self.packages.as_slice() {
+            [] => "nothing of it uses these blocks, or is used by them".to_string(),
+            near => few(near.iter().map(|p| together(&p.name)).collect(), 12),
+        }
     }
 }
 
@@ -837,7 +932,7 @@ impl Kind {
     /// The kind, with the place where it is one: `Process(gh)`.
     fn said(&self) -> String {
         match self.places.as_slice() {
-            [one] if one.starts_with(&self.kind) => one.clone(),
+            [one] if one.starts_with(&self.kind) || one.starts_with("File(") => one.clone(),
             [one] => format!("{}({one})", self.kind),
             _ => self.kind.clone(),
         }
@@ -917,7 +1012,33 @@ impl<'g> Hierarchy<'g> {
             _ => ("", self.parts()),
         };
         held.retain(|b| b.holds.iter().any(|id| self.counts(id, false)));
-        Blocks::new(of, held, vec![], false)
+        self.through(of, held, vec![], false)
+    }
+
+    /// `held` as the blocks of the place `of`, `rest` around them. A place that holds one block alone says no more than that block
+    /// does, so it is passed through to the first place that holds several, as the hierarchy passes through an only child: a
+    /// package beside its tests.
+    fn through(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
+        let (mut at, mut held) = (of.to_string(), held);
+        while let [only] = held.as_slice() {
+            let mut inner = self.opened(&only.name);
+            inner.retain(|b| b.holds.iter().any(|id| self.counts(id, tests)));
+            if inner.is_empty() || matches!(inner.as_slice(), [own] if own.name.trim_end_matches('$') == only.name.trim_end_matches('$')) {
+                break;
+            }
+            (at, held) = (only.name.clone(), inner);
+        }
+        let asked = if at == of { "" } else { Some(of).filter(|of| !of.is_empty()).unwrap_or(&self.g.root) };
+        Blocks { asked: asked.to_string(), ..Blocks::new(&at, held, rest, tests) }
+    }
+
+    /// What `inside` takes to open the block `b`, its name or else its id; none where it holds no blocks of its own, or is no block
+    /// of the hierarchy.
+    fn way_into(&self, b: &Block) -> Option<String> {
+        let part = self.units.tops.iter().map(|(part, _)| part).find(|part| self.units.tops.len() > 1 && self.part(part).holds == b.holds);
+        let id = part.or(if let [one] = b.holds.as_slice() { Some(one) } else { None })?;
+        let inside = self.inside(id).is_ok_and(|inside| inside.blocks.len() > 1);
+        [&b.name, id].into_iter().find(|name| inside && self.find(name).as_ref() == Ok(id)).cloned()
     }
 
     /// The blocks inside the block `name`, a part, a package or a module, by its id or by a name no other block has, with the
@@ -1010,7 +1131,33 @@ impl<'g> Hierarchy<'g> {
             }
         }
         rest.retain(|u| self.counts(u, tests));
-        Blocks::new(of, held, rest, tests)
+        self.through(of, held, rest, tests)
+    }
+
+    /// That `name` is a piece of the program that holds no blocks, a class or a function, and where it stands; none where the
+    /// program has none of that name.
+    fn holds_none(&self, name: &str) -> Option<String> {
+        let ends = format!(".{name}");
+        let code = self.g.own_code(true);
+        let goes_by = |n: &&Node| n.kind != NodeKind::Module && (n.id == name || n.id.ends_with(&ends));
+        let mut pieces: Vec<&Node> = code.values().copied().filter(goes_by).collect();
+        if pieces.iter().any(|n| self.counts(&n.module, false)) {
+            pieces.retain(|n| self.counts(&n.module, false));
+        }
+        let what = |n: &Node| match n.kind {
+            NodeKind::Class => "class",
+            NodeKind::Method => "method",
+            _ => "function",
+        };
+        let (first, more) = pieces.split_first()?;
+        let others = more.iter().map(|n| format!("a {} in `{}`", what(n), n.module)).collect::<Vec<_>>();
+        let also = if others.is_empty() { String::new() } else { format!(" The name is also {}.", listed(&others)) };
+        Some(format!(
+            "`{name}` is a {} and holds no blocks: it stands in `{}`, which `--of {}` opens.{also}",
+            what(first),
+            first.module,
+            first.module
+        ))
     }
 
     /// The block `name` stands for: the id it is, else the one block that goes by it. A name no block has, or two have, is
@@ -1037,6 +1184,7 @@ impl<'g> Hierarchy<'g> {
         }
         match by_name.as_slice() {
             [one] => Ok(one.to_string()),
+            [] if self.holds_none(name).is_some() => Err(self.holds_none(name).unwrap_or_default()),
             [] => {
                 let top: Vec<String> = self.top().blocks.into_iter().map(|b| b.name).collect();
                 let more: BTreeSet<String> =

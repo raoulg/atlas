@@ -452,6 +452,11 @@ impl Place {
             kind => kind,
         }
     }
+
+    /// Whether the code names no place of its kind, so that this is the kind as a whole: the disk, the screen.
+    pub fn whole(&self) -> bool {
+        ["w:Disk:in", "w:Disk:out", "w:open:process"].contains(&self.id.as_str()) || self.id.strip_prefix("w:") == Some(self.kind())
+    }
 }
 
 fn place(id: String, label: String, short: String, glyph: &'static str) -> Place {
