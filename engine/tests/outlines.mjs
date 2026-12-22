@@ -14,7 +14,7 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set((view.open || {})[k] || []);
     const {frames, blocks, lines, tests} = M.outlineOf();
     const said = k => (blocks.has(k) ? blocks.get(k).holds.join("+") : `opened ${frames.get(k).id}`);
-    const one = ({doc, interface: names, open, entries, touches, rest}) => ({doc, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest});
+    const one = ({doc, interface: names, open, entries, touches, rest, packages}) => ({doc, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest, packages: packages || []});
     return {
       tests,
       blocks: Object.fromEntries([...blocks].map(([k, b]) => [said(k), one(b)])),

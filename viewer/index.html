@@ -2088,7 +2088,7 @@ const packageOfFocus = () => {
 const outlineTitle = O => {
   const {asked, through} = O.place, names = [...V.focus].map(n => n.replace(/^cls:/, "")).sort(), whole = packageOfFocus();
   if (whole) return lastName(whole);
-  if (asked) return names.length ? names.map(lastName).join(", ") : V.part;
+  if (asked) return [names.length ? names.map(lastName).join(", ") : V.part, ...through.slice(1).map(lastBlock)].join(" › ");
   return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
 };
 const lastBlock = id => (id.startsWith("part:") ? id.slice(5) : lastName(id));
@@ -2159,6 +2159,8 @@ const blockCard = (b, title) => {
   if (b.open.of) d.append(html("div", "at", `${b.open.used} of ${b.open.of} used from outside`));
   return d;
 };
+// where a name an outline says is found in the code: a constant or an alias is no piece of the graph, and stands in its module
+const whereOf = n => (n.kind ? n.id : n.id.slice(0, n.id.lastIndexOf(".")));
 // a block in the inspector, whole: what the card has no room for
 function selectBlock(b, title) {
   const named = k => (k === REST ? LABEL.rest : OUTLINE.cards.get(k)?.title || k);
@@ -2172,14 +2174,14 @@ function selectBlock(b, title) {
   if (b.id) insp.appendChild(html("div", "path", b.id.replace(/^part:/, "")));
   if (b.doc) insp.appendChild(html("p", "doc", b.doc));
   const buttons = html("div", "links"), button = (text, what, act) => { const x = html("button", "fn", text); x.title = what; x.onclick = act; buttons.appendChild(x); };
-  if (b.rest) for (const h of b.holds) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
+  if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
   else {
     button("its flowchart", "what flows in it: the same place in the Flowchart (shift-click the block)", () => toFlowchart(b.id));
     if (b.opens) button("its outline alone", "the blocks in it, with the rest of the program around them", () => { if (b.id.startsWith("part:")) { V.part = b.id.slice(5); V.focus.clear(); entrySel.value = "part:" + V.part; } else V.focus = new Set([b.id]); plaatFit = true; render(); });
   }
   insp.appendChild(section(b.rest ? "holds" : "open", b.rest ? b.holds.length : null, buttons));
   const names = html("div", "links");
-  for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(n.id); names.appendChild(x); }
+  for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
   insp.appendChild(section("offers", b.interface.length, names));
   if (b.open.of) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
   for (const w of b.entries) insp.appendChild(section(startsSaid(w).replace(/^\d+ /, ""), w.labels.length, words(w.labels)));
@@ -2195,7 +2197,7 @@ function selectLine(L, a, b) {
   insp.appendChild(html("h1", "name", `${a} → ${b}`));
   insp.appendChild(html("div", "path", `${times(L.uses, "use")} of ${times(L.names.length, "name")}${L.against ? " · the thinnest link of the cycle it closes" : ""}`));
   const names = html("div", "links");
-  for (const n of L.names) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.onclick = () => select(n.id); names.appendChild(x); }
+  for (const n of L.names) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
   insp.appendChild(section("names", L.names.length, names));
   const T = L.telling, n = byId.get(T.src), c = n && codeBlock({file: n.file, id: n.id, span: [Math.max(1, T.line - 3), T.line + 4]}, T.line);
   insp.appendChild(section(`${T.user} → ${T.used}`, `line ${T.line}`, c || linkList([T.src, T.dst])));

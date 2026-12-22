@@ -97,7 +97,8 @@ fn said(o: &Outline) -> (Value, Value, Value, Value) {
         }
         let k = at(&b["name"]);
         let one = json!({"doc": b.get("doc").cloned().unwrap_or(json!("")), "interface": b["interface"], "open": b["open"],
-            "entries": b["entries"], "touches": b["touches"], "rest": b.get("rest").is_some()});
+            "entries": b["entries"], "touches": b["touches"], "rest": b.get("rest").is_some(),
+            "packages": b.get("packages").cloned().unwrap_or(json!([]))});
         blocks.insert(k.as_str().expect("a key").to_string(), one);
     }
     let mut lines: Vec<Value> = data["lines"].as_array().expect("its lines").clone();
@@ -244,9 +245,9 @@ fn parts(g: &Graph) -> BTreeSet<&str> {
 /// The places a program is asked at, each with the view that names it: the program, and each part and package of it.
 fn places(g: &Graph) -> Vec<(Value, Place)> {
     let h = Hierarchy::of(g);
-    let top = through(&h, g, h.top());
+    let top = h.top();
     let several = !parts(g).is_empty();
-    let are_parts = several && top.of() == h.top().of();
+    let are_parts = several && top.of().is_empty();
     let mut out = vec![(json!({}), Place::of(top, are_parts))];
     for (i, level) in h.levels().into_iter().enumerate() {
         for b in Place::of(level, several && i == 0).blocks {
@@ -368,8 +369,7 @@ fn folders(g: &Graph) -> BTreeSet<PathBuf> {
 }
 
 /// A folder is one place, whichever way it is asked about: the outline a page opens on for it (`Starts::outline`) is the one
-/// `atlas-code outline` tells of it, of the same blocks with the same rest around them, but that the page passes through a
-/// level of one block. Going on to the flowchart keeps the place: where the folder is a focus there, its outline is of those
+/// `atlas-code outline` tells of it, of the same blocks with the same rest around them. Going on to the flowchart keeps the place: where the folder is a focus there, its outline is of those
 /// blocks, in the same part.
 #[test]
 fn a_folder_opens_on_the_outline_the_text_tells_of_it() {

@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use serde::Serialize;
 
-use super::{entries, is_function, Block, Hierarchy, Offered, Pieces, Telling};
+use super::{entries, is_function, Block, Hierarchy, Offered, Pieces, Telling, GLANCE};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, Reliance, Shared};
 
 /// The finest cut of a program. A node is named by its place in the graph's list of nodes, as `Graph::between_modules` does; a
@@ -32,6 +32,8 @@ pub struct Cut {
     pub bare: BTreeSet<String>,
     /// What the author wrote a block is for.
     pub docs: BTreeMap<String, String>,
+    /// How many blocks a reader oversees at a glance (`GLANCE`): above it a picture gives the names alone.
+    pub glance: usize,
 }
 
 /// A class, or what a module holds beside its classes; its test code is a piece of its own, so that leaving the tests out is a
@@ -52,12 +54,16 @@ pub struct Piece {
     pub touches: Vec<Touched>,
 }
 
-/// A place of the world a piece touches, with its kind and glyph, and how many of its touches are of that place.
+/// A place of the world a piece touches, with its kind and glyph, and how many of its touches are of that place. It is named by its
+/// kind where the code names none of that kind.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Touched {
     pub kind: String,
     pub glyph: String,
     pub place: String,
+    /// Only a test says which place it is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub test: bool,
     pub times: usize,
 }
 
@@ -143,15 +149,15 @@ impl Cut {
             }
         }
         let at: HashMap<(usize, bool), usize> = held.keys().enumerate().map(|(i, k)| (*k, i)).collect();
-        let piece = |((p, test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
+        let piece = |((p, by_test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
             frames: whole.frames[*p].clone(),
-            test: *test,
+            test: *by_test,
             functions: nodes.iter().filter(|n| is_function(n)).count(),
             entries: nodes
                 .iter()
                 .flat_map(|n| entries(&[n]).into_iter().map(|w| (index[n.id.as_str()], w.kind, w.labels.concat())))
                 .collect(),
-            touches: touched(nodes),
+            touches: touched(nodes, &test),
         };
         let pieces = held.iter().map(piece).collect();
 
@@ -251,17 +257,25 @@ impl Cut {
             tests,
             bare,
             docs,
+            glance: GLANCE,
         }
     }
 }
 
-/// The places of the world `held` touches, by their kind and name.
-fn touched(held: &[&Node]) -> Vec<Touched> {
-    let mut by: BTreeMap<(String, String), Touched> = BTreeMap::new();
-    for at in held.iter().flat_map(|n| &n.touches).map(|t| t.drawn()).filter(|at| !at.test) {
+/// The places of the world `held` touches, by their kind, their name and whether only tests name them (`test` says which callers
+/// are).
+fn touched(held: &[&Node], test: &dyn Fn(&str) -> bool) -> Vec<Touched> {
+    let mut by: BTreeMap<(String, String, bool), Touched> = BTreeMap::new();
+    for t in held.iter().flat_map(|n| &n.touches) {
+        let at = t.drawn();
+        if at.test {
+            continue;
+        }
         let kind = at.place.kind().to_string();
-        by.entry((kind.clone(), at.place.label.clone()))
-            .or_insert(Touched { kind, glyph: at.place.glyph.to_string(), place: at.place.label, times: 0 })
+        let place = if at.place.whole() { kind.clone() } else { at.place.label };
+        let test = !t.by.is_empty() && t.by.iter().all(|both| both.names().any(test));
+        by.entry((kind.clone(), place.clone(), test))
+            .or_insert(Touched { kind, glyph: at.place.glyph.to_string(), place, test, times: 0 })
             .times += 1;
     }
     by.into_values().collect()

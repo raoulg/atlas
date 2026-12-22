@@ -3693,13 +3693,13 @@ const outlineOf = (isOpen = outlineOpen) => {
   if (rest.length) blocks.set(REST, {key: REST, parent: "", id: null, holds: rest, rest: true, above: new Map(), below: new Map()});
   const all = [...blocks.values()], at = new Map(all.flatMap(b => b.holds.map(h => [h, b])));
   const home = CUT.pieces.map(p => (p.test && !tests ? null : at.get(p.frames.find(f => at.has(f))) || null));
-  for (const b of all) Object.assign(b, {doc: (b.id ? CUT.docs[b.id] : b.holds.length === 1 && CUT.docs[b.holds[0]]) || "", offers: new Map(), runs: new Set(), functions: 0, entries: [], touches: new Map()});
+  for (const b of all) Object.assign(b, {doc: CUT.docs[b.id] || "", offers: new Map(), runs: new Set(), functions: 0, entries: [], touches: new Map()});
   CUT.pieces.forEach((p, i) => {
     const b = home[i];
     if (!b) return;
     b.functions += p.functions || 0;
     b.entries.push(...(p.entries || []));
-    for (const t of p.touches || []) { if (!b.touches.has(t.kind)) b.touches.set(t.kind, {kind: t.kind, glyph: t.glyph, times: 0, places: new Set()}); const k = b.touches.get(t.kind); k.times += t.times; k.places.add(t.place); }
+    for (const t of p.touches || []) { if (!b.touches.has(t.kind)) b.touches.set(t.kind, {kind: t.kind, glyph: t.glyph, times: 0, places: new Set()}); const k = b.touches.get(t.kind); k.times += t.times; if (tests || !t.test) k.places.add(t.place); }
   });
   const lines = new Map(), add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
   for (const u of CUT.uses) {
@@ -3731,8 +3731,14 @@ const outlineOf = (isOpen = outlineOpen) => {
     const ways = new Map();
     for (const [, kind, label] of b.entries.sort((x, y) => x[0] - y[0])) { if (!ways.has(kind)) ways.set(kind, []); ways.get(kind).push(label); }
     b.entries = [...ways].map(([kind, labels]) => ({kind, labels}));
-    b.touches = [...b.touches.values()].sort((x, y) => byText(x.kind, y.kind)).sort((x, y) => y.times - x.times).map(k => ({kind: k.kind, glyph: k.glyph, places: [...k.places].sort(byText)}));
+    b.touches = [...b.touches.values()].sort((x, y) => byText(x.kind, y.kind)).sort((x, y) => y.times - x.times).map(k => ({kind: k.kind, glyph: k.glyph, places: k.places.size ? [...k.places].sort(byText) : [k.kind]}));
     delete b.offers; delete b.runs; delete b.functions;
+  }
+  // the rest goes by those of its packages that have a use here, named apart from one another and from the blocks of the place
+  const around = blocks.get(REST);
+  if (around) {
+    const near = around.holds.filter(h => around.above.has(h) || around.below.has(h)), names = namedApart([...near, ...place.blocks]);
+    around.packages = near.map(h => ({name: names.get(h), holds: [h]}));
   }
   // the order in each frame is the one among what it holds, an opened block as the one it was: opening it moves no other
   const parentOf = k => (blocks.get(k) || frames.get(k)).parent;
@@ -3771,10 +3777,6 @@ if (CUT) {
 }
 
 // ---- the outline as a picture: what each block says of itself, and the graph the layout places ----
-// How many blocks of one level are still one look: a level of more is drawn by its names and its order, and what each block
-// says stands on it once it is opened, or under the pointer. It is asked of a level and not of the picture, so that opening
-// one block leaves what the others say as it was
-const ONE_LOOK = 15;
 const CARD = {w: 316, max: 420, pad: 16};
 // what the world starts in a block, in words; a name it exports is what it offers, and stands in the panel
 const STARTS = {make: ["make target", "make targets"], cli: ["command", "commands"], script: ["script", "scripts"], route: ["route", "routes"], mcp: ["MCP tool", "MCP tools"], notebook: ["notebook", "notebooks"], export: ["exported name", "exported names"]};
@@ -3810,7 +3812,7 @@ const cardOf = (b, title, few, size) => {
   const row = (kind, h, said) => { rows.push({kind, y, h, ...said}); y += h; };
   row("title", 24, {text: fits("title", opens)(title), opens});
   if (few) {
-    if (b.doc) for (const text of packed(b.doc.split(/\s+/).map(fits("doc", 12)), " ", inner, 2, t => size("doc", t), () => "…")) row("doc", 16, {text});
+    if (b.doc) for (const text of packed(b.doc.split(/\s+/).map(fits("doc", 12)), " ", inner, 2, t => size("doc", t), () => "…")) row("doc", 16, {text: text.replace(/[\s,;:([]+…$/, "…")});
     if (b.interface.length) {
       y += 4;
       const words = b.interface.map(n => fits("name", size("name", more(b.interface.length)))(n.name));
@@ -3829,9 +3831,11 @@ const cardOf = (b, title, few, size) => {
   }
   return {w, h: y + (few ? 12 : 8), rows, title};
 };
-// the rest of the program on one side of the blocks, named by its packages that have a line there
+// the rest of the program on one side of the blocks, named by its packages that have a line there, the one with the most uses
+// first; where nothing of it has, that is what it says
 const restCard = (b, side, w, size) => {
-  const named = [...(b[side].size ? b[side] : new Map(b.holds.map(h => [h, 0])))].sort((x, y) => y[1] - x[1] || byText(x[0], y[0])).map(([h]) => lastName(h));
+  const uses = p => b[side].get(p.holds[0]) || 0, near = b.packages.filter(uses).sort((x, y) => uses(y) - uses(x) || byText(x.name, y.name));
+  const named = near.length ? near.map(p => p.name) : ["neither uses the other"];
   const x = size("title", LABEL.rest) + 18, inner = w - 2 * CARD.pad - x;
   const text = packed(named.map(n => cutTo(n, inner - 50, t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
   return {w, h: 40, title: LABEL.rest, rest: true, rows: [{kind: "title", y: 8, h: 24, text: LABEL.rest, opens: 0}, {kind: "name", y: 12, h: 16, x, text}]};
@@ -3876,7 +3880,10 @@ const TITLE = 40, DOOR = 24;
 // One frame of an outline laid out, with the frames in it: `pos`, where each box stands in it; `runs`, the points each line goes
 // through; `cards`, what each box says; `links`, the lines by their ids; `doors`, where a line crosses its border
 const frameLaid = async (O, key, size, lay, order = new Map()) => {
-  const {frames, blocks, lines} = O, F = frames.get(key), few = F.held.length <= ONE_LOOK, last = 2 * F.layers.length + 1;
+  // a level of more blocks than a reader oversees at a glance is drawn by its names and its order, and what each block says stands
+  // on it once it is opened, or under the pointer. It is asked of a level and not of the picture, so that opening one block
+  // leaves what the others say as it was
+  const {frames, blocks, lines} = O, F = frames.get(key), few = F.held.length <= CUT.glance, last = 2 * F.layers.length + 1;
   const root = {id: key || "root", children: [], edges: []}, cards = new Map(), links = new Map(), inner = new Map();
   const put = (n, layer) => {
     const first = order.get(n.id);
