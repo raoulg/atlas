@@ -25,7 +25,7 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, putInFocus, united, testCode,
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, blocksNamed, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, putInFocus, united, testCode,
   restOfFocus: () => FOCUS.rest,
   usesOfReading: s => { SIDE = s; try { return usesOf(); } finally { SIDE = null; } }};`)(D, window);
 const {V} = M;
@@ -947,13 +947,15 @@ function foldOf(F0) {
     return L ? (libs.has(L) ? "t:lib:" + L : k) : homes.has(t) ? "t:lib:~" + homes.get(t) : k;
   };
 }
-// Naming a package that is no block names the blocks of its code (mathematics.md, "One fine plan, every picture its image", the
-// focus). For every name of a module or of a package around one, and for each part's own package, the blocks are restated on the
-// modules, without the page's reading of the name: of the packages of `F₀`, the outermost ones whose every module that holds
-// code goes by the name (its own, `pkg$`, or below it). The focus on the name draws the picture of the focus on those blocks, a
-// name that is a block already the picture it is. A focus is the set, so a shift-click does the same however the set was named:
-// on a block inside the focus it narrows to that block, on the block that is all of it it lets go, and on one of the rest it
-// adds, where a package around some of the focus stands for those inside it
+// A name that is a block of `F₀` names itself, and one the hierarchy passes through names the blocks of its code
+// (mathematics.md, "One fine plan, every picture its image", the focus). For every name of a module or of a package around one,
+// and for each part's own package, the blocks are restated on the modules, without the page's reading of the name: the package
+// of `F₀` of that name, else the outermost ones whose every module that holds code goes by the name (its own, `pkg$`, or below
+// it). The focus on the name draws the picture of the focus on those blocks. A package and the one block of it that holds code
+// are two names with one code: a focus on either holds the same functions, with the same lines to the same places. A focus is
+// the set, so a shift-click does the same however the set was named: on a block inside the focus it narrows to that block, on
+// the block that is all of it it lets go, and on one of the rest it adds, where a package around some of the focus stands for
+// those inside it
 function namingFaults() {
   const out = [], state = focus => ({...blank(), tests: true, focus: new Set(focus)});
   setState(state([])); M.plan();
@@ -963,6 +965,7 @@ function namingFaults() {
   const by = (name, m) => (name.endsWith("$") ? m === name.slice(0, -1) : m === name || m.startsWith(name + "."));
   const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5))]);
   const blocksOf = name => {
+    if (frames.some(f => f.step === "unit:" + name)) return [name];
     const whole = f => {
       const inside = mods.filter(m => by(f.step.slice(5), m)), coded = inside.filter(m => holds.has(m)), ask = coded.length ? coded : inside;
       return ask.length > 0 && ask.every(m => by(name, m));
@@ -972,6 +975,16 @@ function namingFaults() {
   };
   const frameOf = new Map(frames.map(f => [f.step.slice(5), f])), stepOf = new Map(frames.map(f => [f.id, f.step.slice(5)]));
   const lies = (u, b) => { for (let f = frameOf.get(u); f; f = frameOf.get(stepOf.get(f.parent))) if (f.step.slice(5) === b) return true; return false; };
+  // the code a focus draws: its functions and those around it, each with the places its lines go to and come from, and the calls
+  const codeOf = focus => {
+    setState(state([focus])); M.plan();
+    const F = window.atlasPlan.fine;
+    return JSON.stringify([[...F.pills.values()].map(P => [P.id, [...P.D.keys()].sort(), [...P.C.keys()].sort()]).sort(), [...F.places.keys()].sort(), F.calls.map(String).sort()]);
+  };
+  for (const [u, f] of frameOf) {
+    const coded = [...frameOf.values()].filter(g => g.parent === f.id && [...holds].some(m => by(g.step.slice(5), m)));
+    if (coded.length === 1 && codeOf(u) !== codeOf(coded[0].step.slice(5))) out.push(`the focus on ${u} and on ${coded[0].step.slice(5)}, which holds all its code, draw other code`);
+  }
   for (const name of names) {
     const blocks = blocksOf(name);
     if (!blocks.length) continue;
@@ -1779,7 +1792,7 @@ function comparisonFaults() {
 // `--overview` asks the overview, with the test code and without;
 // `--focus` every focus, with the test code and without; `--kinds` the routes of each kind; `--views` every view state; `--ends`
 // whether every route ends at a place, and which end at 1; `--gives ROUTE...` what each route closed gives its caller;
-// `--drawn ROUTE...` what the page draws of each route beside its plan (`drawnBeside`); `--compared` the union of two readings
+// `--blocks NAME...` the blocks a name in focus names; `--drawn ROUTE...` what the page draws of each route beside its plan (`drawnBeside`); `--compared` the union of two readings
 // (`comparisonFaults`)
 // the answer is written whole before the process ends: a pipe takes some 64 KB at a time
 const said = answer => process.stdout.write(JSON.stringify(answer), () => process.exit(0));
@@ -1836,6 +1849,7 @@ else if (routes[0] === "--kinds") said({"@kinds": {facts: [], faults: kindFaults
 else if (routes[0] === "--focus") said({"@focus": {facts: [], faults: [...focusFaults(true), ...focusFaults(false)]}});
 else if (routes[0] === "--compared") said({"@compared": {facts: [], faults: comparisonFaults()}});
 else if (routes[0] === "--names") said({"@names": {facts: [], faults: namingFaults()}});
+else if (routes[0] === "--blocks") said(Object.fromEntries(routes.slice(1).map(name => [name, {facts: M.blocksNamed(name), faults: []}])));
 else if (routes[0] === "--overview") {
   const fiber = testFaults();
   said({"@overview": {facts: fiber.facts, faults: [...overviewFaults(true), ...overviewFaults(false), ...fiber.faults]}});

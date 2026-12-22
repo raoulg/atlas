@@ -1377,16 +1377,21 @@ in focus already, one of several blocks of `U` or a block below one of them, and
 focus narrows to it. The block that is all of `U` is let go, and with it the focus. A block of the rest is added, and so is
 a block around some of `U`, which then stands for those inside it.
 
-A set of the program's modules is named by the coarsest blocks that lie wholly inside it: each module of it that holds code
-lies in exactly one of them, and no coarser choice of blocks covers it and nothing else. Two things that are no block of
-`F₀` are such a set:
+A name that is a block of `F₀` names itself, always: it is what the reader points at, and its box is called so. So the module
+`fares.table` beside a module of constants `fares.limits` names its own block, though its code is all the code of `fares`: a
+module without code is a block of the hierarchy as well, and `fares` is made of the two. The focus on either name draws the
+same functions, with the same lines to the same places; what differs is which box is in focus.
+
+A set of the program's modules is named by the coarsest blocks that lie wholly inside it, each with every block it is made
+of: each module of the set that holds code lies in exactly one of them, and no coarser choice of blocks covers it and nothing
+else. Two things that are no block of `F₀` are such a set:
 
 - a package the hierarchy passes through: the root package of a part, whose children are the part's top level, and the only
-  child of a package, whose code is all the package has. Naming one names the blocks of its code: the root package its
-  children, and its own code (`pkg$`) where it has any; an only child the package around it. The focus on the name is the
-  focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a page, a link and an agent that write one
-  name get one picture;
-- a folder or a file, the modules written in it.
+  child of a package without code of its own, which the hierarchy holds as one block, the package. Naming one names the
+  blocks of its code: the root package its children, and its own code (`pkg$`) where it has any; an only child the package
+  around it. The focus on the name is the focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a
+  page, a link and an agent that write one name get one picture;
+- a folder or a file, the modules written in it (`story::Starts`), which names the blocks the name of those modules does.
 
 The reading of a folder starts at the view of its blocks (`story::start`), looked for from the coarsest down. A program of
 several parts has the parts for its coarsest blocks, and the fiber over one is a view (`V.part`):

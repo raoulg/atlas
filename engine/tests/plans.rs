@@ -435,15 +435,77 @@ fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
     assert!(fails.is_empty(), "{} faults of the focus:\n{}", fails.len(), fails.join("\n"));
 }
 
-/// Naming a package that is no block of `F₀` names the blocks of its code (mathematics.md, "One fine plan, every picture its
-/// image", the focus; #497): for every module of every program, every package around one and each part's own package, the
-/// focus on the name draws the picture of the focus on the outermost packages of `F₀` whose code goes by it, closed and
-/// opened. A focus is the set of those blocks, so a shift-click does the same whether the set is given by the name or by its
-/// blocks: a block inside it narrows the focus to it, the block that is all of it is let go, and one of the rest is added.
+/// A name that is a block of `F₀` names itself, and one the hierarchy passes through names the blocks of its code
+/// (mathematics.md, "One fine plan, every picture its image", the focus; #497): for every module of every program, every
+/// package around one and each part's own package, the focus on the name draws the picture of the focus on the block of that
+/// name, else on the outermost packages of `F₀` whose code goes by it, closed and opened. Where one block of a package holds
+/// all its code, beside a module of constants (`plans/limits-beside`), the two names draw the same code. A focus is the set of
+/// those blocks, so a shift-click does the same whether the set is given by the name or by its blocks: a block inside it
+/// narrows the focus to it, the block that is all of it is let go, and one of the rest is added.
 #[test]
 fn a_name_in_focus_is_the_blocks_of_its_code() {
     let fails = views_hold("names");
     assert!(fails.is_empty(), "{} faults of the names in focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// A place of the repository and the name of its code are one set of modules, so they name the same blocks (mathematics.md,
+/// "One fine plan, every picture its image", the focus; #497): for every module of every program and every package around
+/// one, whose files hold no other code, the focus the reading of those files starts at (`story::start`), a file for a module
+/// in one of its own and a folder for the rest, is on the blocks the page reads in the name (`blocksNamed`).
+#[test]
+fn a_place_starts_at_the_blocks_its_name_names() {
+    use atlas_engine::story::{Start, Starts};
+    let (tests, all) = all_programs();
+    let faults = |program: &PathBuf| -> (usize, Vec<String>) {
+        let graph = parts::analyze_repo(&[program.clone()], &Options::default()).expect("reads the program");
+        let starts = Starts::of(&graph);
+        let modules: Vec<(&str, &str)> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && !n.file.is_empty())
+            .map(|n| (n.id.as_str(), n.file.as_str()))
+            .collect();
+        let around = |id: &str| id.match_indices('.').map(|(i, _)| id[..i].to_string()).collect::<Vec<_>>();
+        let names: BTreeSet<String> = modules.iter().flat_map(|(id, _)| around(id).into_iter().chain([id.to_string()])).collect();
+        let by = |name: &str, id: &str| id == name || id.starts_with(&format!("{name}."));
+        let focus_of = |name: &String| -> Option<BTreeSet<String>> {
+            let files: BTreeSet<&str> = modules.iter().filter(|(id, _)| by(name, id)).map(|(_, f)| *f).collect();
+            if modules.iter().any(|(id, f)| files.contains(f) && !by(name, id)) {
+                return None;
+            }
+            match starts.at(&|f: &str| files.contains(f), files.len() == 1) {
+                Start::View(view) if !view.focus.is_empty() => Some(view.focus.into_iter().collect()),
+                _ => None,
+            }
+        };
+        let started: BTreeMap<String, BTreeSet<String>> = names.iter().filter_map(|n| Some((n.clone(), focus_of(n)?))).collect();
+        if started.is_empty() {
+            return (0, vec![]);
+        }
+        let args: Vec<&str> = ["--blocks"].into_iter().chain(started.keys().map(String::as_str)).collect();
+        let named = asked(program, &page(&graph).to_string(), None, &args);
+        let program = program.strip_prefix(&tests).unwrap().display();
+        let differ = started.iter().filter(|(name, focus)| **focus != named[*name].0);
+        let told = differ.map(|(name, f)| format!("{program}: the place of {name} starts at {f:?}, the name names {:?}", named[name].0));
+        (started.len(), told.collect())
+    };
+    let (next, found) = (AtomicUsize::new(0), Mutex::new((0, vec![])));
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                while let Some(program) = all.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let (places, told) = faults(program);
+                    let mut found = found.lock().unwrap();
+                    found.0 += places;
+                    found.1.extend(told);
+                }
+            });
+        }
+    });
+    let (places, mut fails) = found.into_inner().unwrap();
+    fails.sort();
+    assert!(places > 0, "no place of a program starts at a focus");
+    assert!(fails.is_empty(), "{} places start elsewhere than their names:\n{}", fails.len(), fails.join("\n"));
 }
 
 /// Two readings of a program are drawn through one map (mathematics.md, "Yoneda: what changed"; #497): a comparison is one
