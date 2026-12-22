@@ -3689,6 +3689,12 @@ fn a_folder_opens_on_its_coarsest_blocks() {
     common::a_folder_opens_on_its_coarsest_blocks("python", "src/shop");
 }
 
+/// The folders pair: a package of types opens on its box in the overview, as a module of types does (#497).
+#[test]
+fn a_package_of_types_opens_on_its_box() {
+    common::a_package_of_types_opens_on_its_box("python", "src/shop/model");
+}
+
 /// The folders pair: a module opens on its signature, its own package's types and pandas' alike (#497).
 #[test]
 fn a_module_opens_on_its_signature() {

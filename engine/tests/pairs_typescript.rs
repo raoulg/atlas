@@ -2230,6 +2230,40 @@ fn a_folder_opens_on_its_coarsest_blocks() {
     common::a_folder_opens_on_its_coarsest_blocks("typescript", "src");
 }
 
+/// The folders pair: a package of types opens on its box in the overview, as a module of types does (#497).
+#[test]
+fn a_package_of_types_opens_on_its_box() {
+    common::a_package_of_types_opens_on_its_box("typescript", "src/model");
+}
+
+/// A folder is pointed at where one box is all of it: of two modules of types side by side in it neither is, and of a
+/// folder of constants the picture has no block. Both open on the overview (`docs/reference/mathematics.md`, the focus).
+#[test]
+fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
+    use atlas_engine::story::{start, Start};
+    let dir = std::env::temp_dir().join(format!("atlas-types-side-by-side-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (file, text) in [
+        ("package.json", "{ \"name\": \"shop\" }\n"),
+        ("src/goods.ts", "export interface Item { name: string }\n"),
+        ("src/sale.ts", "export interface Receipt { total: number }\n"),
+        ("limits/most.ts", "export const MOST = 20;\n"),
+        ("tools/bill.ts", "import { Item } from \"../src/goods\";\nimport { Receipt } from \"../src/sale\";\n\nexport function bill(items: Item[]): Receipt {\n  return { total: items.length };\n}\n"),
+    ] {
+        std::fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(file), text).unwrap();
+    }
+    let g = analyze(&dir, &Options::default()).expect("reads the shop");
+    let started = |place: &str| {
+        let place = std::fs::canonicalize(dir.join(place)).unwrap();
+        start(&g, &|f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place)), place.is_file())
+    };
+    assert!(matches!(started("src/goods.ts"), Start::Box { .. }), "one module of types is one box");
+    assert_eq!(started("src"), Start::Overview, "two modules of types are two boxes");
+    assert_eq!(started("limits"), Start::Overview, "constants are no block");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The folders pair: a module opens on its signature, the types it takes and gives one by one (#497).
 #[test]
 fn a_module_opens_on_its_signature() {

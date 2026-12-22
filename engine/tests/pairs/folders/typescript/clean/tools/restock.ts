@@ -1,6 +1,7 @@
 // The orders a day of sales asks for.
 
-import type { Order, Receipt, Shelf } from "../src/model.js";
+import type { Order, Shelf } from "../src/model/goods.js";
+import type { Receipt } from "../src/model/sale.js";
 import { taken } from "../src/stock/count.js";
 import { low, order } from "../src/stock/order.js";
 

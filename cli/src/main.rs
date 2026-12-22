@@ -359,7 +359,7 @@ fn view(
     let (graph, compared) = read.drawn();
     let flow = atlas_engine::flow::of(&graph);
     phases.done("flow");
-    let opens = page::Opens::at(&graph, places, sight, None);
+    let opens = page::Opens::at(&graph, compared.as_ref(), places, sight, None);
     let html = page::Html::of(&graph, &flow, &findings, compared.as_ref(), &opens)?;
     let out = out.unwrap_or_else(|| home::made(home, &format!("{}.html", graph.root)));
     html.write(&out)?;
@@ -551,7 +551,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 repos.into_iter().map(|r| local(r, &mut opts)).collect::<Result<Vec<_>>>()?.into_iter().unzip();
             let places = named_or_folder(&repos, &opts.named);
             let repos = match repos.as_slice() {
-                [folder] => vec![page::project_around(folder, &opts)],
+                [folder] => vec![page::project_around(folder, &opts)?],
                 _ => repos,
             };
             let home = clones[0].is_none().then(|| repos[0].as_path());

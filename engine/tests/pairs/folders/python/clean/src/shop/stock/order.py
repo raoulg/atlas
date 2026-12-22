@@ -2,7 +2,7 @@
 
 from datetime import date
 
-from shop.model import Order, Shelf
+from shop.model.goods import Order, Shelf
 
 
 def low(shelves: list[Shelf], least: int) -> list[Shelf]:

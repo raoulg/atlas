@@ -1,4 +1,4 @@
-// What the shop keeps, orders and sells.
+// What the shop keeps and orders.
 
 export interface Item {
   name: string;
@@ -14,15 +14,5 @@ export interface Shelf {
 export interface Order {
   item: Item;
   count: number;
-  day: Date;
-}
-
-export interface Basket {
-  items: Item[];
-}
-
-export interface Receipt {
-  items: Item[];
-  total: number;
   day: Date;
 }

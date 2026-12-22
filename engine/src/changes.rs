@@ -139,6 +139,33 @@ impl Changes {
     }
 }
 
+impl Changes {
+    /// The changes of a part of the program, of the nodes and places `held` by it, each by its id: the routes that start at
+    /// one or run a step of it that changed, and the findings at one. The rest of such a route is told too, as the route has
+    /// it.
+    pub fn within(mut self, held: &dyn Fn(&str) -> bool) -> Changes {
+        let step = |s: &StepChange| held(&s.id) || s.renamed_from.as_deref().is_some_and(held);
+        self.routes.retain(|r| {
+            held(&r.id)
+                || r.steps_added.iter().chain(&r.steps_removed).any(|id| held(id))
+                || r.steps_changed.iter().any(step)
+                || r.compositions_changed.iter().any(|c| held(&c.function))
+        });
+        let e = &mut self.elsewhere;
+        for ids in [&mut e.added, &mut e.removed] {
+            ids.retain(|id| held(id));
+        }
+        e.changed.retain(step);
+        for places in [&mut e.places_added, &mut e.places_removed, &mut e.places_changed] {
+            places.retain(|p| held(&p.id));
+        }
+        for findings in [&mut self.findings_added, &mut self.findings_resolved, &mut self.findings_set_aside] {
+            findings.retain(|f| held(&f.node));
+        }
+        self
+    }
+}
+
 /// The revisions a range names, as git reads one: `A..B` is A against B, a side left out is
 /// `HEAD`; a single revision is that revision against the working tree.
 pub fn range(spec: &str) -> (&str, Option<&str>) {
@@ -170,29 +197,40 @@ pub fn compare(repo: &Path, a: &str, b: Option<&str>, opts: &crate::Options) -> 
 }
 
 /// The parts of `repo` as they are at revision `rev`, each read in its own language; the working
-/// tree's when there is no revision. A commit never changes, so its parts are kept in the cache
-/// and read from there while what the reading took from outside the commit (where its libraries
-/// lie) stands as it did; the working tree is read anew each time.
+/// tree's when there is no revision (`laid_at`).
 pub fn parts_at(repo: &Path, rev: Option<&str>, opts: &crate::Options) -> Result<Vec<Graph>> {
-    let Some(rev) = rev else { return crate::parts::analyze_parts(&[repo.to_path_buf()], opts) };
+    laid_at(repo, rev, opts).map(|l| l.parts)
+}
+
+/// The reading of `repo` as it is at revision `rev`; of the working tree when there is no revision.
+/// A commit never changes, so its parts are kept in the cache and read from there while what the
+/// reading took from outside the commit (where its libraries lie) stands as it did; the working
+/// tree is read anew each time.
+pub fn laid_at(repo: &Path, rev: Option<&str>, opts: &crate::Options) -> Result<Laid> {
+    let Some(rev) = rev else {
+        return Ok(Laid { parts: crate::parts::analyze_parts(&[repo.to_path_buf()], opts)?, dir: repo.to_path_buf() });
+    };
     // the commit the revision names now, read and kept as that commit
     let (commit, _) = resolve(repo, rev)?;
     let key = match &opts.cache {
         Some(_) => Some(revision_key(repo, &commit, opts)?),
         None => None,
     };
-    if let Some(parts) = opts.cache.as_ref().zip(key.as_ref()).and_then(|(cache, key)| kept(cache, key)) {
-        return Ok(parts);
+    let (_, _, name) = located(repo)?;
+    if let Some(laid) = opts.cache.as_ref().zip(key.as_ref()).and_then(|(cache, key)| kept(cache, key, Path::new(&name))) {
+        return Ok(laid);
     }
     let (tmp, root) = revision(repo, &commit)?;
+    // read where the file system resolves it, so that every node's file starts with `dir`
+    let dir = Repo::real(&root);
     // what the reading takes from outside the commit, asked before it reads: a change while it
     // reads is a change the next reading sees
     let witness = opts.cache.as_ref().map(|_| outside(repo, &tmp.root, &root, opts));
-    let parts = crate::parts::analyze_parts(&[root], opts);
-    if let (Ok(parts), Some(cache), Some(key), Some(witness)) = (&parts, &opts.cache, &key, witness) {
-        keep(cache, &key, &tmp.root, witness, parts);
+    let parts = crate::parts::analyze_parts(&[dir.clone()], opts)?;
+    if let (Some(cache), Some(key), Some(witness)) = (&opts.cache, &key, witness) {
+        keep(cache, key, &tmp.root, witness, &parts);
     }
-    parts
+    Ok(Laid { parts, dir })
 }
 
 /// What a revision's parts are kept under: the commit, the repository's place in it and its
@@ -243,9 +281,9 @@ struct Kept {
     parts: serde_json::Value,
 }
 
-/// The parts kept under `key`, while what their reading took from outside the commit stands as
-/// it did, written to a directory of their own as a reading now would be.
-fn kept(cache: &Cache, key: &str) -> Option<Vec<Graph>> {
+/// The reading kept under `key`, while what it took from outside the commit stands as it did,
+/// written to a directory of its own, under `name`, as a reading now would be.
+fn kept(cache: &Cache, key: &str, name: &Path) -> Option<Laid> {
     let kept: Kept = serde_json::from_slice(&cache.get(REVISION, key)?).ok()?;
     if !crate::cache::holds(&kept.witness) {
         return None;
@@ -255,8 +293,9 @@ fn kept(cache: &Cache, key: &str) -> Option<Vec<Graph>> {
     let pairs: Vec<(String, &str)> = forms.iter().enumerate().map(|(i, f)| (standing(i), f.as_str())).collect();
     let mut parts = kept.parts;
     replaced(&mut parts, &pairs.iter().map(|(s, f)| (s.as_str(), *f)).collect::<Vec<_>>());
-    let mut graphs: Vec<Graph> = serde_json::from_value(parts).ok()?;
-    kept.written.apply(&mut graphs).then_some(graphs)
+    let mut parts: Vec<Graph> = serde_json::from_value(parts).ok()?;
+    let dir = Repo::real(&tmp.root).join(name);
+    kept.written.apply(&mut parts).then(|| Laid { parts, dir })
 }
 
 /// Keep a revision's parts under `key`, read from `base`.
@@ -850,12 +889,12 @@ fn located(repo: &Path) -> Result<(PathBuf, PathBuf, std::ffi::OsString)> {
     Ok((top, rel, name))
 }
 
-/// A vision as it is read: its parts, and the directory they were read from, the copy's place for
-/// the directory the vision was asked for, where the vision's paths start. The copy is gone once it
-/// is read; `dir` names where its files lay, so an item of the vision is placed by the path of its
-/// file from `dir`.
+/// A reading of a repository as it is not, or not only, on the disk: at a revision, or in a vision. It is read from a
+/// directory of its own, `dir`, which is gone once it is read and stands for the directory the reading was asked for: a
+/// file lies in `dir` where it lies in the repository, and is placed by its path from there. The working tree is read
+/// where it lies, and `dir` is that directory.
 #[derive(Debug)]
-pub struct Envisioned {
+pub struct Laid {
     pub parts: Vec<Graph>,
     pub dir: PathBuf,
 }
@@ -864,7 +903,7 @@ pub struct Envisioned {
 /// repository's root given whole or, where it is none, removed. It is read as a revision is, from a
 /// directory of its own under the same name, so the graph's names agree with the working tree's; a
 /// vision is sketch code, which has to parse, not to build.
-pub fn envisioned(repo: &Path, files: &BTreeMap<PathBuf, Option<String>>, opts: &crate::Options) -> Result<Envisioned> {
+pub fn envisioned(repo: &Path, files: &BTreeMap<PathBuf, Option<String>>, opts: &crate::Options) -> Result<Laid> {
     for rel in files.keys() {
         if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
             bail!("a vision names files from the repository's root, inside it: {}", rel.display());
@@ -901,7 +940,7 @@ pub fn envisioned(repo: &Path, files: &BTreeMap<PathBuf, Option<String>>, opts: 
     }
     // read where the file system resolves it, so that every item's file starts with `dir`
     let dir = Repo::real(&tmp.root.join(&laid).join(&inner));
-    Ok(Envisioned { parts: crate::parts::analyze_parts(&[dir.clone()], opts)?, dir })
+    Ok(Laid { parts: crate::parts::analyze_parts(&[dir.clone()], opts)?, dir })
 }
 
 /// The repository as it was at `rev`, written to a `Tmp` of its own under the same name, so the

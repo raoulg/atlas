@@ -77,11 +77,12 @@ pub fn folder_route(g: &Graph, inside: &dyn Fn(&str) -> bool) -> Option<String> 
 pub enum Start {
     /// A route, by the id of its entry.
     Route(String),
-    /// The focus on the blocks the place holds, as the view that draws it: what they take and what they give.
-    Focus(Sight),
-    /// A box of the picture, pointed at.
-    Box(String),
-    /// The overview.
+    /// A view of the program: the fiber over one of its parts, the focus on the blocks the place holds, or the one and then
+    /// the other.
+    View(Sight),
+    /// A box pointed at, in the view it stands in: the overview, of the program or of one part.
+    Box { view: Sight, at: String },
+    /// The overview of the program.
     Overview,
 }
 
@@ -109,6 +110,11 @@ struct Code<'g> {
     runs: bool,
     /// All that runs in it is test code.
     test: bool,
+}
+
+/// Whether a node is a function of the code, with or without a body.
+fn is_function(n: &Node) -> bool {
+    matches!(n.kind, NodeKind::Function | NodeKind::Method)
 }
 
 /// The module a block is named by: a package's own code (`pkg$`) is the package's.
@@ -145,36 +151,59 @@ impl<'g> Starts<'g> {
     }
 
     /// Where the reading of the place whose files `inside` holds starts. A folder and a file alike open on the module their
-    /// scripts run (`folder_route`). A folder that runs none opens on the focus on its blocks, the coarsest that lie wholly
-    /// inside it (`mathematics.md`, "One fine plan, every picture its image", the focus), and on the overview where they
-    /// are all of the program or none of them runs. A file that runs none opens on the route of an entry it defines, one
-    /// that is run from the file (an export is a route into the package from outside); a module of a library, run by
-    /// nobody, on its focus; a file that defines no function on its box.
+    /// scripts run (`folder_route`), and a file that runs none on the route of an entry it defines, one that is run from the
+    /// file (an export is a route into the package from outside). Else a place opens on the view of its blocks, the coarsest
+    /// that lie wholly inside it, looked for from the parts down (`mathematics.md`, "One fine plan, every picture its image",
+    /// the focus): a folder that holds all of a part on that part, a place with some of the code of one part on the focus on
+    /// its blocks in it, and one with code of several parts on the overview, whose boxes the parts are. A place whose blocks
+    /// run nothing is no focus: it is pointed at in the overview, a file at the module it is and a folder at the box of its
+    /// block where that is one.
     pub fn at(&self, inside: &dyn Fn(&str) -> bool, file: bool) -> Start {
         if let Some(route) = folder_route(self.g, inside) {
             return Start::Route(route);
         }
-        let blocks = self.blocks(inside);
-        if !file {
-            return if self.is_program(&blocks) { Start::Overview } else { self.focus(blocks, file).map_or(Start::Overview, Start::Focus) };
-        }
-        let own: Vec<&Node> = self.g.nodes.iter().filter(|n| n.kind != NodeKind::External && inside(&n.file)).collect();
-        if let Some(run) = own.iter().find(|n| n.entry.as_ref().is_some_and(|e| e.kind != EntryKind::Export)) {
+        let own: Vec<&Node> = self.g.nodes.iter().filter(|n| n.kind != NodeKind::External && !n.library && inside(&n.file)).collect();
+        if let Some(run) = own.iter().filter(|_| file).find(|n| n.entry.as_ref().is_some_and(|e| e.kind != EntryKind::Export)) {
             return Start::Route(run.id.clone());
         }
-        let functions = own.iter().any(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method));
-        if let Some(view) = functions.then(|| self.focus(blocks, file)).flatten() {
-            return Start::Focus(view);
+        let parts: BTreeSet<&str> = own.iter().map(|n| self.part_of(n)).collect();
+        let [part] = parts.into_iter().collect::<Vec<_>>()[..] else { return Start::Overview };
+        // the fiber over the part, which is the overview where the program is one part
+        let over = Sight { part: (self.units.tops.len() > 1).then(|| part.to_string()), ..Sight::default() };
+        let blocks = self.blocks(part, inside);
+        let whole = !file && self.is_whole(part, &blocks);
+        let focused = if file { own.iter().any(|n| is_function(n)) } else { !whole };
+        if let Some(focus) = focused.then(|| self.focus(&blocks, file)).flatten() {
+            return Start::View(Sight { part: over.part, ..focus });
         }
-        let home = own.iter().find(|n| n.kind == NodeKind::Module);
-        home.or(own.first()).map_or(Start::Overview, |n| Start::Box(n.id.clone()))
+        let at = if file {
+            own.iter().find(|n| n.kind == NodeKind::Module).or(own.first()).map(|n| n.id.clone())
+        } else {
+            blocks.first().filter(|_| !whole && blocks.len() == 1).map(|u| self.module_in(u))
+        };
+        match at {
+            Some(at) => Start::Box { view: over, at },
+            None if over.part.is_some() => Start::View(over),
+            None => Start::Overview,
+        }
     }
 
-    /// The coarsest blocks of the program's hierarchy that lie wholly inside a place: each module that holds code and whose
-    /// file `inside` holds lies in one of them, and none of them holds a module outside it.
-    fn blocks(&self, inside: &dyn Fn(&str) -> bool) -> Vec<String> {
+    /// The part a node of the program lies in: the first where the graph does not say.
+    fn part_of(&self, n: &'g Node) -> &str {
+        let first = || self.units.tops.first().map_or("", |(part, _)| part.as_str());
+        Some(n.part.as_str()).filter(|p| !p.is_empty()).unwrap_or_else(first)
+    }
+
+    /// The blocks of the top level of `part`.
+    fn tops(&self, part: &str) -> &[String] {
+        self.units.tops.iter().find(|(p, _)| p == part).map_or(&[], |(_, tops)| tops)
+    }
+
+    /// The coarsest blocks of `part` that lie wholly inside a place: each module of it that holds code and whose file
+    /// `inside` holds lies in one of them, and none of them holds a module outside it.
+    fn blocks(&self, part: &str, inside: &dyn Fn(&str) -> bool) -> Vec<String> {
         let mut out = vec![];
-        let mut open: Vec<&String> = self.units.tops.iter().flat_map(|(_, tops)| tops).rev().collect();
+        let mut open: Vec<&String> = self.tops(part).iter().rev().collect();
         while let Some(u) = open.pop() {
             let code = self.code(u);
             if !code.is_empty() && code.iter().all(|c| inside(c.file)) {
@@ -186,6 +215,14 @@ impl<'g> Starts<'g> {
         out
     }
 
+    /// The module the page finds the block `u` by: the one it is named by, or, for a folder that is none, the first in it.
+    fn module_in(&self, u: &str) -> String {
+        let own = own_module(u);
+        let below = format!("{own}.");
+        let first = || self.modules.keys().find(|m| m.starts_with(&below)).map_or(own, |m| m);
+        if self.g.node(own).is_some() { own } else { first() }.to_string()
+    }
+
     /// The code of the block `u`, module by module: of the package itself, and, but for a package's own code (`pkg$`), of
     /// every module below it.
     fn code(&self, u: &str) -> Vec<&Code<'g>> {
@@ -195,29 +232,33 @@ impl<'g> Starts<'g> {
         own.into_iter().chain(from.take_while(|(m, _)| m.starts_with(&below)).map(|(_, c)| c)).collect()
     }
 
-    /// Whether `blocks` are all of the program: every block of its top level that runs, but for its test code, is one of them.
-    fn is_program(&self, blocks: &[String]) -> bool {
-        let program = |u: &&String| self.code(u).iter().any(|c| c.runs && !c.test);
-        self.units.tops.iter().flat_map(|(_, tops)| tops).filter(program).all(|u| blocks.contains(u))
+    /// Whether `blocks` are all of `part`: every block of its top level that runs, but for its test code, is one of them, and
+    /// every block with code where none runs.
+    fn is_whole(&self, part: &str, blocks: &[String]) -> bool {
+        let holds = |asked: &dyn Fn(&Code) -> bool| {
+            let tops: Vec<&String> = self.tops(part).iter().filter(|u| self.code(u).iter().any(|c| asked(c))).collect();
+            (!tops.is_empty()).then(|| tops.iter().all(|u| blocks.contains(u)))
+        };
+        holds(&|c| c.runs && !c.test).or_else(|| holds(&|_| true)).unwrap_or(false)
     }
 
     /// The focus on `blocks`, none where nothing in them runs: with the test code where they hold no other, and, for a file
     /// or a single module, with the folds of its signature open, so that it reads `takes → module → gives`.
-    fn focus(&self, blocks: Vec<String>, file: bool) -> Option<Sight> {
+    fn focus(&self, blocks: &[String], file: bool) -> Option<Sight> {
         let runs: Vec<&Code> = blocks.iter().flat_map(|u| self.code(u)).filter(|c| c.runs).collect();
         if runs.is_empty() {
             return None;
         }
         let tests = runs.iter().all(|c| c.test);
         let module = |u: &String| self.units.kids.get(u).map_or(true, |kids| kids.len() < 2);
-        let one = file || matches!(blocks.as_slice(), [only] if module(only));
-        let open = Opened { libraries: if one { self.signature(&blocks) } else { BTreeSet::new() }, ..Opened::default() };
-        Some(Sight { focus: blocks.into_iter().collect(), tests, open, ..Sight::default() })
+        let one = file || matches!(blocks, [only] if module(only));
+        let open = Opened { libraries: if one { self.signature(blocks) } else { BTreeSet::new() }, ..Opened::default() };
+        Some(Sight { focus: blocks.iter().cloned().collect(), tests, open, ..Sight::default() })
     }
 
     /// The folds the signature of `blocks` stands in, as a view opens them (`Opened::libraries`): the library of each type
-    /// their functions make or take, and, for the program's own types, each home around a block. A type that crosses a
-    /// block's border is made or taken outside it too, so its home is one of the frames around the block.
+    /// their functions make or take, and, for the program's own types, each home around a block in its part. A type that
+    /// crosses a block's border is made or taken outside it too, so its home is one of the frames around the block.
     fn signature(&self, blocks: &[String]) -> BTreeSet<String> {
         let lies_in = |m: &str, u: &String| m == own_module(u) || (!u.ends_with('$') && is_around(u, m));
         let theirs = |f: &String| self.module_of.get(f.as_str()).is_some_and(|m| blocks.iter().any(|u| lies_in(m, u)));
@@ -229,11 +270,9 @@ impl<'g> Starts<'g> {
             out.extend(library(t).cloned());
         }
         if own {
-            let around = |a: &String| blocks.iter().any(|u| is_around(a, u));
-            let parts = self.units.tops.iter().filter(|(_, tops)| tops.iter().any(|t| blocks.contains(t) || around(t)));
+            let around = |a: &&String| blocks.iter().any(|u| is_around(a, u));
             out.insert("~".to_string());
-            out.extend(self.units.kids.keys().filter(|a| around(a)).map(|a| format!("~n:unit:{a}")));
-            out.extend(parts.filter(|_| self.units.tops.len() > 1).map(|(part, _)| format!("~n:part:{part}")));
+            out.extend(self.units.kids.keys().filter(around).map(|a| format!("~n:unit:{a}")));
         }
         out
     }

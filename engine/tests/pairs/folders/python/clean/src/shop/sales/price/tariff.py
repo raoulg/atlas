@@ -1,6 +1,6 @@
 """What an item costs with its tax."""
 
-from shop.model import Item
+from shop.model.goods import Item
 
 
 def tariff(item: Item) -> float:

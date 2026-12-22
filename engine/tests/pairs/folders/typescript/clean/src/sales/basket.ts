@@ -1,6 +1,7 @@
 // A basket, from the items in it to the receipt.
 
-import type { Basket, Item, Receipt } from "../model.js";
+import type { Item } from "../model/goods.js";
+import type { Basket, Receipt } from "../model/sale.js";
 import { rebate } from "./price/rebate.js";
 import { tariff } from "./price/tariff.js";
 

@@ -2,7 +2,8 @@
 
 from datetime import date
 
-from shop.model import Basket, Item, Receipt
+from shop.model.goods import Item
+from shop.model.sale import Basket, Receipt
 from shop.sales.price.rebate import rebate
 from shop.sales.price.tariff import tariff
 

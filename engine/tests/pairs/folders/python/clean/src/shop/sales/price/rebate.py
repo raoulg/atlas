@@ -1,6 +1,6 @@
 """What a full basket gives back."""
 
-from shop.model import Basket
+from shop.model.sale import Basket
 
 
 def rebate(basket: Basket) -> float:

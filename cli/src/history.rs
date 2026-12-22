@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, ensure, Context, Result};
-use atlas_engine::changes::{self, Named};
-use atlas_engine::{Graph, Options};
+use atlas_engine::changes::{self, Laid, Named};
+use atlas_engine::Options;
 use base64::Engine as _;
 use serde_json::{json, Value};
 
@@ -109,21 +109,21 @@ fn view(repo: &Path, opts: &Options, req: &Request) -> Result<String> {
 }
 
 /// One reading, or revision `a` beside it, to be drawn as one.
-fn beside(repo: &Path, opts: &Options, a: Option<&str>, b: (Named, Vec<Graph>)) -> Result<Reading> {
+fn beside(repo: &Path, opts: &Options, a: Option<&str>, b: (Named, Laid)) -> Result<Reading> {
     match a {
-        None => Ok(Reading::of(&[repo.to_path_buf()], b.1)),
+        None => Ok(Reading::of(&[repo.to_path_buf()], b.1.parts)),
         Some(a) => Ok(Reading::compared(repo, reading(repo, opts, a)?, b)),
     }
 }
 
-/// The parts of a revision, read once per commit and kept; of the working tree (`worktree`), read
+/// The reading of a revision, made once per commit and kept; of the working tree (`worktree`), made
 /// now.
-fn reading(repo: &Path, opts: &Options, rev: &str) -> Result<(Named, Vec<Graph>)> {
+fn reading(repo: &Path, opts: &Options, rev: &str) -> Result<(Named, Laid)> {
     Ok(match At::of(repo, rev)? {
-        At::Tree => (changes::worktree(), changes::parts_at(repo, None, opts)?),
+        At::Tree => (changes::worktree(), changes::laid_at(repo, None, opts)?),
         At::Commit(commit, named) => {
-            let parts = changes::parts_at(repo, Some(&commit), opts)?;
-            (named, parts)
+            let read = changes::laid_at(repo, Some(&commit), opts)?;
+            (named, read)
         }
     })
 }

@@ -1306,7 +1306,7 @@ pub fn a_folder_opens_on_its_coarsest_blocks(language: &str, code: &str) {
     let holds = |u: &str, m: &str| m == u.trim_end_matches('$') || (!u.ends_with('$') && m.starts_with(&format!("{u}.")));
     let packages = ["", "/stock", "/sales", "/sales/price"].map(|p| format!("{code}{p}"));
     for folder in &packages {
-        let Start::Focus(view) = started(&clean, &at("clean"), folder) else { panic!("{language}: {folder} opens on a focus") };
+        let Start::View(view) = started(&clean, &at("clean"), folder) else { panic!("{language}: {folder} opens on a focus") };
         let place = std::fs::canonicalize(at("clean").join(folder)).unwrap();
         // the modules that define something, each with whether it lies in the folder
         let held: BTreeMap<&str, bool> = clean
@@ -1335,6 +1335,28 @@ pub fn a_folder_opens_on_its_coarsest_blocks(language: &str, code: &str) {
     }
 }
 
+/// A folder is read as a file is: a package that defines types and no function runs nothing to focus on, and opens on its
+/// own box in the overview, as each of its modules does on its own. `at` names the block by a module: every type the place
+/// defines lies in it, and nothing the program defines elsewhere does.
+#[allow(dead_code)]
+pub fn a_package_of_types_opens_on_its_box(language: &str, package: &str) {
+    use atlas_engine::story::Start;
+    let g = pair(&format!("folders/{language}")).clean;
+    let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/folders").join(language).join("clean");
+    let modules = std::fs::read_dir(at.join(package)).unwrap().flatten().map(|e| format!("{package}/{}", e.file_name().to_string_lossy()));
+    let modules: Vec<String> = modules.filter(|m| !m.contains("__init__")).collect();
+    assert!(modules.len() > 1, "{language}: {package} holds several modules: {modules:?}");
+    for place in modules.iter().map(String::as_str).chain([package]) {
+        let Start::Box { view, at: named } = started(&g, &at, place) else { panic!("{language}: {place} opens on a box") };
+        assert_eq!(view, atlas_engine::sight::Sight::default(), "{language}: {place}: the box stands in the overview");
+        let place = std::fs::canonicalize(at.join(place)).unwrap();
+        for n in g.nodes.iter().filter(|n| !n.library && n.kind == atlas_engine::NodeKind::Class) {
+            let (inside, below) = (std::fs::canonicalize(&n.file).unwrap().starts_with(&place), format!("{}.", n.module));
+            assert_eq!(below.starts_with(&format!("{named}.")), inside, "{language}: {}: {} and {named}", place.display(), n.id);
+        }
+    }
+}
+
 /// A module on its own opens on the focus on it, with the folds of its signature open, so that its picture reads
 /// `takes → module → gives` type by type: every type its functions take or make that is no door of its own stands in a
 /// library, or at a home, the view opens. It is the same whether the module lies in a package or beside the others: the
@@ -1345,7 +1367,7 @@ pub fn a_module_opens_on_its_signature(language: &str, clean: &str, shortcut: &s
     let sides = pair(&format!("folders/{language}"));
     for (side, g, file) in [("clean", &sides.clean, clean), ("shortcut", &sides.shortcut, shortcut)] {
         let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/folders").join(language).join(side);
-        let Start::Focus(view) = started(g, &at, file) else { panic!("{language}: {side}: {file} opens on a focus") };
+        let Start::View(view) = started(g, &at, file) else { panic!("{language}: {side}: {file} opens on a focus") };
         let place = std::fs::canonicalize(at.join(file)).unwrap();
         let modules: BTreeSet<&str> = g
             .nodes

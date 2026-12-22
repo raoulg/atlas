@@ -1,4 +1,4 @@
-"""What the shop keeps, orders and sells."""
+"""What the shop keeps and orders."""
 
 from dataclasses import dataclass
 from datetime import date
@@ -21,16 +21,4 @@ class Shelf:
 class Order:
     item: Item
     count: int
-    day: date
-
-
-@dataclass(frozen=True)
-class Basket:
-    items: list[Item]
-
-
-@dataclass(frozen=True)
-class Receipt:
-    items: list[Item]
-    total: float
     day: date

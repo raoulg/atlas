@@ -4,7 +4,7 @@ from datetime import date
 
 import pandas as pd
 
-from shop.model import Shelf
+from shop.model.goods import Shelf
 
 
 def taken(shelf: Shelf, sold: int, today: date) -> Shelf:

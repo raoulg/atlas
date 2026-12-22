@@ -2,7 +2,8 @@
 
 from datetime import date
 
-from shop.model import Order, Receipt, Shelf
+from shop.model.goods import Order, Shelf
+from shop.model.sale import Receipt
 from shop.stock.count import taken
 from shop.stock.order import low, order
 

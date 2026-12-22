@@ -302,6 +302,41 @@ impl Repo {
         self.listing.files.iter().filter(|f| f.starts_with(&self.at)).cloned().collect()
     }
 
+    /// Why the listing holds no file below `place`, in words; none where it holds one, or where `place` lies outside it.
+    /// The listing leaves out what is hidden, what holds dependencies or a build, and what an ignore file names (`read`): a
+    /// file no name on its way tells of is left out by the last.
+    pub fn left_out(&self, place: &Path) -> Option<String> {
+        let (place, base) = (Repo::resolved(place)?, Repo::resolved(&self.listing.base)?);
+        let rel = place.strip_prefix(&base).ok()?;
+        if self.listing.files.iter().any(|f| f.starts_with(rel)) {
+            return None;
+        }
+        let of = |name: &std::ffi::OsStr| match name.to_string_lossy() {
+            name if crate::knowledge::NEVER_READ.contains(&name.as_ref()) => {
+                Some(format!("`{name}` holds dependencies or what a build made"))
+            }
+            name if name.starts_with('.') => Some(format!("`{name}` is hidden")),
+            _ => None,
+        };
+        if let Some(why) = rel.components().find_map(|c| of(c.as_os_str())) {
+            return Some(why);
+        }
+        let mut why = None;
+        let mut open = vec![place];
+        while let Some(dir) = open.pop() {
+            for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+                match (of(&e.file_name()), e.file_type()) {
+                    (Some(told), _) => why = why.or(Some(told)),
+                    (None, Ok(t)) if t.is_dir() => open.push(e.path()),
+                    (None, Ok(t)) if t.is_file() => return Some("an ignore file (`.gitignore`, `.ignore`) names it".into()),
+                    // a link is no file of the tree: the listing follows none
+                    _ => {}
+                }
+            }
+        }
+        why.or(Some("there is no file in it".into()))
+    }
+
     /// A file's bytes, read once. Whether it is there is asked of the listing.
     pub fn bytes(&self, p: impl AsRef<Path>) -> Option<Arc<Vec<u8>>> {
         let key = self.key(p.as_ref());
