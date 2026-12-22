@@ -785,8 +785,8 @@ impl Shared {
 
 /// A type as Atlas says it, in the view (`typeLabel` in `viewer/plan.js`) and in words: its own name (`name_of`); where
 /// another type goes by that name too (`shared`), with as much of its module before it as tells it apart (`Shared`):
-/// `orders.model.Frame` beside `billing.model.Frame`, `dense.Rows` beside `sparse.Rows`. A sum written in place has no
-/// module (`sum`): where its name is shared, it is said as its variants, each as Atlas says it (`orders.model.Frame |
+/// `orders.model.Frame` beside `billing.model.Frame`, `dense.Rows` beside `sparse.Rows`. A sum written in place is a name no
+/// module defines (`sum`): where its name is shared, it is said as its variants, each as Atlas says it (`orders.model.Frame |
 /// Missing`). `node` gives the nodes of its reading by id.
 pub fn type_label<'n>(id: &str, node: impl Fn(&str) -> Option<&'n Node>, shared: &Shared) -> String {
     label(id, &node, shared)
