@@ -290,14 +290,9 @@ impl<'g> Pieces<'g> {
         u.value().map_or_else(|| self.said(u.dst), str::to_string)
     }
 
-    /// The use that says most of what `uses`, a line, stand for, and where it is written: a call says more than a type, and a type
-    /// more than an import.
+    /// The use that says most of what `uses`, a line, stand for (`says`), and where it is written.
     pub(crate) fn telling(&self, g: &Graph, uses: &[Reliance<'g>]) -> Option<Telling<'g>> {
-        let by = *uses.iter().min_by_key(|u| match u.kind {
-            EdgeKind::Imports => 2,
-            EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
-            _ => 0,
-        })?;
+        let by = *uses.iter().min_by_key(|u| says(u))?;
         let user = self.nodes.get(by.src)?;
         let import = |e: &&model::Edge| e.kind == EdgeKind::Imports && e.src == by.src && e.dst == by.dst && e.via.as_deref() == by.via;
         let line = match by.kind {
@@ -360,6 +355,16 @@ impl<'g> Pieces<'g> {
             }
         }
         Quotient { pieces: self, blocks, home, lines }
+    }
+}
+
+/// How much a use says, the most first: what is called, built or extended, then a type that is taken, given or held, then what
+/// only an import names. A line is told by the use that says most, and names used equally often stand in this order.
+pub(crate) fn says(u: &Reliance) -> u8 {
+    match u.kind {
+        EdgeKind::Imports => 2,
+        EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
+        _ => 0,
     }
 }
 
@@ -432,6 +437,26 @@ impl<'g> Quotient<'_, 'g> {
     /// A name of an interface as Atlas says it.
     pub(crate) fn said(&self, o: &Offered<'g>) -> String {
         o.value.map_or_else(|| self.pieces.said(o.piece), str::to_string)
+    }
+
+    /// Names as a reader is given them, `named` by `name` with how often each is used: by that, then by how much their uses say
+    /// (`says`), then by name.
+    pub(crate) fn ranked<'o, N>(
+        &self,
+        named: impl Iterator<Item = (&'o Offered<'g>, Vec<(usize, u8)>)>,
+        name: impl Fn(&Offered<'g>, usize) -> N,
+    ) -> Vec<N>
+    where
+        'g: 'o,
+    {
+        let mut names: Vec<_> = named
+            .map(|(o, uses)| {
+                let (times, most) = uses.iter().fold((0, u8::MAX), |(times, most), (n, says)| (times + n, most.min(*says)));
+                ((std::cmp::Reverse(times), most, self.said(o), o.id()), name(o, times))
+            })
+            .collect();
+        names.sort_by(|(a, _), (b, _)| a.cmp(b));
+        names.into_iter().map(|(_, n)| n).collect()
     }
 
     /// The cycles among the blocks but `border`, each named in the order of its blocks' ids: where the blocks have no order.
@@ -513,11 +538,12 @@ impl Outline {
         let own = |id: &str| asked.tests || !node(id).is_some_and(|n| model::test_code(n, node));
         let name = |b: usize| q.blocks[b].name.clone();
 
-        // what each use names in the block it crosses into
-        let mut offers: Vec<BTreeMap<Offered, BTreeMap<usize, usize>>> = vec![BTreeMap::new(); q.blocks.len()];
+        // what each use names in the block it crosses into, by who uses it: how often, and how much that says (`says`)
+        let mut offers: Vec<BTreeMap<Offered, BTreeMap<usize, (usize, u8)>>> = vec![BTreeMap::new(); q.blocks.len()];
         for ((a, b), uses) in &q.lines {
             for u in uses {
-                *offers[*b].entry(q.offered(u)).or_default().entry(*a).or_default() += 1;
+                let (times, most) = offers[*b].entry(q.offered(u)).or_default().entry(*a).or_insert((0, u8::MAX));
+                (*times, *most) = (*times + 1, says(u).min(*most));
             }
         }
 
@@ -539,17 +565,13 @@ impl Outline {
             }
         }
         let outlined = |b: usize| {
-            let mut interface: Vec<Name> = offers[b]
-                .iter()
-                .map(|(o, by)| Name {
-                    name: q.said(o),
-                    id: o.id(),
-                    kind: node(o.piece).map(|n| n.kind).filter(|_| o.value.is_none()),
-                    uses: by.values().sum(),
-                    by: by.iter().map(|(a, uses)| By { block: name(*a), uses: *uses }).collect(),
-                })
-                .collect();
-            interface.sort_by(|x, y| y.uses.cmp(&x.uses).then_with(|| x.name.cmp(&y.name)).then_with(|| x.id.cmp(&y.id)));
+            let interface = q.ranked(offers[b].iter().map(|(o, by)| (o, by.values().copied().collect())), |o, uses| Name {
+                name: q.said(o),
+                id: o.id(),
+                kind: node(o.piece).map(|n| n.kind).filter(|_| o.value.is_none()),
+                uses,
+                by: offers[b][o].iter().map(|(a, (uses, _))| By { block: name(*a), uses: *uses }).collect(),
+            });
             Outlined {
                 name: name(b),
                 holds: q.blocks[b].holds.clone(),
@@ -584,10 +606,8 @@ impl Outline {
         let mut lines: Vec<(usize, usize)> = q.lines.keys().copied().collect();
         lines.sort_by_key(|(a, b)| (place(*a), place(*b)));
         let crossing = |a: usize, b: usize| {
-            let mut names: Vec<Crossing> =
-                offers[b].iter().filter_map(|(o, by)| Some(Crossing { name: q.said(o), id: o.id(), uses: *by.get(&a)? })).collect();
-            names.sort_by(|x, y| y.uses.cmp(&x.uses).then_with(|| x.name.cmp(&y.name)).then_with(|| x.id.cmp(&y.id)));
-            names
+            let names = offers[b].iter().filter_map(|(o, by)| Some((o, vec![*by.get(&a)?])));
+            q.ranked(names, |o, uses| Crossing { name: q.said(o), id: o.id(), uses })
         };
         Outline {
             program: g.root.clone(),
@@ -941,8 +961,12 @@ impl Kind {
 
 // ---------- the blocks a program has ----------
 
+/// What the id of a part begins with, as a step of the page's says it: a part may go by the name of a package or a module in it
+/// (`shop`, a project, and `shop`, the package it ships beside its scripts), and `part:shop` is the part.
+const PART: &str = "part:";
+
 /// The blocks a program has already: its parts, the top level of each, what stands in each package, and the classes of a
-/// module beside the module's own code.
+/// module beside the module's own code. Each goes by its id, a part by `part:` and its name.
 pub struct Hierarchy<'g> {
     g: &'g Graph,
     units: Units,
@@ -1019,33 +1043,44 @@ impl<'g> Hierarchy<'g> {
     /// does, so it is passed through to the first place that holds several, as the hierarchy passes through an only child: a
     /// package beside its tests.
     fn through(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
-        let (mut at, mut held) = (of.to_string(), held);
-        while let [only] = held.as_slice() {
-            let mut inner = self.opened(&only.name);
+        let (mut at, mut asked, mut held) = (of.to_string(), "", held);
+        while let Some(id) = Some(held.as_slice()).filter(|held| held.len() == 1).and_then(|held| self.id(&held[0])) {
+            let mut inner = self.opened(&id);
             inner.retain(|b| b.holds.iter().any(|id| self.counts(id, tests)));
-            if inner.is_empty() || matches!(inner.as_slice(), [own] if own.name.trim_end_matches('$') == only.name.trim_end_matches('$')) {
+            // a module of no classes is its own code
+            if inner.is_empty() || matches!(inner.as_slice(), [own] if own.name.trim_end_matches('$') == id.trim_end_matches('$')) {
                 break;
             }
-            (at, held) = (only.name.clone(), inner);
+            asked = if of.is_empty() { &self.g.root } else { of };
+            (at, held) = (id.strip_prefix(PART).unwrap_or(&id).to_string(), inner);
         }
-        let asked = if at == of { "" } else { Some(of).filter(|of| !of.is_empty()).unwrap_or(&self.g.root) };
         Blocks { asked: asked.to_string(), ..Blocks::new(&at, held, rest, tests) }
+    }
+
+    /// The id a block of the hierarchy goes by: the one it holds, else the part it is.
+    fn id(&self, b: &Block) -> Option<String> {
+        match b.holds.as_slice() {
+            [one] => Some(one.clone()),
+            held => {
+                self.units.tops.iter().map(|(part, _)| part).find(|part| self.part(part).holds == held).map(|part| format!("{PART}{part}"))
+            }
+        }
     }
 
     /// What `inside` takes to open the block `b`, its name or else its id; none where it holds no blocks of its own, or is no block
     /// of the hierarchy.
     fn way_into(&self, b: &Block) -> Option<String> {
-        let part = self.units.tops.iter().map(|(part, _)| part).find(|part| self.units.tops.len() > 1 && self.part(part).holds == b.holds);
-        let id = part.or(if let [one] = b.holds.as_slice() { Some(one) } else { None })?;
-        let inside = self.inside(id).is_ok_and(|inside| inside.blocks.len() > 1);
-        [&b.name, id].into_iter().find(|name| inside && self.find(name).as_ref() == Ok(id)).cloned()
+        let id = self.id(b)?;
+        let inside = self.inside(&id).ok().filter(|inside| inside.blocks.len() > 1)?;
+        let bare = id.strip_prefix(PART).unwrap_or(&id).to_string();
+        [b.name.clone(), bare, id].into_iter().find(|name| self.inside(name).as_ref() == Ok(&inside))
     }
 
     /// The blocks inside the block `name`, a part, a package or a module, by its id or by a name no other block has, with the
     /// rest of the program around them.
     pub fn inside(&self, name: &str) -> Result<Blocks, String> {
         let id = self.find(name)?;
-        Ok(self.around(&id, self.opened(&id)))
+        Ok(self.around(id.strip_prefix(PART).unwrap_or(&id), self.opened(&id)))
     }
 
     /// The blocks a folder holds, by whether a file lies in it: the coarsest wholly inside it, and what is in it where that
@@ -1056,7 +1091,7 @@ impl<'g> Hierarchy<'g> {
             [] => self.top(),
             [(part, ids, whole)] if *whole || ids.is_empty() => match self.units.tops.len() {
                 1 => self.top(),
-                _ => self.around(part, self.opened(part)),
+                _ => self.around(part, self.opened(&format!("{PART}{part}"))),
             },
             [(_, ids, _)] => match ids.as_slice() {
                 [one] => self.around(one, self.opened(one)),
@@ -1081,12 +1116,10 @@ impl<'g> Hierarchy<'g> {
     }
 
     /// What stands in the block `id`: the level of a part, the blocks of a package, or the classes of a module beside the
-    /// module's own code.
+    /// module's own code. Each is finer than the block.
     fn opened(&self, id: &str) -> Vec<Block> {
-        if self.units.tops.len() > 1 {
-            if let Some((_, tops)) = self.units.tops.iter().find(|(part, _)| part == id) {
-                return blocks(tops);
-            }
+        if let Some(name) = id.strip_prefix(PART) {
+            return self.units.tops.iter().find(|(part, _)| part == name).map_or(vec![], |(_, tops)| blocks(tops));
         }
         if let Some(kids) = self.units.kids.get(id) {
             return blocks(kids);
@@ -1160,21 +1193,19 @@ impl<'g> Hierarchy<'g> {
         ))
     }
 
-    /// The block `name` stands for: the id it is, else the one block that goes by it. A name no block has, or two have, is
-    /// refused with the names there are.
+    /// The id of the block `name` stands for: the id it is, else the part it names, else the one block that goes by it. A name no
+    /// block has, or two have, is refused with the names there are.
     fn find(&self, name: &str) -> Result<String, String> {
-        let units: BTreeSet<&str> = self
-            .units
-            .tops
-            .iter()
-            .flat_map(|(part, tops)| std::iter::once(part).chain(tops))
-            .chain(self.units.kids.values().flatten())
-            .map(String::as_str)
-            .collect();
-        // a module is a package or a block, and a package the picture passes through is found by its module
-        let known: BTreeSet<&str> = units.iter().copied().chain(self.modules.iter().map(|(n, _)| n.id.as_str())).collect();
-        if known.contains(name) {
+        let tops = &self.units.tops;
+        let units: BTreeSet<&str> =
+            tops.iter().flat_map(|(_, tops)| tops).chain(self.units.kids.values().flatten()).map(String::as_str).collect();
+        // a module is a package or a block, and a package the picture passes through is found by what stands in it
+        let known = |id: &str| units.iter().any(|u| stands_in(u, id)) || self.modules.iter().any(|(n, _)| n.id == id);
+        if known(name) {
             return Ok(name.to_string());
+        }
+        if let Some((part, _)) = tops.iter().find(|(part, _)| part == name.strip_prefix(PART).unwrap_or(name)) {
+            return Ok(format!("{PART}{part}"));
         }
         let ends = format!(".{name}");
         let mut by_name: Vec<&str> = units.iter().copied().filter(|id| last_name(id) == name || id.ends_with(&ends)).collect();
@@ -1184,8 +1215,7 @@ impl<'g> Hierarchy<'g> {
         }
         match by_name.as_slice() {
             [one] => Ok(one.to_string()),
-            [] if self.holds_none(name).is_some() => Err(self.holds_none(name).unwrap_or_default()),
-            [] => {
+            [] => Err(self.holds_none(name).unwrap_or_else(|| {
                 let top: Vec<String> = self.top().blocks.into_iter().map(|b| b.name).collect();
                 let more: BTreeSet<String> =
                     units.iter().filter(|id| self.counts(id, false)).map(|id| last_name(id)).filter(|n| !top.contains(n)).collect();
@@ -1196,8 +1226,8 @@ impl<'g> Hierarchy<'g> {
                     }
                     _ => format!(", and in them {}", more.into_iter().collect::<Vec<_>>().join(", ")),
                 };
-                Err(format!("No block `{name}` in {}. Its blocks are {}{inside}.", self.g.root, top.join(", ")))
-            }
+                format!("No block `{name}` in {}. Its blocks are {}{inside}.", self.g.root, top.join(", "))
+            })),
             several => {
                 let ids: Vec<String> = several.iter().map(|id| format!("`{id}`")).collect();
                 Err(format!("`{name}` names {} blocks of {}: {}. Ask for one by its id.", several.len(), self.g.root, ids.join(", ")))
