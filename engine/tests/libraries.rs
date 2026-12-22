@@ -243,3 +243,24 @@ fn a_librarys_sum_is_held_with_its_variants() {
         );
     }
 }
+
+/// What no module of the graph defines, a name past the code, no module uses of another (`Graph::between_modules`), also
+/// where the module it is asked of is a library's that was read.
+#[test]
+fn a_name_no_module_defines_is_no_use_of_a_module() {
+    let g = till();
+    let ghost = g.nodes.iter().find(|n| n.kind == NodeKind::External && n.name == "Ghost").expect("the name is past the code");
+    assert!(g.node(&ghost.module).is_some_and(|m| m.library), "its module was read: {ghost:#?}");
+    assert!(g.uses().iter().any(|u| u.src == "till.main.two" && u.dst == ghost.id), "the project names it");
+    let named: Vec<&str> = g
+        .between_modules()
+        .iter()
+        .flat_map(|m| &m.by)
+        .flat_map(|(_, us)| us)
+        .flat_map(|(a, b)| [*a, *b])
+        .map(|i| g.nodes[i].id.as_str())
+        .collect();
+    assert!(named.contains(&"tally.rows.Rows"), "what the module defines, the project uses of it");
+    let past: Vec<&&str> = named.iter().filter(|id| g.node(id).unwrap().kind == NodeKind::External).collect();
+    assert!(past.is_empty(), "{past:?}");
+}

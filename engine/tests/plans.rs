@@ -420,7 +420,7 @@ fn a_module_says_what_the_graph_says_of_it() {
         let g = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
         let nodes = g.index();
         let module = |id: &str| {
-            let n = nodes.get(id)?;
+            let n = nodes.get(id).filter(|n| n.kind != NodeKind::External)?;
             nodes.get(if n.kind == NodeKind::Module { id } else { n.module.as_str() }).filter(|m| m.kind == NodeKind::Module).map(|m| &m.id)
         };
         let mut uses: BTreeMap<(&String, &String), usize> = BTreeMap::new();

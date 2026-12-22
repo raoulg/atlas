@@ -2240,12 +2240,13 @@ impl Graph {
     }
 
     /// What each module uses of each other one (`uses`), in the order of the first use: what a module does, a definition in it
-    /// does, and what stands in no module of the graph (a name past the code) no module uses. The page says of a module what
-    /// this says of it.
+    /// does, and what no module of the graph defines no module uses: a name past the code, also one of a library's module that
+    /// was read. The page says of a module what this says of it.
     pub fn between_modules(&self) -> Vec<ModuleUses> {
         let at: HashMap<&str, usize> = self.nodes.iter().enumerate().map(|(i, n)| (n.id.as_str(), i)).collect();
         let module = |i: usize| match self.nodes[i].kind {
             NodeKind::Module => Some(i),
+            NodeKind::External => None,
             _ => at.get(self.nodes[i].module.as_str()).copied().filter(|m| self.nodes[*m].kind == NodeKind::Module),
         };
         let mut out: IndexMap<(usize, usize), IndexMap<EdgeKind, Vec<(usize, usize)>>> = IndexMap::new();
