@@ -208,8 +208,47 @@ struct Drawn {
 
 const MODULES: [&str; 4] = ["north", "east", "south", "west"];
 
-/// The languages with a union a signature writes in place.
-const LANGUAGES: [&str; 2] = ["python", "typescript"];
+/// How a language with a union a signature writes in place writes a program of `Drawn`: the files beside its modules, the
+/// file of a module, and each form in it.
+struct Syntax {
+    language: &'static str,
+    beside: &'static [(&'static str, &'static str)],
+    file: fn(&str) -> String,
+    /// The name `.1` of the module `.0`.
+    imports: fn(&str, &str) -> String,
+    class: fn(usize) -> String,
+    /// The name given to a union.
+    names: fn(usize, &str) -> String,
+    /// A function, what it takes and what it gives.
+    function: fn(usize, &str, &str) -> String,
+}
+
+const LANGUAGES: [Syntax; 2] = [
+    Syntax {
+        language: "python",
+        beside: &[
+            ("pyproject.toml", "[project]\nname = \"flat\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n"),
+            ("src/flat/__init__.py", ""),
+        ],
+        file: |module| format!("src/flat/{module}.py"),
+        imports: |module, name| format!("from flat.{module} import {name}\n"),
+        class: |t| format!("class T{t}:\n    pass\n"),
+        names: |a, union| format!("A{a} = {union}\n"),
+        function: |f, takes, gives| format!("def f{f}({takes}) -> {gives}:\n    raise NotImplementedError\n"),
+    },
+    Syntax {
+        language: "typescript",
+        beside: &[(
+            "package.json",
+            "{\n  \"name\": \"flat\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
+        )],
+        file: |module| format!("src/{module}.ts"),
+        imports: |module, name| format!("import type {{ {name} }} from \"./{module}.js\";\n"),
+        class: |t| format!("export class T{t} {{\n  readonly t{t} = {t};\n}}\n"),
+        names: |a, union| format!("export type A{a} = {union};\n"),
+        function: |f, takes, gives| format!("export function f{f}({takes}): {gives} {{\n  throw new Error();\n}}\n"),
+    },
+];
 
 /// A union of two or three of `types` types, written in some order.
 fn union(types: usize) -> impl Strategy<Value = Vec<usize>> {
@@ -256,10 +295,9 @@ impl Drawn {
         out
     }
 
-    /// The text of `module` in `language`, the modules called `called`. What it imports stands in the order of the names it
-    /// imports, so that a module's text keeps its lines whatever the others are called.
-    fn text(&self, language: &str, module: usize, called: &[&str; 4]) -> String {
-        let python = language == "python";
+    /// The text of `module` as `write` writes it, the modules called `called`. What it imports stands in the order of the
+    /// names it imports, so that a module's text keeps its lines whatever the others are called.
+    fn text(&self, write: &Syntax, module: usize, called: &[&str; 4]) -> String {
         let union = |ts: &[usize]| ts.iter().map(|t| format!("T{t}")).collect::<Vec<_>>().join(" | ");
         let said = |s: &Said| match s {
             Said::One(t) => format!("T{t}"),
@@ -268,48 +306,31 @@ impl Drawn {
         };
         let mut imports: Vec<(String, usize)> = self.names_of(module).into_iter().map(|(m, name)| (name, m)).collect();
         imports.sort();
-        let mut out = String::new();
-        for (name, m) in imports {
-            out += &match python {
-                true => format!("from flat.{} import {name}\n", called[m]),
-                false => format!("import type {{ {name} }} from \"./{}.js\";\n", called[m]),
-            };
-        }
+        let mut out: String = imports.iter().map(|(name, m)| (write.imports)(called[*m], name)).collect();
         for (t, _) in self.types.iter().enumerate().filter(|(_, m)| **m == module) {
-            out += &if python { format!("class T{t}:\n    pass\n") } else { format!("export class T{t} {{\n  readonly t{t} = {t};\n}}\n") };
+            out += &(write.class)(t);
         }
         for (a, (_, ts)) in self.names.iter().enumerate().filter(|(_, (m, _))| *m == module) {
-            out += &if python { format!("A{a} = {}\n", union(ts)) } else { format!("export type A{a} = {};\n", union(ts)) };
+            out += &(write.names)(a, &union(ts));
         }
         for (f, (_, takes, gives)) in self.functions.iter().enumerate().filter(|(_, (m, _, _))| *m == module) {
-            let params = takes.iter().enumerate().map(|(i, s)| format!("p{i}: {}", said(s))).collect::<Vec<_>>().join(", ");
-            out += &match python {
-                true => format!("def f{f}({params}) -> {}:\n    raise NotImplementedError\n", said(gives)),
-                false => format!("export function f{f}({params}): {} {{\n  throw new Error();\n}}\n", said(gives)),
-            };
+            let takes = takes.iter().enumerate().map(|(i, s)| format!("p{i}: {}", said(s))).collect::<Vec<_>>().join(", ");
+            out += &(write.function)(f, &takes, &said(gives));
         }
         out
     }
 
-    /// What Atlas reads of the program in `language`, the modules called `called`.
-    fn read(&self, language: &str, called: &[&str; 4]) -> Graph {
+    /// What Atlas reads of the program as `syntax` writes it, the modules called `called`.
+    fn read(&self, syntax: &Syntax, called: &[&str; 4]) -> Graph {
         static READ: AtomicUsize = AtomicUsize::new(0);
         let nth = READ.fetch_add(1, Ordering::Relaxed);
         let top = std::env::temp_dir().join(format!("atlas-reading-order-drawn-{}-{nth}", std::process::id()));
         let dir = top.join("flat");
-        match language {
-            "python" => {
-                write(&dir.join("pyproject.toml"), "[project]\nname = \"flat\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n");
-                write(&dir.join("src/flat/__init__.py"), "");
-            }
-            _ => write(
-                &dir.join("package.json"),
-                "{\n  \"name\": \"flat\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
-            ),
+        for (file, text) in syntax.beside {
+            write(&dir.join(file), text);
         }
         for (m, name) in called.iter().enumerate() {
-            let file = if language == "python" { format!("src/flat/{name}.py") } else { format!("src/{name}.ts") };
-            write(&dir.join(file), &self.text(language, m, called));
+            write(&dir.join((syntax.file)(name)), &self.text(syntax, m, called));
         }
         let g = read(&dir, 0);
         let _ = std::fs::remove_dir_all(&top);
@@ -353,8 +374,8 @@ proptest! {
     /// read in another order, and its graph is the first one's with those names traded.
     #[test]
     fn a_program_read_in_another_order_is_the_same_graph(p in drawn(), called in Just(MODULES).prop_shuffle()) {
-        for language in LANGUAGES {
-            let (mut one, other) = (p.read(language, &MODULES), p.read(language, &called));
+        for syntax in &LANGUAGES {
+            let (mut one, other) = (p.read(syntax, &MODULES), p.read(syntax, &called));
             one.rename(&|id| {
                 let mut parts: Vec<&str> = id.split('.').collect();
                 if let Some(m) = parts.get(1).and_then(|m| MODULES.iter().position(|x| x == m)) {
@@ -363,8 +384,8 @@ proptest! {
                 parts.join(".")
             });
             let ((nodes, edges), (others, other_edges)) = (says(&one), says(&other));
-            prop_assert_eq!(nodes, others, "{}", language);
-            prop_assert_eq!(edges, other_edges, "{}", language);
+            prop_assert_eq!(nodes, others, "{}", syntax.language);
+            prop_assert_eq!(edges, other_edges, "{}", syntax.language);
         }
     }
 
@@ -378,14 +399,14 @@ proptest! {
             .filter(|c| c.len() > 1)
             .map(|c| c.into_iter().map(|m| format!("flat.{}", MODULES[m])).collect())
             .collect();
-        for language in LANGUAGES {
-            let g = p.read(language, &MODULES);
+        for syntax in &LANGUAGES {
+            let g = p.read(syntax, &MODULES);
             let found: BTreeSet<BTreeSet<String>> = check(&g)
                 .into_iter()
                 .filter(|f| f.principle == "layers")
                 .map(|f| f.about("block").into_iter().map(str::to_string).collect())
                 .collect();
-            prop_assert_eq!(&found, &cycles, "{}", language);
+            prop_assert_eq!(&found, &cycles, "{}", syntax.language);
         }
     }
 }
