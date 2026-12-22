@@ -947,6 +947,36 @@ fn a_test_is_an_entry_of_kind_test_in_every_language() {
     }
 }
 
+/// A folder opens on a picture that holds its code (`docs/reference/mathematics.md`, "One fine plan, every picture its
+/// image", the focus; "A filter: the program without its test code"): a focus is read with the test code exactly where no
+/// function of the folder is code of the program, since without it the picture would hold nothing of the folder, and is
+/// the program's alone elsewhere. The tests pair keeps its tests in a folder of their own on the clean side; the folders
+/// pair holds a package of the program with no test in it.
+#[test]
+fn a_folder_of_tests_opens_with_its_test_code() {
+    use atlas_engine::model::{EntryKind, Node, NodeKind};
+    use atlas_engine::story::Start;
+    for (program, folder, tests) in [
+        ("tests/python/clean", "tests", true),
+        ("tests/typescript/clean", "tests", true),
+        ("tests/rust/clean", "tests", true),
+        ("folders/python/clean", "src/shop/stock", false),
+        ("folders/typescript/clean", "src/stock", false),
+    ] {
+        let g = pair(program);
+        let at = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs").join(program);
+        let place = std::fs::canonicalize(at.join(folder)).unwrap();
+        let inside = |n: &&Node| !n.library && std::fs::canonicalize(&n.file).is_ok_and(|f| f.starts_with(&place));
+        let test_code =
+            |n: &Node| n.test || n.entry.as_ref().is_some_and(|e| e.kind == EntryKind::Test) || g.node(&n.module).is_some_and(|m| m.test);
+        let mut code = g.nodes.iter().filter(|n| matches!(n.kind, NodeKind::Function | NodeKind::Method)).filter(inside);
+        assert_eq!(code.all(test_code), tests, "{program}: whether all the code of {folder} is test code");
+        let Start::View(view) = common::started(&g, &at, folder) else { panic!("{program}: {folder} opens on a focus") };
+        assert!(!view.focus.is_empty(), "{program}: {folder} names its blocks: {view:?}");
+        assert_eq!(view.tests, tests, "{program}: {folder}: whether the focus is read with the test code: {view:?}");
+    }
+}
+
 /// The places the finest plan of each route of `g` (`common::planned`) reads under an occurrence whose path ends in `at`:
 /// those a line goes from into it on its own channel.
 fn read_under(g: &Graph, name: &str, at: &str) -> BTreeSet<String> {

@@ -982,7 +982,7 @@ function namingFaults() {
     const all = [...frameOf.keys()], one = f => all.filter(f).slice(0, 1);
     const clicked = [
       ...blocks, ...one(u => !blocks.includes(u) && blocks.some(b => lies(u, b))),
-      ...one(u => !blocks.some(b => lies(u, b) || lies(b, u))), ...one(u => !blocks.includes(u) && blocks.some(b => lies(b, u))),
+      ...one(u => !blocks.some(b => lies(u, b) || lies(b, u))), ...all.filter(u => !blocks.includes(u) && blocks.some(b => lies(b, u))),
     ];
     for (const named of [[name], blocks]) for (const key of clicked) {
       setState(state(named)); M.plan();

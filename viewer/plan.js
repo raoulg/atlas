@@ -550,12 +550,8 @@ const putInFocus = key => {
   const blocks = [...focusBlocks()];
   if (blocks.length === 1 && blocks[0] === key) { V.focus.clear(); return; }
   if (blocks.some(b => within(key, b))) { V.focus = new Set([key]); return; }
-  for (const name of [...V.focus]) {
-    const named = blocksNamed(name), others = named.filter(b => !within(b, key));
-    if (others.length === named.length) continue;
-    V.focus.delete(name);
-    for (const b of others) V.focus.add(b);
-  }
+  // a package around one block of a name is around all of them: the blocks of a name are the coarsest that go by it
+  for (const name of [...V.focus]) if (blocksNamed(name).some(b => within(b, key))) V.focus.delete(name);
   V.focus.add(key);
 };
 const neighbours = () => FOCUS.around;
