@@ -27,8 +27,20 @@ const edgeOn = (src, dst, kind) => { const es = edgesBy.get(`${src}>${dst}>${kin
 const idName = id => { const s = id.replace(/^ext:/, ""), cut = s.includes("[") ? s.indexOf("[") : s.length, head = s.slice(0, cut).split("."); return {module: head.slice(0, -1).join("."), name: head.pop() + s.slice(cut)}; };
 // a node by the name it has in the reading drawn: one B renamed has in A the name A's reader gave it (`Diff::names`)
 const nameOf = n => SIDE === "a" && DIFF?.names[n.id] || n.name;
-// the ids of the variants of a sum written in place, in the order its id holds them (`model::sum`); null for any other id
-const sumVariants = id => id.startsWith("(") && id.endsWith(")") ? id.slice(1, -1).split(" | ") : null;
+// the ids of the variants of a sum written in place, in the order its id holds them, as the engine reads them
+// (`model::sum::variants`): a bar inside a pair of brackets is part of a variant's own id; null for any other id
+const sumVariants = id => {
+  if (!id.startsWith("(") || !id.endsWith(")")) return null;
+  // where the bars stand, and for each bracket open the one that closes it and the bars before it: a pair takes back its own
+  const ids = id.slice(1, -1), closes = {"(": ")", "[": "]", "{": "}"}, bars = [], open = [], before = [];
+  for (let i = 0; i < ids.length; i++) {
+    const c = ids[i], k = open.lastIndexOf(c);
+    if (closes[c]) { open.push(closes[c]); before.push(bars.length); }
+    else if (k >= 0) { bars.length = before[k]; open.length = before.length = k; }
+    else if (ids.startsWith(" | ", i)) bars.push(i);
+  }
+  return [...bars, ids.length].map((to, k) => ids.slice(k ? bars[k - 1] + 3 : 0, to));
+};
 // a step of a body as the reading drawn has it: in A, a step both readings hold is handed what A hands it
 const siteRead = (n, i) => { const s = n?.sites?.[i], h = SIDE === "a" && DIFF?.hands[n.id]?.[i]; return h ? {...s, hands: h} : s; };
 // the sums of the code by their variants: a value of `A | B` is one value, whatever the reader lists of it

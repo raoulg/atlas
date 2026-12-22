@@ -76,9 +76,35 @@ pub mod sum {
     }
 
     /// The ids of the variants of the sum written in place whose id is `id`, in the order its id holds them; none for
-    /// any other id.
+    /// any other id. A bar in brackets is part of a variant's own id (`Int[Tensor, b | d]`): it parts no two of them.
     pub fn variants(id: &str) -> impl Iterator<Item = &str> {
-        is(id).then(|| id[1..id.len() - 1].split(" | ")).into_iter().flatten()
+        is(id).then(|| parted(&id[1..id.len() - 1])).into_iter().flatten()
+    }
+
+    /// The ids a bar outside every pair of brackets parts. A bracket nothing closes, or that closes none, is a letter of a
+    /// name (a folder `a(b`), and so is a quote (`b' d`, `don't`), which no reader writes around a part of an id.
+    fn parted(ids: &str) -> Vec<&str> {
+        const BAR: &str = " | ";
+        // where the bars stand, and for each bracket open the one that closes it and the bars before it: a pair takes back
+        // the bars inside it
+        let (mut bars, mut open): (Vec<usize>, Vec<(char, usize)>) = (vec![], vec![]);
+        for (i, c) in ids.char_indices() {
+            match c {
+                '(' => open.push((')', bars.len())),
+                '[' => open.push((']', bars.len())),
+                '{' => open.push(('}', bars.len())),
+                ')' | ']' | '}' => {
+                    if let Some(k) = open.iter().rposition(|(closes, _)| *closes == c) {
+                        bars.truncate(open[k].1);
+                        open.truncate(k);
+                    }
+                }
+                ' ' if ids[i..].starts_with(BAR) => bars.push(i),
+                _ => {}
+            }
+        }
+        let starts = std::iter::once(0).chain(bars.iter().map(|b| b + BAR.len()));
+        starts.zip(bars.iter().copied().chain([ids.len()])).map(|(from, to)| &ids[from..to]).collect()
     }
 
     /// Where a sum written in place stands in a quotient of the program into blocks (its modules, its parts, the libraries):
