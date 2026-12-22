@@ -198,7 +198,8 @@ enum Is {
 }
 
 /// A program of the four modules `MODULES` in the package `flat`: what each module defines (its module, the word of `WORDS`
-/// it goes by, which no two of one module share, and what it is), the functions, each in a module with its signatures (one,
+/// it goes by, which no two of one module share, and what it is), with the types of the library `OUTSIDE` the program names,
+/// whose module is the one after its own; the functions, each in a module with its signatures (one,
 /// or several overloads), and the modules that rename what they import. A signature takes and gives what definitions it
 /// names: one, or a union of two or more, in the order it writes them. A module imports what it writes of another and
 /// nothing else.
@@ -212,6 +213,8 @@ struct Drawn {
 type Signature = (Vec<Vec<usize>>, Vec<usize>);
 
 const MODULES: [&str; 4] = ["north", "east", "south", "west"];
+/// A library Atlas does not read, whose name comes before the program's.
+const OUTSIDE: &str = "abroad";
 /// Few, so that two modules often define two things of one name.
 const WORDS: [&str; 5] = ["Frame", "Rows", "Paid", "Refused", "Outcome"];
 
@@ -225,7 +228,9 @@ struct Syntax {
     file: fn(&str) -> String,
     /// What a module that declares overloads imports for them.
     overloads: &'static str,
-    /// The name `.1` of the module `.0`, called `.2` here.
+    /// The module `.0` of the program, as an import writes it.
+    module: fn(&str) -> String,
+    /// The name `.1` of the module written `.0`, called `.2` here.
     imports: fn(&str, &str, &str) -> String,
     /// The type `.1`, with a member of its own that tells it from every other (`.0`).
     class: fn(usize, &str) -> String,
@@ -247,9 +252,10 @@ const LANGUAGES: [Syntax; 2] = [
         ],
         file: |module| format!("src/flat/{module}.py"),
         overloads: "from typing import overload\n",
+        module: |module| format!("flat.{module}"),
         imports: |module, name, here| match name == here {
-            true => format!("from flat.{module} import {name}\n"),
-            false => format!("from flat.{module} import {name} as {here}\n"),
+            true => format!("from {module} import {name}\n"),
+            false => format!("from {module} import {name} as {here}\n"),
         },
         class: |d, name| format!("class {name}:\n    own{d}: int = {d}\n"),
         names: |name, what| format!("{name} = {what}\n"),
@@ -268,9 +274,10 @@ const LANGUAGES: [Syntax; 2] = [
         )],
         file: |module| format!("src/{module}.ts"),
         overloads: "",
+        module: |module| format!("./{module}.js"),
         imports: |module, name, here| match name == here {
-            true => format!("import type {{ {name} }} from \"./{module}.js\";\n"),
-            false => format!("import type {{ {name} as {here} }} from \"./{module}.js\";\n"),
+            true => format!("import type {{ {name} }} from \"{module}\";\n"),
+            false => format!("import type {{ {name} as {here} }} from \"{module}\";\n"),
         },
         class: |d, name| format!("export class {name} {{\n  readonly own{d} = {d};\n}}\n"),
         names: |name, what| format!("export type {name} = {what};\n"),
@@ -295,19 +302,28 @@ fn union(types: usize, aliases: Vec<usize>) -> impl Strategy<Value = Vec<usize>>
 }
 
 fn drawn() -> impl Strategy<Value = Drawn> {
-    let shape = (3..7usize).prop_flat_map(|types| (Just(types), proptest::collection::vec(0..types, 0..4)));
-    let defined = shape.prop_flat_map(|(types, aliases)| {
-        let unions = proptest::collection::vec(union(types, vec![]), 0..4);
-        let places = proptest::sample::subsequence((0..MODULES.len() * WORDS.len()).collect::<Vec<_>>(), types + aliases.len() + 3);
-        (Just(types), Just(aliases), unions, places.prop_shuffle())
+    let outside = proptest::sample::subsequence((0..WORDS.len()).collect::<Vec<_>>(), 0..3);
+    let shape = (3..7usize, outside).prop_flat_map(|(own, outside)| {
+        // another name is one for a type of the program: Python's reader takes none for a library's from another module
+        (Just(own), Just(outside), proptest::collection::vec(0..own, 0..4))
     });
-    defined.prop_flat_map(|(types, aliases, unions, places)| {
-        let is: Vec<Is> = std::iter::repeat_n(Is::Type, types)
-            .chain(aliases.iter().map(|t| Is::Alias(*t)))
-            .chain(unions.iter().map(|u| Is::Union(u.clone())))
+    let defined = shape.prop_flat_map(|(own, outside, aliases)| {
+        let unions = proptest::collection::vec(union(own + outside.len(), vec![]), 0..4);
+        let places = proptest::sample::subsequence((0..MODULES.len() * WORDS.len()).collect::<Vec<_>>(), own + aliases.len() + 3);
+        (Just((own, outside, aliases)), unions, places.prop_shuffle())
+    });
+    defined.prop_flat_map(|((own, outside, aliases), unions, places)| {
+        let types = own + outside.len();
+        let at = |p: usize| (p / WORDS.len(), p % WORDS.len());
+        let past = outside.iter().map(|word| ((MODULES.len(), *word), Is::Type));
+        let named = aliases.iter().map(|t| Is::Alias(*t)).chain(unions.iter().map(|u| Is::Union(u.clone())));
+        let mut places = places.into_iter().map(at);
+        let defines: Vec<(usize, usize, Is)> = (places.by_ref().take(own).map(|p| (p, Is::Type)).collect::<Vec<_>>().into_iter())
+            .chain(past)
+            .chain(named.zip(places).map(|(is, p)| (p, is)))
+            .map(|((module, word), is)| (module, word, is))
             .collect();
-        let n = is.len();
-        let defines: Vec<_> = is.into_iter().zip(places).map(|(is, at)| (at / WORDS.len(), at % WORDS.len(), is)).collect();
+        let n = defines.len();
         let said = move || prop_oneof![1 => (0..n).prop_map(|d| vec![d]), 2 => union(types, aliases.clone())];
         let signature = (proptest::collection::vec(said(), 0..3), said());
         let signatures = prop_oneof![3 => proptest::collection::vec(signature.clone(), 1), 1 => proptest::collection::vec(signature, 2..4)];
@@ -353,7 +369,8 @@ impl Drawn {
         }
         for d in self.named(module).into_iter().filter(|d| self.defines[*d].0 != module) {
             let (m, word, _) = self.defines[d];
-            out += &(write.imports)(called[m], WORDS[word], &self.called_in(module, d));
+            let from = called.get(m).map_or(OUTSIDE.to_string(), |m| (write.module)(m));
+            out += &(write.imports)(&from, WORDS[word], &self.called_in(module, d));
         }
         for (d, (_, word, is)) in self.defines.iter().enumerate().filter(|(_, (m, ..))| *m == module) {
             out += &match is {
@@ -413,7 +430,8 @@ impl Drawn {
 
     /// The id of a definition, the modules called `called`.
     fn id(&self, d: usize, called: &[&str; 4]) -> String {
-        format!("flat.{}.{}", called[self.defines[d].0], WORDS[self.defines[d].1])
+        let (module, word) = (self.defines[d].0, WORDS[self.defines[d].1]);
+        called.get(module).map_or(format!("ext:{OUTSIDE}.{word}"), |m| format!("flat.{m}.{word}"))
     }
 }
 
@@ -445,7 +463,7 @@ fn reaches(p: &Drawn, syntax: &Syntax) -> Vec<BTreeSet<usize>> {
         unions.chain(said).map(through).collect::<BTreeSet<_>>()
     };
     let named = |m: usize| if syntax.imported { p.named(m) } else { types(m) };
-    let of = |m: usize| named(m).into_iter().map(|d| p.defines[d].0).filter(|o| *o != m).collect();
+    let of = |m: usize| named(m).into_iter().map(|d| p.defines[d].0).filter(|o| *o != m && *o < MODULES.len()).collect();
     let direct: Vec<BTreeSet<usize>> = (0..MODULES.len()).map(of).collect();
     let mut out = direct.clone();
     for _ in 0..MODULES.len() {
@@ -522,8 +540,8 @@ proptest! {
     }
 
     /// A union written in place is the sum the program names for its types where it gives them one name, and else a sum of
-    /// its own, whose name is theirs: in the order of the modules and of the lines that declare them, whatever order the
-    /// signature writes them in, each with its module before it where two of them go by one word. What a signature takes and
+    /// its own, whose name is theirs: in the order of the modules and of the lines that declare them, those of a library
+    /// last, whatever order the signature writes them in, each with its module before it where two of them go by one word. What a signature takes and
     /// gives is these and no other type.
     #[test]
     fn a_union_written_in_place_is_the_one_the_program_names_once_or_its_variants(p in drawn()) {
@@ -543,11 +561,15 @@ proptest! {
                         _ => {
                             let ids: Vec<String> = ts.iter().map(|t| p.id(*t, &MODULES)).collect();
                             let mut declared: Vec<usize> = ts.into_iter().collect();
-                            declared.sort_by_key(|t| (MODULES[p.defines[*t].0], *t));
                             let word = |t: usize| WORDS[p.defines[t].1];
+                            let module = |t: usize| MODULES.get(p.defines[t].0).copied();
+                            declared.sort_by_key(|t| match module(*t) {
+                                Some(m) => (false, m, *t),
+                                None => (true, word(*t), 0),
+                            });
                             let says = |t: &usize| match declared.iter().filter(|o| word(**o) == word(*t)).count() {
                                 1 => word(*t).to_string(),
-                                _ => format!("{}.{}", MODULES[p.defines[*t].0], word(*t)),
+                                _ => format!("{}.{}", module(*t).unwrap_or(OUTSIDE), word(*t)),
                             };
                             (model::sum::of(&ids), Some(declared.iter().map(says).collect::<Vec<_>>().join(" | ")))
                         }

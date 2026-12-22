@@ -1688,8 +1688,8 @@ function ownArrows() {
 // What the page says of the modules and packages of the program: `module A` for each module a reader can select, with what
 // its panel says it defines (`defines A id`), and what it says of two modules (`uses A > B N`, N uses, once from either side:
 // a side that says otherwise is a fault, and so is a module or a definition the page does not hold); and for each sum
-// written in place the packages and modules that hold it (`in U id`), the top one whose hue its boxes take (`hue U id`) and
-// what its box says it stands in (`on U id`)
+// written in place the packages and modules that hold it (`in U id`), the top one whose hue its boxes take (`hue U id`), the
+// part it stands in (`part P id`) and what its box says it stands in (`on U id`)
 function modulesSaid() {
   const facts = [], faults = [], units = new Set([...D.flow.units.tops.flatMap(([, us]) => us), ...Object.values(D.flow.units.kids).flat()]);
   const held = (id, kind, by) => { if (M.byId.get(id)?.kind !== kind) faults.push(`${by} names ${id}, no ${kind} of the page`); };
@@ -1712,13 +1712,14 @@ function modulesSaid() {
     for (const u of units) if (M.inUnit(n.id, u)) facts.push(`in ${u} ${n.id}`);
     const hue = M.unitOfNode(n), on = M.standsIn(n);
     if (hue) facts.push(`hue ${hue} ${n.id}`);
+    if (M.partOf(n) !== null) facts.push(`part ${M.partOf(n)} ${n.id}`);
     if (on !== null) facts.push(`on ${on} ${n.id}`);
   }
   return {facts, faults};
 }
 
 // with no route named, every route of the program but its tests; `--modules` what the page says of its modules
-// (`modulesSaid`); `--own` the own arrows of the overview's fine plan;
+// (`modulesSaid`); `--variants ID...` the variants of each sum written in place; `--own` the own arrows of the overview's fine plan;
 // `--overview` asks the overview, with the test code and without;
 // `--focus` every focus, with the test code and without; `--kinds` the routes of each kind; `--views` every view state; `--ends`
 // whether every route ends at a place, and which end at 1; `--gives ROUTE...` what each route closed gives its caller;
@@ -1770,6 +1771,7 @@ function inPicture(view) {
 }
 if (routes[0] === "--drawn") said(Object.fromEntries(routes.slice(1).map(r => [r, drawnBeside(r)])));
 else if (routes[0] === "--modules") said({"@modules": modulesSaid()});
+else if (routes[0] === "--variants") said(Object.fromEntries(routes.slice(1).map(id => [id, {facts: M.sumVariants(id), faults: []}])));
 else if (routes[0] === "--own") said({"@own": {facts: ownArrows(), faults: []}});
 else if (routes[0] === "--views") said({"@views": {facts: [], faults: viewFaults()}});
 else if (routes[0] === "--picture") said(Object.fromEntries(routes.slice(1).map(v => [v, {facts: inPicture(JSON.parse(v)), faults: []}])));

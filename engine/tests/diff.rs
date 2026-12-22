@@ -9,7 +9,7 @@ use atlas_engine::changes::{self, RefKind};
 use atlas_engine::diff::{self, Diff, Reading, Status};
 use atlas_engine::flow::Side;
 use atlas_engine::model::NodeKind;
-use atlas_engine::{Graph, Options};
+use atlas_engine::{parts, Graph, Options};
 
 fn git(dir: &Path, args: &[&str]) {
     let ok = Command::new("git")
@@ -699,6 +699,31 @@ fn a_place_a_caller_makes_whole_is_the_callers_arrow() {
     let at = |ts: &[atlas_engine::flow::Drawn]| ts.iter().map(|t| (t.at.place.id.clone(), t.at.side)).collect::<Vec<_>>();
     assert_eq!((at(&route.touches_added), at(&route.touches_removed)), (vec![out("out/b.txt")], vec![out("out/a.txt")]));
     assert_eq!((route.places_added.len(), route.places_removed.len()), (1, 1), "one place each way");
+    done(&repo);
+}
+
+/// The union of two readings uses what either uses (`Graph::uses`, `docs/reference/mathematics.md`, "Coproducts"): a
+/// signature that names a sum in one and writes it in place in the other uses the sum and its variants, whichever came
+/// first, as a line one reading draws and the other does not is a line of the union.
+#[test]
+fn the_union_of_two_readings_uses_what_either_uses() {
+    let desk = |gives: &str| {
+        format!("from spots.model import Frame, Missing\nfrom spots.words import Found\n\n\ndef main() -> {gives}:\n    return Missing()\n")
+    };
+    let (named, in_place) = (desk("Found"), desk("Frame | Missing"));
+    let repo = repository("spelled", "");
+    std::fs::write(repo.join("src/spots/model.py"), "class Frame:\n    pass\n\n\nclass Missing:\n    pass\n").unwrap();
+    std::fs::write(repo.join("src/spots/words.py"), "from spots.model import Frame, Missing\n\nFound = Frame | Missing\n").unwrap();
+    commit(&repo, &named, "a name");
+    commit(&repo, &in_place, "in place");
+    let (before, after) = readings(&repo);
+    let uses = |g: &Graph| -> BTreeSet<String> { g.uses().iter().map(|u| format!("{} {:?} {}", u.src, u.kind, u.dst)).collect() };
+    let (a, b) = (uses(&parts::joined("spots", before.clone())), uses(&parts::joined("spots", after.clone())));
+    assert!(!a.is_subset(&b) && !b.is_subset(&a), "each uses what the other does not: {a:#?} {b:#?}");
+    for (first, second) in [(before.clone(), after.clone()), (after, before)] {
+        let (union, _) = diff::union("spots", first, second);
+        assert_eq!(uses(&union), a.union(&b).cloned().collect());
+    }
     done(&repo);
 }
 

@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use indexmap::IndexMap;
 
-use crate::model::{Atom, Both, Edge, EdgeKind, Graph, Node, NodeKind, Site, Spelled, Touch};
+use crate::model::{sum, Atom, Both, Edge, EdgeKind, Graph, Node, NodeKind, Site, Spelled, Touch};
 
 pub trait View {
     fn apply(&self, g: &Graph) -> Graph;
@@ -120,7 +120,8 @@ struct Library<'g> {
     library: HashSet<&'g str>,
     /// What each node calls or builds.
     calls: HashMap<&'g str, Vec<(&'g str, EdgeKind)>>,
-    /// The types each node takes, gives, changes, holds, extends or may be.
+    /// The types each node takes, gives, changes, holds, extends or may be: of a sum written in place the sum and its
+    /// variants, which are what the code that writes it names.
     types: HashMap<&'g str, Vec<&'g str>>,
     bases: HashMap<&'g str, Vec<&'g str>>,
     /// Each class's methods.
@@ -174,7 +175,7 @@ impl<'g> Library<'g> {
             match e.kind {
                 EdgeKind::Calls | EdgeKind::Instantiates => calls.entry(e.src.as_str()).or_default().push((e.dst.as_str(), e.kind)),
                 EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Mutates | EdgeKind::Has | EdgeKind::Inherits | EdgeKind::Variant => {
-                    types.entry(e.src.as_str()).or_default().push(e.dst.as_str())
+                    types.entry(e.src.as_str()).or_default().extend(std::iter::once(e.dst.as_str()).chain(sum::variants(&e.dst)))
                 }
                 _ => {}
             }
@@ -358,7 +359,10 @@ pub fn reached_with(g: &Graph, rounds: usize, outside: &Outside) -> impl View {
     // a name outside the code that only the rest of a library names is none the program reaches
     let mut outside: HashMap<&str, bool> = HashMap::new();
     for e in g.edges.iter().filter(|e| lib.nodes.get(e.dst.as_str()).map_or(false, |n| n.kind == NodeKind::External)) {
-        let by_program = !lib.library.contains(e.src.as_str()) || reach.far.contains_key(&e.src) || reach.read.contains(e.dst.as_str());
+        let by_program = !lib.library.contains(e.src.as_str())
+            || reach.far.contains_key(&e.src)
+            || reach.read.contains(e.dst.as_str())
+            || sum::is(&e.src) && kept.contains(&e.src);
         *outside.entry(e.dst.as_str()).or_insert(false) |= by_program;
     }
     let mut dropped: HashSet<String> = outside.into_iter().filter(|(_, by_program)| !by_program).map(|(id, _)| id.to_string()).collect();

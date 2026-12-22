@@ -2,7 +2,8 @@
 
 use std::path::PathBuf;
 
-use atlas_engine::{analyze, principles, EdgeKind, Graph, Options};
+use atlas_engine::model::sum;
+use atlas_engine::{analyze, flow, principles, EdgeKind, Graph, NodeKind, Options};
 
 fn fixture() -> Graph {
     rounds(1)
@@ -97,7 +98,10 @@ fn a_body_lists_its_calls() {
 /// A project written to a directory of its own with the library it calls beside it, where ty
 /// finds it as it finds an environment's, read `libraries` rounds deep, and removed.
 fn written(name: &str, files: &[(&str, &str)], libraries: usize) -> Graph {
-    let dir = std::env::temp_dir().join(format!("atlas-libraries-{name}-{libraries}-{}", std::process::id()));
+    // each project has a directory of its own: two tests may write one of the same name at once
+    static WRITTEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let nth = WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("atlas-libraries-{name}-{libraries}-{}-{nth}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let manifest =
         format!("[project]\nname = \"{name}\"\nversion = \"0.1.0\"\n\n[tool.ty.environment]\nextra-paths = [\"site-packages\"]\n");
@@ -168,28 +172,40 @@ fn what_lies_beyond_the_rounds_is_the_border_functions() {
     );
 }
 
+/// The project `till`, which calls the library `tally`. Both write unions in place, over one module of the library and over
+/// two. The project calls into `tally.rows` and `tally.count`, which are read as code, and not into `tally.faults`, whose
+/// types are names past the code. The library names one of the unions (`Kept`), and three types stand in its unions alone:
+/// `Full` of a module that is read, `Torn` of one that is not, and `Far` of a library of its own. And the project names
+/// something of `tally.rows` that the module does not define (`Ghost`).
+fn till() -> Graph {
+    let files: &[(&str, &str)] = &[
+        ("src/till/__init__.py", ""),
+        (
+            "src/till/main.py",
+            "from tally.count import between, beyond, either, inside, named, torn\nfrom tally.faults import Lost\nfrom tally.rows import Blank, Ghost, Rows, fresh\n\n\ndef one(rows: Rows | Blank) -> None:\n    either(rows)\n    inside(fresh())\n\n\ndef two(rows: Rows | Lost, ghost: Ghost) -> None:\n    between(rows)\n    named(rows)\n    beyond(rows)\n    torn(rows)\n",
+        ),
+        ("site-packages/tally/__init__.py", ""),
+        (
+            "site-packages/tally/rows.py",
+            "class Rows:\n    pass\n\n\nclass Blank:\n    pass\n\n\nclass Full:\n    pass\n\n\ndef fresh() -> Rows: ...\n",
+        ),
+        ("site-packages/tally/faults.py", "class Lost:\n    pass\n\n\nclass Torn:\n    pass\n"),
+        (
+            "site-packages/tally/count.py",
+            "from abroad import Far\nfrom tally.faults import Lost, Torn\nfrom tally.rows import Blank, Full, Rows\n\nKept = Rows | Lost\n\n\ndef either(rows: Rows | Blank) -> None: ...\n\n\ndef inside(rows: Rows | Full | Blank) -> Rows | Full: ...\n\n\ndef between(rows: Rows | Lost) -> Rows | Full | Lost: ...\n\n\ndef named(rows: Kept) -> None: ...\n\n\ndef beyond(rows: Rows | Far) -> None: ...\n\n\ndef torn(rows: Rows | Torn) -> None: ...\n",
+        ),
+    ];
+    written("till", files, 1)
+}
+
 /// A sum written in place is the library's exactly where only the library's code writes it, whether its variants stand in
 /// one module of the library or in two: what the project writes is the project's, though every type in it is the library's.
 /// And the name a library gives a union is the library's: the project's own code, which writes the union in place, does not
 /// say it.
 #[test]
 fn a_sum_only_the_library_writes_is_the_librarys() {
-    let files: &[(&str, &str)] = &[
-        ("src/till/__init__.py", ""),
-        (
-            "src/till/main.py",
-            "from tally.count import between, either, inside, named\nfrom tally.faults import Lost\nfrom tally.rows import Blank, Rows\n\n\ndef one(rows: Rows | Blank) -> None:\n    either(rows)\n    inside(rows)\n\n\ndef two(rows: Rows | Lost) -> None:\n    between(rows)\n    named(rows)\n",
-        ),
-        ("site-packages/tally/__init__.py", ""),
-        ("site-packages/tally/rows.py", "class Rows:\n    pass\n\n\nclass Blank:\n    pass\n\n\nclass Full:\n    pass\n"),
-        ("site-packages/tally/faults.py", "class Lost:\n    pass\n"),
-        (
-            "site-packages/tally/count.py",
-            "from tally.faults import Lost\nfrom tally.rows import Blank, Full, Rows\n\nKept = Rows | Lost\n\n\ndef either(rows: Rows | Blank) -> None: ...\n\n\ndef inside(rows: Rows | Full | Blank) -> Rows | Full: ...\n\n\ndef between(rows: Rows | Lost) -> Rows | Full | Lost: ...\n\n\ndef named(rows: Kept) -> None: ...\n",
-        ),
-    ];
-    let g = written("till", files, 1);
-    let sums: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).filter(|id| atlas_engine::model::sum::is(id)).collect();
+    let g = till();
+    let sums: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).filter(|id| sum::is(id)).collect();
     let writers = |id: &str| g.edges.iter().filter(|e| e.dst == id).map(|e| g.node(&e.src).unwrap()).collect::<Vec<_>>();
     for id in &sums {
         let library = writers(id).iter().all(|f| f.library);
@@ -201,4 +217,50 @@ fn a_sum_only_the_library_writes_is_the_librarys() {
     assert_eq!(modules(&ours), ["", "tally.rows"].into(), "and so does the project: {ours:?}");
     assert!(edge(&g, "tally.count.named", "tally.count.Kept", EdgeKind::Takes), "the library names one: {:#?}", g.edges);
     assert!(!edge(&g, "till.main.two", "tally.count.Kept", EdgeKind::Takes), "which the project does not");
+}
+
+/// A sum written in place is its variants and nothing else (`docs/reference/mathematics.md`, "Coproducts"), so a graph that
+/// holds one holds them, each a type of the sum: what of a library the project reaches by a signature that writes a union
+/// it reaches as by one that writes its types apart. So the sum is of the library all of them are of, and of none where they
+/// are of two.
+#[test]
+fn a_librarys_sum_is_held_with_its_variants() {
+    let g = till();
+    let libraries = flow::of(&g).types.library;
+    let sums: Vec<&str> = g.nodes.iter().map(|n| n.id.as_str()).filter(|id| sum::is(id)).collect();
+    for id in &sums {
+        for v in sum::variants(id) {
+            assert!(g.node(v).is_some() && edge(&g, id, v, EdgeKind::Variant), "{id} holds {v}");
+        }
+        let far = sum::variants(id).any(|v| v == "ext:abroad.Far");
+        assert_eq!(libraries.get(*id).map(String::as_str), (!far).then_some("tally"), "{id}");
+    }
+    for alone in ["tally.rows.Full", "ext:tally.faults.Torn", "ext:abroad.Far"] {
+        let by: Vec<&str> = g.edges.iter().filter(|e| e.dst == alone && e.kind != EdgeKind::Contains).map(|e| e.src.as_str()).collect();
+        assert!(
+            !by.is_empty() && by.iter().all(|s| sum::is(s) && g.node(s).unwrap().library),
+            "a union of the library's names {alone}: {by:?}"
+        );
+    }
+}
+
+/// What no module of the graph defines, a name past the code, no module uses of another (`Graph::between_modules`), also
+/// where the module it is asked of is a library's that was read.
+#[test]
+fn a_name_no_module_defines_is_no_use_of_a_module() {
+    let g = till();
+    let ghost = g.nodes.iter().find(|n| n.kind == NodeKind::External && n.name == "Ghost").expect("the name is past the code");
+    assert!(g.node(&ghost.module).is_some_and(|m| m.library), "its module was read: {ghost:#?}");
+    assert!(g.uses().iter().any(|u| u.src == "till.main.two" && u.dst == ghost.id), "the project names it");
+    let named: Vec<&str> = g
+        .between_modules()
+        .iter()
+        .flat_map(|m| &m.by)
+        .flat_map(|(_, us)| us)
+        .flat_map(|(a, b)| [*a, *b])
+        .map(|i| g.nodes[i].id.as_str())
+        .collect();
+    assert!(named.contains(&"tally.rows.Rows"), "what the module defines, the project uses of it");
+    let past: Vec<&&str> = named.iter().filter(|id| g.node(id).unwrap().kind == NodeKind::External).collect();
+    assert!(past.is_empty(), "{past:?}");
 }

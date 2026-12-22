@@ -344,6 +344,7 @@ fn a_sum_written_in_place_stands_where_all_its_variants_do() {
                     |f: &'_ String| f.strip_prefix(word)?.strip_prefix(' ')?.strip_suffix(n.id.as_str())?.strip_suffix(' ').map(str::len);
                 page.iter().filter_map(|f| of_sum(f).map(|len| &f[word.len() + 1..word.len() + 1 + len])).collect()
             };
+            assert_eq!(said("part"), some(&n.part).iter().map(String::as_str).collect(), "{name}: the part the page says of {}", n.id);
             let holds = |u: &&String| variants.iter().all(|v| own(v) && in_unit(&v.module, u));
             let held: BTreeSet<&str> = units.iter().copied().filter(holds).map(String::as_str).collect();
             assert_eq!(said("in"), held, "{name}: the packages that hold {}", n.id);
@@ -362,6 +363,38 @@ fn a_sum_written_in_place_stands_where_all_its_variants_do() {
     }
     if std::env::var("ATLAS_PLANS").is_err() {
         assert_eq!(seen.len(), 8, "the programs hold sums of one block and of none, of every sort: {seen:?}");
+    }
+}
+
+/// Sets of types whose sum written in place has an id its variants are read from: their ids hold brackets, a bar inside them
+/// (a shape), a quote that opens none (a prime, an apostrophe in a folder's name) and a bracket that nothing closes.
+const VARIANTS: [&[&str]; 6] = [
+    &["shop.model.Frame", "shop.model.Missing"],
+    &["ext:jaxtyping.Float[Tensor, b d]", "ext:jaxtyping.Int[Tensor, b | d]"],
+    &["ext:jaxtyping.Float[Tensor, a (b | c) | d]", "ext:jaxtyping.Float[Tensor, b' d]", "ext:jaxtyping.Int[Tensor, b']"],
+    &["shop.(own | all).[id].page.Paid", "shop.don't.model.Frame", "shop.don't.model.Rows"],
+    &["shop.a(b.Frame", "shop.c.Rows"],
+    &["shop.a).Frame", "shop.c].Rows", "shop.d[e.Paid"],
+];
+
+/// The id of a sum written in place says its variants and no other (`model::sum`): those it is the sum of.
+#[test]
+fn the_id_of_a_sum_says_its_variants() {
+    for vs in VARIANTS {
+        let id = sum::of(&vs.iter().map(|v| v.to_string()).collect::<Vec<_>>());
+        assert_eq!(sum::variants(&id).collect::<Vec<_>>(), vs, "{id}");
+    }
+}
+
+/// And the page reads them from it as the engine does (`sumVariants`).
+#[test]
+fn the_page_reads_the_variants_of_a_sum_from_its_id() {
+    let program = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/plans/unions-over-packages");
+    let ids = VARIANTS.map(|vs| sum::of(&vs.iter().map(|v| v.to_string()).collect::<Vec<_>>()));
+    let args: Vec<&str> = std::iter::once("--variants").chain(ids.iter().map(String::as_str)).collect();
+    let said = asked(&program, &data(&program), None, &args);
+    for (id, vs) in ids.iter().zip(VARIANTS) {
+        assert_eq!(said[id].0, vs.iter().map(|v| v.to_string()).collect(), "{id}");
     }
 }
 
@@ -387,7 +420,7 @@ fn a_module_says_what_the_graph_says_of_it() {
         let g = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
         let nodes = g.index();
         let module = |id: &str| {
-            let n = nodes.get(id)?;
+            let n = nodes.get(id).filter(|n| n.kind != NodeKind::External)?;
             nodes.get(if n.kind == NodeKind::Module { id } else { n.module.as_str() }).filter(|m| m.kind == NodeKind::Module).map(|m| &m.id)
         };
         let mut uses: BTreeMap<(&String, &String), usize> = BTreeMap::new();

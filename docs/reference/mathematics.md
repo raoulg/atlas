@@ -207,15 +207,19 @@ module, a package, a part, a library) exactly when all its variants stand there,
 two blocks stands in neither. Each quotient is asked of the variants, never of the block a finer one
 gives the sum: a union over two modules of one package stands in no module, and in that package. A
 library is no block of the repository, so a union with one of its types among the variants stands in
-no package and no part. What draws or reads a block asks none of a sum that stands in none: a
-function has a part for its language and an entry for its place among the ways in, and a sum has no
-code and no entry; the overview puts a type where it is made and taken ("The types of one home"),
-which says nothing of where it is defined. So the box of a written sum says the smallest package or
-module that holds it, and nothing where none does, and takes the hue of the overview's package it
-stands in, and no package's hue where it stands in none. It goes by its variants' names, each as
-Atlas says a type (`billing.Frame | orders.Frame` where two go by one name), in the order the code
-declares them: by their modules' names, in a module by their lines, and what lies past the code
-last. Which module is read first is no part of any of this. The copairing has to stand somewhere:
+no package and no part. Two parts that write a union of types past the code write one object, as
+they do where they name one such type. A graph that holds a written sum holds its variants: what it
+keeps of a library is what the project reaches, and a signature that writes a union reaches its
+variants as one that writes them apart does. What draws or reads a block asks none of a sum that
+stands in none: a function has a part for its language and an entry for its place among the ways in,
+and a sum has no code and no entry; the overview puts a type where it is made and taken ("The types
+of one home"), which says nothing of where it is defined. So the box of a written sum says the
+smallest package or module that holds it, and nothing where none does, and takes the hue of the
+overview's package it stands in, and no package's hue where it stands in none. It goes by its
+variants' names, each as Atlas says a type (`billing.Frame | orders.Frame` where two go by one
+name), in the order the code declares them: by their modules' names, in a module by their lines, and
+what lies past the code last. Which module is read first is no part of any of this. The copairing
+has to stand somewhere:
 one function that takes the sum apart is where it stands, and
 `sums` asks only when two or more take it. `1 + T`, a value that may be absent (`T | None`,
 `Option<T>`), is not asked by `sums`: its consumers ask whether it is there, not which outcome it
@@ -272,7 +276,9 @@ a sum written in place: `model::sum` (`of` its id, `stands` where it stands), `G
 `Graph::rename`, `parts::assign`, `inUnit` and `standsIn` (`viewer/plan.js`), held by
 `a_program_read_in_another_order_is_the_same_graph`, `a_cycle_is_one_of_what_the_modules_name` and
 `a_union_written_in_place_is_the_one_the_program_names_once_or_its_variants` (`reading_order.rs`), the pair `sums/desk`,
-`two_parts_are_named_apart` (`pairs.rs`), `a_sum_only_the_library_writes_is_the_librarys` (`libraries.rs`),
+`two_parts_are_named_apart` (`pairs.rs`), `a_sum_only_the_library_writes_is_the_librarys` and `a_librarys_sum_is_held_with_its_variants`
+(`libraries.rs`), `a_merged_sum_is_a_librarys_where_every_part_says_so` (`merge.rs`),
+`the_union_of_two_readings_uses_what_either_uses` (`diff.rs`), `the_id_of_a_sum_says_its_variants`,
 `a_sum_written_in_place_stands_where_all_its_variants_do` and `a_module_says_what_the_graph_says_of_it` (`plans.rs`);
 a declared method: `Node::declared`, set by each reader, held by the pair `abstract` (`pairs.rs`, `a_declared_method_*`).
 

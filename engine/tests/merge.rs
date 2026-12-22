@@ -4,7 +4,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use atlas_engine::{diff, parts, Graph, Lang, Part, Stats};
+use atlas_engine::model::sum;
+use atlas_engine::{diff, parts, Graph, Lang, Node, NodeKind, Part, Stats};
 use proptest::prelude::*;
 
 /// Counts of names, the most first and equal counts by name.
@@ -48,11 +49,28 @@ fn no_parts_merge_to_the_empty_graph() {
     assert_eq!(json(&union), json(&empty));
 }
 
+/// A part that holds the sum `id` written in place, which only a library's code writes there (`Some(true)`) or its own does,
+/// or a part without it.
+fn writing(id: &str, library: Option<bool>) -> Graph {
+    let sum = |library| Node { id: id.into(), kind: NodeKind::Class, library, ..Default::default() };
+    Graph { nodes: library.map(sum).into_iter().collect(), ..Default::default() }
+}
+
 fn counts() -> impl Strategy<Value = BTreeMap<String, u32>> {
     proptest::collection::btree_map("[a-f]", 1u32..40, 0..6)
 }
 
 proptest! {
+    /// Law: a sum written in place is a library's where only a library's code writes it (`GraphBuilder::mark_library`), in
+    /// the whole as in each part: the parts that hold it all say so, whichever comes first.
+    #[test]
+    fn a_merged_sum_is_a_librarys_where_every_part_says_so(says in proptest::collection::vec(proptest::option::of(any::<bool>()), 1..5)) {
+        let id = sum::of(&["tally.Rows".to_string(), "tally.Blank".to_string()]);
+        let g = parts::merge("repo", says.iter().map(|library| writing(&id, *library)).collect());
+        let held: Vec<bool> = says.into_iter().flatten().collect();
+        prop_assert_eq!(g.node(&id).map(|n| n.library), (!held.is_empty()).then(|| held.iter().all(|x| *x)));
+    }
+
     /// Law: the merged top of the calls not followed is the top of the parts' counts summed by
     /// name, and merging in two steps counts as merging at once.
     #[test]

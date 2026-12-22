@@ -631,7 +631,9 @@ pub fn assign(g: &mut Graph, repo: &Repo, language: &dyn crate::language::Langua
 /// names one node, a library both read from one directory or a name past the code both name, and the
 /// merge holds it once, as the first graph that holds it reads it, with the lines out of it that graph
 /// draws. The parts of a repository read a library they share over what all of them reach
-/// (`read_current_parts`), so each part's reading of its node is that one reading.
+/// (`read_current_parts`), so each part's reading of its node is that one reading. A sum written in place, which one part
+/// may hold through a library alone and another write itself, is the library's where it is so in every part that holds it
+/// (`GraphBuilder::mark_library`).
 pub fn merge(name: &str, graphs: Vec<Graph>) -> Graph {
     let mut out = Graph {
         root: name.to_string(),
@@ -643,9 +645,14 @@ pub fn merge(name: &str, graphs: Vec<Graph>) -> Graph {
     let mut unresolved: HashMap<String, u32> = HashMap::new();
     // the graph each node is held from
     let mut from: HashMap<String, usize> = HashMap::new();
+    let written: HashSet<String> =
+        graphs.iter().flat_map(|g| &g.nodes).filter(|n| sum::is(&n.id) && !n.library).map(|n| n.id.clone()).collect();
     for (i, g) in graphs.into_iter().enumerate() {
         out.parts.extend(g.parts);
-        out.nodes.extend(g.nodes.into_iter().filter(|n| *from.entry(n.id.clone()).or_insert(i) == i));
+        out.nodes.extend(g.nodes.into_iter().filter(|n| *from.entry(n.id.clone()).or_insert(i) == i).map(|mut n| {
+            n.library &= !written.contains(&n.id);
+            n
+        }));
         out.edges.extend(g.edges.into_iter().filter(|e| from.get(&e.src).map_or(true, |&j| j == i)));
         for (root, d) in g.libraries {
             out.libraries.entry(root).or_insert(d);
