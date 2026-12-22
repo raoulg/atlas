@@ -12,7 +12,7 @@ use atlas_engine::diff::Diff;
 use atlas_engine::flow::Flow;
 use atlas_engine::language::{self, Language};
 use atlas_engine::model::Part;
-use atlas_engine::outline::Cut;
+use atlas_engine::outline::cut::Cut;
 use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Finding;
 use atlas_engine::repo::{below, Repo};

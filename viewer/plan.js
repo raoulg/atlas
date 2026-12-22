@@ -3589,7 +3589,7 @@ const united = () => {
 
 // ---- the outline: what the blocks of a place use of one another ----
 // The quotient of the uses by a set of blocks (docs/reference/mathematics.md, "Outline"), taken here from the finest cut the
-// engine hands the page (`outline::Cut`), so that opening a block asks no one; `engine/tests/outlines.rs` holds it to the
+// engine hands the page (`outline::cut::Cut`), so that opening a block asks no one; `engine/tests/outlines.rs` holds it to the
 // engine's own answer. A block is an id of the hierarchy (a package, a module, `pkg$` for a package's own module, a class) or a
 // part; two readings drawn as one have no cut, since what their outline is is not derived
 const CUT = D.outline || null;

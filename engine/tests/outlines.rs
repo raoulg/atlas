@@ -1,5 +1,5 @@
 //! The outline the page draws, held to the engine's (docs/reference/mathematics.md, "Outline"). The page takes the quotient
-//! itself, from the finest cut the engine hands it (`outline::Cut`), so that opening a block needs no server: `outlineOf` in
+//! itself, from the finest cut the engine hands it (`outline::cut::Cut`), so that opening a block needs no server: `outlineOf` in
 //! `viewer/plan.js`, run in node (`outlines.mjs`). Every program under `pairs` and `plans` is asked, for the program, for each
 //! of its blocks, and for the sets of open blocks reached by opening one block after another: each block, each line and the
 //! order in each frame are those of `Outline::of`. And each folder on the disk opens on the outline `atlas-code outline` tells
@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 
-use atlas_engine::outline::{Block, Blocks, Cut, Hierarchy, Outline, Outlined};
+use atlas_engine::outline::cut::Cut;
+use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::sight::Sight;
 use atlas_engine::story::{Start, Starts};
