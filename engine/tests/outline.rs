@@ -96,6 +96,36 @@ fn an_outline_tells_the_sides_apart_in_typescript() {
     an_outline_tells_the_sides_apart("typescript", "readParcel", &["Tariff"]);
 }
 
+/// What a block is for is the first sentence its author wrote about it, wherever the author wraps it: the parcels' in each
+/// language, which goes on into the second line, and stops where the sentence does.
+#[test]
+fn a_block_is_for_what_its_first_sentence_says() {
+    for language in ["python", "rust", "typescript"] {
+        let o = top(&post(language).clean);
+        assert_eq!(block(&o, "parcels").doc, "Parcels, and how a line of text says one.", "{language}");
+        assert_eq!(block(&o, "tariff").doc, "What a parcel costs.", "{language}");
+    }
+}
+
+proptest! {
+    /// Where an author wraps a line says nothing: the first sentence is the same however its paragraph is wrapped, whatever
+    /// sentences, paragraphs and lists come after it, and nothing of it is left out.
+    #[test]
+    fn a_first_sentence_is_one_however_it_is_wrapped(
+        words in proptest::collection::vec("[a-z]{1,8}(, [a-z]{2,5}|\\.[a-z]{2}| \\(e\\.g\\. [a-z]{3}\\)| `[A-Z][a-z]+\\.[a-z]+`)?", 1..14),
+        breaks in proptest::collection::vec(any::<bool>(), 40),
+        ends in prop_oneof![Just("."), Just("!"), Just("?"), Just("")],
+        after in prop_oneof![Just(""), Just("\n\nMore of it."), Just("\n- a list"), Just("\n@param it"), Just("\n:param it: that")],
+        second in any::<bool>(),
+    ) {
+        let sentence = format!("The {}{ends}", words.join(" "));
+        let more = if second && !ends.is_empty() { " Then more of it." } else { "" };
+        let mut at = breaks.iter().cycle();
+        let wrapped: String = format!("{sentence}{more}").chars().map(|c| if c == ' ' && *at.next().unwrap() { '\n' } else { c }).collect();
+        prop_assert_eq!(atlas_engine::tree::first_sentence(&format!("\n{wrapped}{after}")), sentence);
+    }
+}
+
 /// An import is the trace of a use: each name it brings counts where no code of the importing module uses what that name names,
 /// and only there. The clean desk imports from the packages that hand them on `Parcel`, its reader, `Tariff` and the name of the
 /// currency, a value the graph holds no use of: the tariff's line weighs the uses of `Tariff` and the one import of the currency,

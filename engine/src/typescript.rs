@@ -33,7 +33,7 @@ use crate::tree::span;
 use path_clean::clean;
 
 pub(crate) use module::EXTENSIONS;
-use module::{is_code, module_id, segment, ts_parser, Module};
+use module::{is_code, module_doc, module_id, segment, ts_parser, Module};
 use passes::{
     collect_imports, collect_routes, collect_symbols, collect_tests, collect_wrapped, container_fields, link, mark_bins, mark_exports,
     route_prefixes,
@@ -283,6 +283,7 @@ pub fn parse(repo: &Repo, opts: &crate::Options) -> Result<(GraphBuilder, String
             file: crate::tree::path_str(p),
             span: span(tree.root_node()),
             module: id.clone(),
+            doc: module_doc(tree.root_node(), &src),
             is_pkg: is_index,
             ..Default::default()
         };

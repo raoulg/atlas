@@ -13,8 +13,8 @@ use super::body::{
     Changing, Evaluated, Seen, OWN,
 };
 use super::module::{
-    call_path, declared, def_node, defined, dotted, first_docline, iter_defs, lib_of, package_of, private, resolve, signature,
-    top_assignments, type_names, Module, Own,
+    call_path, declared, def_node, defined, doc_of, dotted, iter_defs, lib_of, package_of, private, resolve, signature, top_assignments,
+    type_names, Module, Own,
 };
 use super::paths::{self, At, Built, Eval};
 use crate::builder::{foreign_type, ClassInfo, GraphBuilder};
@@ -180,7 +180,7 @@ pub(super) fn collect_symbols(m: &mut Module, store: &mut GraphBuilder) {
                             file: file.clone(),
                             span: Some((md.start_position().row as u32 + 1, md.end_position().row as u32 + 1)),
                             module: m.id.clone(),
-                            doc: first_docline(md.child_by_field_name("body"), src),
+                            doc: doc_of(md.child_by_field_name("body"), src),
                             cls: Some(nid.clone()),
                             on_class,
                             ctor: mname == "__init__" || on_class && gives_class,
@@ -222,7 +222,7 @@ pub(super) fn collect_symbols(m: &mut Module, store: &mut GraphBuilder) {
                 file: file.clone(),
                 span,
                 module: m.id.clone(),
-                doc: first_docline(body, src),
+                doc: doc_of(body, src),
                 decorators: decs,
                 private,
                 bases: bases.iter().map(|b| b.join(".")).collect(),
@@ -241,7 +241,7 @@ pub(super) fn collect_symbols(m: &mut Module, store: &mut GraphBuilder) {
                     file: file.clone(),
                     span,
                     module: m.id.clone(),
-                    doc: first_docline(body, src),
+                    doc: doc_of(body, src),
                     decorators: decs.clone(),
                     private: private(&name),
                     params,

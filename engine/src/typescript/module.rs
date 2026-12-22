@@ -12,7 +12,7 @@ use tree_sitter::{Node as TsNode, Parser, Tree};
 use crate::builder::SigInfo;
 use crate::knowledge;
 use crate::model::{ext, Node, Param, Resolved, Returns};
-use crate::tree::{named_children, text, walk, Wrappers};
+use crate::tree::{first_sentence, named_children, text, walk, Wrappers};
 
 pub(crate) const EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 /// What hands on the value inside it: parentheses, `await`, the non-null assertion `!`, and the
@@ -166,21 +166,45 @@ fn leading_comment<'t>(n: TsNode<'t>, src: &'t [u8]) -> Option<&'t str> {
     while let Some(p) = target.parent().filter(|p| matches!(p.kind(), "export_statement" | "ambient_declaration")) {
         target = p;
     }
-    let prev = target.prev_named_sibling().filter(|p| p.kind() == "comment")?;
-    (prev.end_position().row + 1 >= target.start_position().row).then(|| text(prev, src))
+    let above = |n: &TsNode<'t>| {
+        let row = n.start_position().row;
+        n.prev_named_sibling().filter(|p| p.kind() == "comment" && p.end_position().row + 1 >= row)
+    };
+    let last = above(&target)?;
+    // comments of a line each, one below another, are one
+    let of_a_line = |c: &TsNode| text(*c, src).starts_with("//");
+    let first = std::iter::successors(Some(last), |c| above(c).filter(|up| of_a_line(c) && of_a_line(up))).last().unwrap_or(last);
+    std::str::from_utf8(&src[first.start_byte()..last.end_byte()]).ok()
 }
 
-/// A leading JSDoc or line comment, first line.
+/// What a comment says a piece is for (`first_sentence`).
+fn said(comment: &str) -> String {
+    let marks =
+        |l: &str| l.trim().trim_start_matches("/**").trim_start_matches("/*").trim_start_matches("//").trim_end_matches("*/").to_string();
+    let lines = comment.lines().map(marks).map(|l| l.trim().strip_prefix('*').unwrap_or(l.trim()).trim().to_string());
+    first_sentence(&lines.filter(|l| !l.starts_with("@prophecy")).collect::<Vec<_>>().join("\n"))
+}
+
+/// What the comment before a declaration says it is for.
 pub(super) fn doc_of(n: TsNode, src: &[u8]) -> String {
-    let Some(comment) = leading_comment(n, src) else { return String::new() };
-    comment
-        .lines()
-        .map(|l| l.trim().trim_start_matches("/**").trim_start_matches("/*").trim_start_matches("//").trim_start_matches('*').trim())
-        .find(|l| !l.is_empty() && !l.starts_with("@prophecy"))
-        .unwrap_or("")
-        .trim_end_matches("*/")
-        .trim()
-        .to_string()
+    leading_comment(n, src).map(said).unwrap_or_default()
+}
+
+/// What the JSDoc comment a file opens with says it is for: one that stands apart from what follows it, or before what no
+/// comment is about, an import or the names of another module.
+pub(super) fn module_doc(root: TsNode, src: &[u8]) -> String {
+    let mut opening = named_children(root).into_iter().skip_while(|n| n.kind() == "hash_bang_line");
+    let Some(first) = opening.next().filter(|c| c.kind() == "comment" && text(*c, src).starts_with("/**")) else { return String::new() };
+    let of_the_file = opening.next().map_or(true, |next| {
+        let apart = next.start_position().row > first.end_position().row + 1;
+        let hands_on = next.kind() == "export_statement" && next.child_by_field_name("source").is_some();
+        apart || hands_on || matches!(next.kind(), "import_statement" | "comment")
+    });
+    if of_the_file {
+        said(text(first, src))
+    } else {
+        String::new()
+    }
 }
 
 /// What the leading comment's `@prophecy` tag says, if it has one.

@@ -18,7 +18,7 @@ use serde_json::Value;
 use tree_sitter::Parser;
 use walkdir::WalkDir;
 
-use super::module::{function_of, is_code, member_parts, module_id, package_of, segment, ts_parser, Bound, Module, EXTENSIONS};
+use super::module::{function_of, is_code, member_parts, module_doc, module_id, package_of, segment, ts_parser, Bound, Module, EXTENSIONS};
 use super::passes::{collect_imports, collect_symbols, collect_wrapped, Exports};
 use crate::builder::GraphBuilder;
 use crate::effects;
@@ -376,6 +376,7 @@ impl Libraries {
             file: crate::tree::path_str(file),
             span: span(root),
             module: id.clone(),
+            doc: module_doc(root, &m.src),
             is_pkg: file.file_stem().and_then(|s| s.to_str()) == Some("index"),
             library: true,
             ..Default::default()
