@@ -1419,13 +1419,15 @@ same functions, with the same lines to the same places; what differs is which bo
 
 A set of the program's modules is named by the coarsest blocks that lie wholly inside it, each with every block it is made
 of: each module of the set that holds code lies in exactly one of them, and no coarser choice of blocks covers it and nothing
-else. Three things that are no block of `F₀` are such a set:
+else. Four things that are no block of `F₀` are such a set:
 
 - a package the hierarchy passes through: the root package of a part, whose children are the part's top level, and the only
   child of a package without code of its own, which the hierarchy holds as one block, the package. Naming one names the
   blocks of its code: the root package its children, and its own code (`pkg$`) where it has any; an only child the package
   around it. The focus on the name is the focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a
   page, a link and an agent that write one name get one picture;
+- the own module of a package where it holds no code (`pkg$`), which is a block of the outline (An outline as a picture): the
+  blocks of the package around it;
 - a part, by its id `part:shop` (Outline), or by the name its manifest gives it where no code goes by that name: the blocks of
   its top level;
 - a folder or a file, the modules written in it (`story::Starts`), which names the blocks the name of those modules does.
@@ -2041,9 +2043,16 @@ program one looks, the relation what one asks of it, and neither decides the oth
 **In Atlas.** The flowchart draws the first, the outline the second (Uses, Outline), so the outline is a view beside the
 flowchart and not a zoom of it. Both are asked of one place, a part or a focus with what is open in it, so going from the one
 to the other keeps the place and changes the question. The view says which it is by one member, `outline`; a view without it is a
-flowchart. The own module of a package that holds no code and in which a use ends is a block of the outline and no box of the
-flowchart (Outline), so a view of a folder names it, and the flowchart of the same view draws the others. The rest is all of the
-program that stands in none of the blocks, so that no end of a use is lost: around a class it has what else its module holds.
+flowchart. The rest is all of the program that stands in none of the blocks, so that no end of a use is lost: around a class it has
+what else its module holds.
+
+*One place, two sets of blocks.* The blocks cover what the relation needs: the flowchart's the code, the outline's every end of
+every use. So the own module of a package that holds no code is a block of the outline where a use ends in it (Outline), and no box
+of the flowchart. A place goes over by its name, which the view keeps whichever of the two is drawn. The flowchart reads the name
+as the smallest set of its blocks that holds it: a package's own module without a box is the package around it, which also stands
+for its blocks beside it in the focus, and every other name is itself. The way back needs no inverse, since the name was kept: the
+outline is of the same block. Going over loses the block from sight and never from the view, and the flowchart says in its title
+what it draws.
 
 *Opening.* A block that is opened is replaced by the blocks in it, which stand in its frame; the blocks that stay closed are the
 set the quotient is taken by. Every picture is an image of one cut, the finest there is, so the lines with a block closed are the
@@ -2104,7 +2113,8 @@ is open, and `outlineLaid`, which lays each frame out by itself; `Sight::outline
 a folder holds. Held by `engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under
 `plans`, at the program, each part and each package, with the test code and without, for every set of open blocks reached by
 opening one after another; closing a block closes what is open in it and nothing else, in whatever order they were opened; a folder
-is one place in the text, the outline and the flowchart; every end of every use stands in one block or in the rest; the words on
-the order, on the bar and on the rest say what the lines and the counts say, and the width of a line grows with its uses; and in
-the picture as it is laid out every line but a cycle's runs down, crosses no other block and no title and goes no way twice, a
-block stands in the grid exactly where no line touches it, and opening a block keeps the order of what stays closed.
+is one place in the text, the outline and the flowchart, and the flowchart of a block is of the code in it; every end of every use
+stands in one block or in the rest; the words on the order, on the bar and on the rest say what the lines and the counts say, and
+the width of a line grows with its uses; and in the picture as it is laid out every line but a cycle's runs down, crosses no other
+block and no title and goes no way twice, a block stands in the grid exactly where no line touches it, and opening a block keeps
+the order of what stays closed.

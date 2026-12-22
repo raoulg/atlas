@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -46,6 +46,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     }
   }
   if (views.length) saying(M, name, views, data);
+  for (const view of views) named(M, name, () => start(view));
 }
 
 // Opening a block and closing it are each other's inverse, and a block closes with what is opened in it and nothing else,
@@ -175,6 +176,24 @@ function saying(M, name, views, data) {
       if (outline || !same(place, own)) say("address", `${name}: ${hash} opens on ${plain({outline, ...place})}`);
     }
   }
+}
+
+// The flowchart says what is in focus by names it has a box for, of the blocks it draws and no other; letting go of each of them
+// leaves nothing in focus. Asked of a block in focus, and of all the blocks of an outline, as a folder puts them there
+function named({V, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, idStandsIn}, name, again) {
+  const said = () => {
+    if ([...V.focus].some(n => !blocksNamed(n).length)) return;
+    const at = `${name} ${JSON.stringify([...V.focus])}`, names = focusNames(), of = names.flatMap(blocksNamed);
+    if (names.some(n => !blocksNamed(n).length) || !same([...of].sort(), [...focusBlocks()].sort())) say("names", `${at}: it says ${names} for ${[...focusBlocks()]}`);
+    if (of.some((u, i) => of.some((k, j) => i !== j && (u === k || idStandsIn(u, k))))) say("names", `${at}: it says ${names}, and one of them holds another`);
+    names.forEach(letGo);
+    if (V.focus.size) say("names", `${at}: ${names} let go of leaves ${[...V.focus]}`);
+  };
+  again();
+  const {blocks} = outlinePlace();
+  said();
+  V.focus = new Set(blocks.filter(id => !id.startsWith("part:")));
+  said();
 }
 
 // Of numbers alone: what is drawn thicker, where a card stands, and where the page does

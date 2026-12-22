@@ -340,15 +340,14 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
     let (mut asked, mut focused) = (vec![], 0);
     for (name, g) in graphs() {
         let (h, starts) = (Hierarchy::of(g), Starts::of(g));
-        let units = flow::units(g);
-        let boxes: BTreeSet<&String> = units.tops.iter().flat_map(|(_, tops)| tops).chain(units.kids.values().flatten()).collect();
+        let boxes = boxes(g);
         let mut views: Vec<(Value, Opened)> = vec![];
         for folder in folders(g) {
             let lies = |f: &str| Path::new(f).starts_with(&folder);
             let view = starts.outline(&lies);
             if let Start::View(flowchart) = starts.flowchart(&lies, false) {
                 // one that holds all the code of a part is that part there, also where a module without code lies outside it
-                let blocks = |u: &&String| boxes.contains(u) && !flowchart.focus.is_empty();
+                let blocks = |u: &&String| boxes.contains(*u) && !flowchart.focus.is_empty();
                 let of = view.focus.iter().filter(blocks).cloned().collect();
                 focused += usize::from(!flowchart.focus.is_empty());
                 assert_eq!(
@@ -373,11 +372,66 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
     for ((name, g, views), answers) in asked.iter().zip(drawn(&questions)) {
         for ((view, place), answer) in views.iter().zip(&answers) {
             faults.extend(broken(g, place, answer).map(|why| format!("{name} {view}: {why}")));
+            faults.extend(astray(g, view, answer).map(|why| format!("{name} {view}: {why}")));
         }
     }
     let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
     assert!(faults.is_empty(), "{} folders open on another outline than the text tells:\n{shown}", faults.len());
     assert!(focused > 20, "{focused} folders are a focus");
+}
+
+/// A place is one in the outline and in the flowchart, though each has blocks the other has not: the flowchart of a block of the
+/// outline is of the code in it, and of a package's own module that holds no code of the package around it. The view keeps the
+/// name, so the way back is to the same block.
+#[test]
+fn the_flowchart_of_a_block_is_of_the_code_in_it() {
+    let (programs, mut faults, mut around) = (graphs(), vec![], 0);
+    let asked: Vec<(&Graph, Vec<Value>)> = programs
+        .iter()
+        .map(|(_, g)| (g, places(g).into_iter().map(|(view, _)| view).filter(|v| v["focus"].is_array()).collect()))
+        .collect();
+    for (((name, g), (_, views)), answers) in programs.iter().zip(&asked).zip(drawn(&asked)) {
+        let boxes = boxes(g);
+        for (view, answer) in views.iter().zip(&answers) {
+            faults.extend(astray(g, view, answer).map(|why| format!("{name} {view}: {why}")));
+            let own = view["focus"][0].as_str().filter(|id| id.ends_with('$') && !boxes.contains(*id));
+            around += usize::from(own.is_some());
+        }
+    }
+    let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} blocks have a flowchart of other code:\n{shown}", faults.len());
+    assert!(around > 20, "{around} blocks are no box of the flowchart");
+    held(&["names"]);
+}
+
+/// The blocks the flowchart draws.
+fn boxes(g: &Graph) -> BTreeSet<String> {
+    let units = flow::units(g);
+    units.tops.into_iter().flat_map(|(_, tops)| tops).chain(units.kids.into_values().flatten()).collect()
+}
+
+/// What code the flowchart of a focus has too much or too little, by the modules that hold it: of each name in focus, a part or a
+/// block, the code in it, and of a package's own module without a box of its own the code of the package.
+fn astray(g: &Graph, view: &Value, page: &Value) -> Option<String> {
+    let boxes = boxes(g);
+    let of = |id: &Value| id.as_str().map(|id| if boxes.contains(id) { id } else { id.trim_end_matches('$') }.to_string());
+    let asked: Vec<String> = view["focus"].as_array()?.iter().filter_map(of).collect();
+    let drawn: Vec<String> = page["flowchart"].as_array()?.iter().filter_map(|id| id.as_str().map(str::to_string)).collect();
+    let stands = |m: &str, id: &String| match id.strip_suffix('$') {
+        Some(own) => own == m,
+        None => m.strip_prefix(id.as_str()).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
+    };
+    let holds = |m: &&atlas_engine::Node| {
+        !m.touches.is_empty() || g.edges.iter().any(|e| e.src == m.id && e.kind == atlas_engine::EdgeKind::Contains)
+    };
+    let modules = g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library).filter(holds);
+    let first = g.parts.first().map_or("", |p| p.id.as_str());
+    let within = |m: &atlas_engine::Node, id: &String| match id.strip_prefix("part:") {
+        Some(part) => part == if m.part.is_empty() { first } else { m.part.as_str() },
+        None => stands(&m.id, id),
+    };
+    let mut wrong = modules.filter(|m| asked.iter().any(|id| within(m, id)) != drawn.iter().any(|id| stands(&m.id, id)));
+    wrong.next().map(|m| format!("the flowchart is of {drawn:?}, and {} is on one side alone", m.id))
 }
 
 /// A folder that holds all the files of the program is the program, and one that holds all the files of one of its parts is that

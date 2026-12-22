@@ -572,12 +572,22 @@ const blocksOfCode = (name, tops = UNITS.tops.flatMap(([, us]) => us), below = u
 };
 // the part a name in focus names: `part:shop`, or `shop` where no code goes by the name its manifest gives the part
 const partNamed = name => { const part = name.replace(/^part:/, ""); return UNITS.tops.some(([p]) => p === part) && (part !== name || !blocksOfCode(name).length) ? part : null; };
+// the name the flowchart reads a name in focus by. It has no box for the own module of a package without code (`pkg$`), which is
+// a block of the outline: there a focus on it is one on the package around it, and the view keeps the name it was given
+const boxNamed = name => (name.endsWith("$") && !blocksOfCode(name).length ? name.slice(0, -1) : name);
 const blocksNamed = name => {
   if (/^(cls|fam):/.test(name)) return [name];
   const part = partNamed(name);
-  return part === null ? blocksOfCode(name) : topUnits(part);
+  return part === null ? blocksOfCode(boxNamed(name)) : topUnits(part);
 };
-const focusBlocks = () => new Set([...V.focus].flatMap(blocksNamed));
+// what the flowchart has in focus: the names as it reads them, those in a package that stands there for its own module left to it
+const focusNames = () => {
+  const names = [...V.focus], around = names.filter(n => boxNamed(n) !== n).map(boxNamed);
+  return [...new Set(names.map(boxNamed))].filter(n => !around.some(p => n !== p && idStandsIn(n, p)));
+};
+const focusBlocks = () => new Set(focusNames().flatMap(blocksNamed));
+// a name the flowchart has in focus is let go of with the names it stands for
+const letGo = name => { for (const n of V.focus.has(name) ? [name] : [...V.focus].filter(n => idStandsIn(n, name))) V.focus.delete(n); };
 const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (u.startsWith("part:")) return u.slice(5); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
 const partOfUnit = u => { const m = [...byId.values()].find(n => n.kind === "module" && inUnit(n.id, u)); return m ? partOf(m) : partOf({}); };
 // the rest of the code around a focus is one block (`~rest`), drawn on both sides of the focus: as `~in` it hands data to

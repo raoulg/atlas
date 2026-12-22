@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, outlineOf, worldKindOf};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, outlineOf, focusBlocks, worldKindOf};";
 const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views, places}) => {
   const M = new Function("D", "window", model)(data, {});
   if (places) return places.map(M.worldKindOf);
@@ -18,6 +18,8 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
     const one = ({doc, interface: names, open, entries, touches, rest, packages}) => ({doc, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest, packages: packages || []});
     return {
       tests,
+      // the blocks the flowchart of the same view is of
+      flowchart: [...M.focusBlocks()].sort(),
       blocks: Object.fromEntries([...blocks].map(([k, b]) => [said(k), one(b)])),
       opens: [...blocks.values()].filter(b => b.opens).map(b => b.id),
       lines: lines.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, names: l.names.map(({name, id, uses}) => ({name, id, uses}))})),
