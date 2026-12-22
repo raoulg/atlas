@@ -22,25 +22,32 @@ This is the outline of a small program, which downloads the monthly sunspot coun
 Read it from top to bottom:
 
 - **A box is a block**: a package, a module, or a part of a repository of several. It says what it is for, in the first
-  sentence its author wrote about it, and the names the others reach it by, the most used first. `cli` offers none: nothing
-  in the program uses it, and a person starts it, `1 command`.
+  sentence its author wrote about it, or `no purpose written` where there is none, and the names the others reach it by, the most
+  used first. `cli` offers none: nothing in the program uses it, and a person starts it, `1 command`.
 - **A line runs from a block to one it uses**, thicker for more uses, and always down, so what you read first is on top and what
   everything rests on at the bottom. Point at a line for the names it uses; click it for the use that says most of it, with its code.
-- **The bar says how much of a block the others see**: of the 4 functions of `plot`, 2 are run from outside. What is
-  left is what you can leave closed.
-- **The coloured chips are the kinds of places it touches**: `download` reads the web and writes to the disk.
-- **A dashed box is the rest of the program**, when you look at one folder or one block: it is above the blocks as far as it uses
+- **The bar says how much of a block the others see**: `2 / 4` on `plot` says that 2 of its 4 functions are run from outside. What
+  is left is what you can leave closed. A block of types or constants has no bar and says how often it is used, as `settings` does.
+- **The coloured signs are the places it touches**, by name where the code names one, by their kind and how many where there are
+  more: `download` reads the web and writes to the disk.
+- **A dashed bar is the rest of the program**, when you look at one folder or one block: it is above the blocks as far as it uses
   them, below them as far as they use it, and named by its packages that do.
 - **Two blocks that use one another have no order.** They stand side by side, with their links below them. The thinnest link, the
   likeliest to be the one that runs against the design, is vermilion with the use that says most of it, and the line under the
   title names the blocks. `atlas-code check` asks about the same cycle (`layers`).
+- **A block without a line has no order**: Atlas follows no use of it, and such blocks stand in a grid. There may be a use all the
+  same, one that Atlas does not read.
 - **Click a block** to open it: its own blocks stand in its frame, down to the classes of a module, and nothing you left closed
-  changes places. Click the title of a frame to close it. **Shift-click** a block to go to its flowchart.
+  changes places. Where all of it would be too small to read, the page stands on the block you opened; **fit** shows the whole. Click
+  the title of a frame to close it. **Shift-click** a block to go to its flowchart.
 - **More than 15 blocks** are no longer one look. Such a level shows the names and the order; point at a block for the rest of it.
+- **The panel** of a block (space, or **show code**) lists what it uses and what uses it, each with its count, the most used first.
+  Click one for the line between the two.
 
 A folder opens on its outline too, with the rest of the program around it. A folder whose scripts run one module
 opens on that module's route, and a file at its place in the flowchart. A picture of two versions (`--since`, two commits of the
-history) opens on the flowchart: an outline of a change is not drawn yet.
+history, a vision of your agent) is a flowchart: an outline is of one version. While your agent shows a vision, a page that stands
+on an outline draws the flowchart of the same place, and the outline is back when the vision is taken away.
 
 ### The flowchart: what the code reads, does and writes
 

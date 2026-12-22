@@ -2040,16 +2040,33 @@ the interfaces inside are not parts of its interface. The rest of the program is
 block is no picture of it, so a level that is passed through in an outline is passed through in the frame, whose title names
 the way in.
 
-*Order.* In each frame the order is the one among what the frame holds, an opened block counting as the one it was. So a layer of
-the order is a layer of the picture in every frame, the blocks of a cycle stand side by side, and opening a block moves none around
-it to another layer. Within a layer the order says nothing, and a person has a map all the same: the place of a block among its
-neighbours is a function of its frame alone, the one the layout finds with nothing open in that frame, and what is opened makes room
-without passing another box. The rest is in no layer (Outline): it stands above the blocks as far as it uses them and below them as
-far as they use it, one block drawn twice where it does both, as the rest of a focus is.
+*Order.* In each frame the order is the one among what the frame holds, an opened block counting as the one it was. The picture
+says of every block that it stands below all that use it: a row of a frame is a layer of the order, the blocks of a cycle stand
+side by side in one row, and opening a block moves none around it to another row. The blocks of one layer have no order among them,
+so a layer that is wide beside the window may be folded over several rows and says the same of each of them; it is folded where that
+draws the picture a quarter larger. A block no line touches is in no order: a row would say that it stands above or below another, so
+it stands in a grid beside the rows or below them, as wide as draws the picture largest in the window. Which of the two it is, and
+how wide, is a function of the frame and the window and not of what is open. Within a row a person has a map all the same: the place
+of a block among its neighbours is a function of its frame alone, the one the layout finds with nothing open in that frame, and what
+is opened makes room without passing another box. The rest is in no layer (Outline): it stands above the blocks as far as it uses
+them and below them as far as they use it, one block drawn twice where it does both, as the rest of a focus is. What the picture says
+of the order in words is read off the same lines: that each block uses only what stands below it, which blocks use one another, or
+that Atlas follows no use between them, which is no claim that there is none.
 
 *Weight.* The width of a line grows with the square root of its uses, on one scale for a place, set by its thickest line with every
 block closed. Weights add under the quotient, so the lines a line splits into when a block is opened are none of them thicker than it,
 and every other line stays as it was.
+
+*How much.* A block says how much of it the others use (Interface of a block): of its functions so many, and a bar as full. A block
+whose types or constants are used, and none of its functions, says how often instead and has no bar, since an empty bar would read
+as a block nobody uses. So a bar is empty exactly where Atlas follows no use of the block. A purpose the code does not write is said
+to be missing: a gap in the code is a finding, and is drawn.
+
+*Where the page stands.* An outline is one look, so the page shows the whole of it, as long as the names on the blocks can be read.
+Where they would be smaller than 11 px it stands at that size, and the block that was opened or closed last stands whole in the
+window, at its top where it is larger. This is one function of the window, the picture and that block (`standOn`), so a view that
+arrives with blocks open stands as one in which they were opened. Whoever zooms or moves the picture stands where they choose, and
+what is opened then stays under the pointer.
 
 *How many.* A picture says of each block what it is for and what it offers while one oversees them, up to `GLANCE` of them. Above that
 a level says the names and the order, and of a block the rest once it is pointed at. It is asked of a level and not of the
@@ -2057,16 +2074,23 @@ picture, so opening one block leaves what the others say as it was.
 
 *Where a reading starts.* Whoever comes to a program or a folder asks first what its blocks are for and which uses which, so the
 reading starts at the outline of the place (`Starts::at`). Two places say more than their blocks do: a folder whose scripts
-run one module starts at that module's route, and a file, which is one piece of a program, at its place in the flowchart. A view that
-is given is drawn as it is given.
+run one module starts at that module's route, and a file, which is one piece of a program, at its place in the flowchart. A folder
+that holds all the files of the program is the program, whatever stands in its parts. A view that is given is drawn as it is given:
+an address that names a place and no view is a flowchart, as a view without the member `outline` is, so the page writes the member
+into the address of every outline, and an address that names nothing is where the reading starts.
 
 *Open.* What the outline of a comparison is, is not derived. The union of two readings holds the uses of both, and two orders in
 one graph may close a cycle that neither reading has: one that turns a dependence round would be told as a program where the two
-blocks use one another. So the outline is drawn of one reading, a comparison starts at the flowchart, and its outline says that
-there is none.
+blocks use one another. So the outline is drawn of one reading, and a comparison starts at the flowchart. What is drawn is a
+function of the view and of the data (`drawnAs`): of a comparison it is the flowchart of the place, also where the view asks for
+the outline. The view keeps what was asked, so the outline is back when the comparison is gone, and the page says why it draws the
+one for the other.
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotient by what
 is open, and `outlineLaid`, which lays each frame out by itself; `Sight::outline`; `story::Starts`. Held by
 `engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under `plans`, at the
-program, each part and each package, for every set of open blocks reached by opening one after another; a folder is one place in the
-text, the outline and the flowchart; and in the picture as it is laid out every line but a cycle's runs down, crosses no other
-block and no title, and opening a block keeps the order of what stays closed.
+program, each part and each package, with the test code and without, for every set of open blocks reached by opening one after
+another; closing a block closes what is open in it and nothing else, in whatever order they were opened; a folder is one place in the
+text, the outline and the flowchart; the words on the order, on the bar and on the rest say what the lines and the counts say, and
+the width of a line grows with its uses; and in the picture as it is laid out every line but a cycle's runs down, crosses no other
+block and no title and goes no way twice, a block stands in the grid exactly where no line touches it, and opening a block keeps the
+order of what stays closed.
