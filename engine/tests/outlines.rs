@@ -412,6 +412,139 @@ fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
 }
 
+/// What `outlines_held.mjs` found broken of the laws `laws` in the outlines of every program, for the program and each of its
+/// folders, closed and with one block after another opened.
+fn held(laws: &[&str]) {
+    static ANSWER: OnceLock<Value> = OnceLock::new();
+    let answer = ANSWER.get_or_init(|| {
+        let views = |g: &Graph| places(g).into_iter().map(|(view, _)| view).collect::<Vec<_>>();
+        let programs: Vec<Value> = graphs().iter().map(|(name, g)| json!({"name": name, "data": page(g), "views": views(g)})).collect();
+        node("outlines_held.mjs", &[], &programs)
+    });
+    assert!(answer["asked"].as_u64() > Some(500), "{} views asked", answer["asked"]);
+    assert!(answer["closed"].as_u64() > Some(200), "{} blocks closed", answer["closed"]);
+    let faults: Vec<&str> =
+        laws.iter().filter_map(|law| answer["faults"][law].as_array()).flatten().map(|why| why.as_str().expect("a sentence")).collect();
+    let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} faults:\n{shown}", faults.len());
+}
+
+/// Opening a block and closing it undo each other: the view is what it was. A block closes with what is opened in it and with
+/// nothing else, whatever was opened first, and the one opened last is where the page stands.
+#[test]
+fn a_block_closes_with_what_is_opened_in_it_and_nothing_else() {
+    held(&["back", "closing", "last"]);
+}
+
+/// What the page draws is a function of the view and the data: a view that asks for the outline of two readings is drawn as
+/// their flowchart, and goes on asking for the outline. An address says a view and is read back as that view; one that names a
+/// place and no view is a flowchart's, and one that names nothing is where the reading starts.
+#[test]
+fn what_is_drawn_and_what_an_address_opens_follow_from_the_view() {
+    held(&["drawn", "address"]);
+}
+
+/// The words on an outline say what its lines and its blocks say: the sentence on the order, how open a block is, the packages of
+/// the rest on each side, and the lines of a block in the panel. A block among few says what it is for or that no one wrote it,
+/// one among many its name alone.
+#[test]
+fn an_outline_says_in_words_what_its_lines_say() {
+    held(&["order", "openness", "glance", "rest", "panel"]);
+}
+
+/// The rows the blocks of a frame stand in keep their order however narrow the window is, and are its layers where the window has
+/// room; the blocks no line touches have no order and stand in the grid that is drawn largest.
+#[test]
+fn the_rows_of_an_outline_keep_the_order_in_every_window() {
+    held(&["rows"]);
+}
+
+/// A line of more uses is thicker, on one scale for a place whatever is opened in it; a card stands in the window, beside the
+/// picture where there is room; and a page with a block opened stands where the names can be read and that block is whole.
+#[test]
+fn the_measures_of_an_outline_follow_from_what_they_stand_for() {
+    held(&["width", "card", "stand"]);
+}
+
+/// The tests switch asks for the same outline with the test code in it: every module of the program stands in one block, or in
+/// the rest, and each block and line is the engine's of those blocks. Without it no block is of test code, unless the place
+/// holds no other.
+#[test]
+fn with_the_tests_an_outline_is_the_engines_of_the_whole_code() {
+    let programs = graphs();
+    let views = |g: &Graph| places(g).into_iter().map(|(view, _)| view).collect::<Vec<Value>>();
+    let with = |v: &Value| {
+        let mut v = v.clone();
+        v["tests"] = json!(true);
+        v
+    };
+    let views: Vec<Vec<Value>> = programs.iter().map(|(_, g)| views(g)).collect();
+    let questions: Vec<(&Graph, Vec<Value>)> =
+        programs.iter().zip(&views).map(|((_, g), vs)| (g, vs.iter().flat_map(|v| [with(v), v.clone()]).collect())).collect();
+    let (mut faults, mut differ) = (vec![], 0);
+    for (((name, g), views), answers) in programs.iter().zip(&views).zip(drawn(&questions)) {
+        for (view, pair) in views.iter().zip(answers.chunks(2)) {
+            differ += usize::from(pair[0]["blocks"] != pair[1]["blocks"]);
+            for (page, tests) in [(&pair[0], true), (&pair[1], page_tests(&pair[1]))] {
+                if let Some(why) = whole(g, page, tests) {
+                    faults.push(format!("{name} {view} with{} its tests: {why}", if tests { "" } else { "out" }));
+                }
+            }
+        }
+    }
+    let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} faults:\n{shown}", faults.len());
+    assert!(differ > 20, "the tests make a difference to {differ} outlines");
+}
+
+/// Whether the page took the test code of a place without being asked, as it does where there is no other.
+fn page_tests(page: &Value) -> bool {
+    page["tests"] == json!(true)
+}
+
+/// What is broken between the page's blocks and the whole of the code, `tests` or not, and between them and the engine's.
+fn whole(g: &Graph, page: &Value, tests: bool) -> Option<String> {
+    if page_tests(page) != tests {
+        return Some(format!("the page says of its tests {}", page["tests"]));
+    }
+    let blocks = page["blocks"].as_object()?;
+    let holds = |k: &String| k.split('+').map(str::to_string).collect::<Vec<_>>();
+    let stands = |inner: &str, id: &str| match id.strip_suffix('$') {
+        Some(own) => own == inner,
+        None => inner.strip_prefix(id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
+    };
+    // of a module opened into its classes the classes are blocks, and its own code is one more
+    let class = |id: &String| g.node(id).is_some_and(|n| n.kind == atlas_engine::NodeKind::Class);
+    for n in g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && (tests || !n.test)) {
+        let held = blocks.keys().flat_map(holds).filter(|id| !class(id) && stands(&n.id, id)).count();
+        let of_code = g.nodes.iter().any(|m| m.module == n.id && m.kind != atlas_engine::NodeKind::Module);
+        if held > 1 || (held == 0 && of_code) {
+            return Some(format!("the module {} stands in {held} blocks", n.id));
+        }
+    }
+    let test = |id: &String| {
+        let mut theirs = g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && stands(&n.id, id)).peekable();
+        theirs.peek().is_some() && theirs.all(|n| n.test)
+    };
+    if let Some(k) = blocks.keys().find(|k| !tests && holds(k).iter().all(test)) {
+        return Some(format!("{k} is a block of tests"));
+    }
+    let rest = |b: &Value| b["rest"] == json!(true);
+    let held = blocks.iter().filter(|(_, b)| !rest(b)).map(|(k, _)| {
+        let names = &page["frames"][0]["names"];
+        let holds = holds(k);
+        Block { name: if holds.len() == 1 { holds[0].clone() } else { names[k].as_str().unwrap_or_default().to_string() }, holds }
+    });
+    let around = blocks.iter().filter(|(_, b)| rest(b)).flat_map(|(k, _)| holds(k)).collect();
+    let (ours, lines, ..) = said(&Outline::of(g, &Blocks::new("", held.collect(), around, tests)));
+    if page["blocks"] != ours {
+        let k = blocks.keys().find(|k| blocks.get(*k) != ours.get(*k))?;
+        return Some(format!("block `{k}`: the page says {}, the engine {}", blocks[k], json!(ours.get(k))));
+    }
+    (json!(sorted(page["lines"].as_array()?.clone())) != lines)
+        .then(|| format!("lines: the page says {}, the engine {lines}", page["lines"]))
+}
+
 /// The page asks the kind of a place of places it makes itself (a directory files fold into), so it reads it from the id
 /// (`worldKindOf`); the engine says it of its own (`Place::kind`). They are one function, and a kind is drawn with one glyph:
 /// what a block touches and what the flowchart draws are told in the same words and signs.

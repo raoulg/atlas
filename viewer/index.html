@@ -305,6 +305,8 @@ h1.name{font-family:var(--mono);font-size:17px;font-weight:500;margin:6px 0 2px;
 .path{font-family:var(--mono);font-size:11px;color:var(--ink-3);margin-bottom:12px;word-break:break-all}
 .sig{font-family:var(--mono);font-size:12px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:0;padding:8px 10px;white-space:pre-wrap;word-break:break-word;margin-bottom:12px}
 .doc{color:var(--ink-2);margin-bottom:14px;max-width:62ch}
+.doc.none,.said{color:var(--ink-3)}
+.said{margin-bottom:14px;max-width:62ch;font-size:13px}
 .sec{margin:14px 0 0}
 .sec h3{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-3);margin:0 0 6px;font-weight:500;display:flex;gap:8px;align-items:baseline}
 .sec h3 span{color:var(--ink-3);font-family:var(--mono);letter-spacing:0;text-transform:none}
@@ -351,20 +353,25 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .oblock.rest rect.bg{fill:transparent;stroke:var(--ink-3);stroke-dasharray:4 4}
 .oblock .title,.oblock .oname{fill:var(--ink)}
 .oblock .opens{fill:var(--ink-3)}
-.oblock .odoc,.oblock .osmall,.oblock.rest .oname{fill:var(--ink-2)}
+.oblock .gap{fill:color-mix(in oklab, var(--ink-3) 65%, var(--ink-2))}
+.oblock .odoc,.oblock .ocount,.oblock.rest text{fill:var(--ink-2)}
 .oblock .bar{fill:var(--line)}
 .oblock .used{fill:var(--focus)}
-.ochip rect{fill:none;stroke:color-mix(in oklab, var(--k) 60%, var(--line))}
-.ochip text{fill:var(--k)}
-.sedge.against{stroke:var(--alert);opacity:1}
-.sedge-head.against,.olink{fill:var(--alert)}
-.outline .edge-hit{cursor:pointer}
-.outline .sedge.on{stroke:var(--ink-2)}
-.outline .sedge-head.on{fill:var(--ink-2)}
-.outline .sedge.against.on{stroke:var(--alert)}
-.outline .sedge-head.against.on{fill:var(--alert)}
+.ochip{fill:var(--k)}
+.outline .route-title{font-size:18px}
+.outline .route-sub{font-size:13.5px;fill:var(--ink-2)}
+.outline .sedge{pointer-events:none}
+.outline .sedge.around{stroke:color-mix(in oklab, var(--ink-3) 52%, var(--bg));opacity:1}
+.outline .sedge-head.around{fill:color-mix(in oklab, var(--ink-3) 52%, var(--bg));opacity:1}
 /* in a level of many blocks the names and their order are read, and a line once something points at it */
-.outline .sedge.faint:not(.on),.outline .sedge-head.faint:not(.on){opacity:.32}
+.outline .sedge.faint,.outline .sedge-head.faint{opacity:.32}
+.outline .sedge.on,.outline .sedge.selected{stroke:var(--ink-2);opacity:1}
+.outline .sedge-head.on,.outline .sedge-head.selected{fill:var(--ink-2);opacity:1}
+.outline .sedge.selected{stroke:var(--focus)}
+.outline .sedge-head.selected{fill:var(--focus)}
+/* the link that runs against the order is seen whatever is pointed at */
+.outline .sedge.against,.scene.focus .sedge.against:not(.on){stroke:var(--alert);opacity:1}
+.outline .sedge-head.against,.scene.focus .sedge-head.against:not(.on),.olink{fill:var(--alert);opacity:1}
 #ask .oline{font-family:var(--mono);font-size:11px;color:var(--ink)}
 .links .word{font-family:var(--mono);font-size:11px;border:1px solid var(--line-2);color:var(--ink-2);padding:2px 7px}
 .sedge-label{font-family:var(--mono);font-size:10px;fill:var(--ink-2);paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round;pointer-events:none}
@@ -450,7 +457,7 @@ const current = names.includes(wanted) ? wanted : names[0];
 const D = ALL[current];
 /*__PLAN__*/
 { const ps = document.getElementById("project"); for (const n of names) { const o = document.createElement("option"); o.value = n; o.textContent = n; o.selected = n === current; ps.appendChild(o); }
-  ps.addEventListener("change", () => { location.hash = "#p=" + ps.value; location.reload(); }); }
+  ps.addEventListener("change", () => { location.hash = `#p=${ps.value}${viewSaid(ALL[ps.value].view || {}, ALL[ps.value].view)}`; location.reload(); }); }
 const NS = "http://www.w3.org/2000/svg";
 // a line through its bend points, in the shape the reader chose: square, with corners, or round, each corner an arc that
 // takes up to half of the two stretches it joins, `most` at most: beside high blocks a wide arc would cut through one. The route is the layout's either way, and the ends stay straight.
@@ -578,6 +585,7 @@ function frameLesson(at) {
 // the legend lies over the bottom of the canvas: a fitted picture ends above it
 const footHeight = () => { const L = document.getElementById("legend"); return L && L.offsetHeight ? L.offsetHeight + 14 : 0; };
 function fit(animate = false, pad = 40, tries = 0) {
+  if (view === "outline" && OUTLINE?.stand) { onFit = "whole"; OUTLINE.stand(animate); return; }
   const W = svg.node().clientWidth, H = svg.node().clientHeight;
   if ((W < 200 || H < 200) && tries < 30) { setTimeout(() => fit(animate, pad, tries + 1), 100); return; }
   const bb = document.getElementById("scene").getBBox();
@@ -585,6 +593,7 @@ function fit(animate = false, pad = 40, tries = 0) {
   const top = barHeight(), foot = footHeight();  // keep the state bar and the legend clear
   let s = Math.max(zoom.scaleExtent()[0], Math.min((W - pad*2) / bb.width, (H - top - foot - pad*2) / bb.height, 1.4));
   let t = d3.zoomIdentity.translate(W/2 - s*(bb.x + bb.width/2), top + (H - top - foot)/2 - s*(bb.y + bb.height/2)).scale(s);
+  onFit = "whole";
   if (animate) svg.transition().duration(300).call(zoom.transform, t); else svg.call(zoom.transform, t);
 }
 document.getElementById("fit").onclick = () => fit(true);
@@ -600,32 +609,42 @@ const sayDensity = () => {
   document.getElementById("densitycompact").setAttribute("aria-pressed", V.compact);
 };
 for (const [id, on] of [["densityfull", false], ["densitycompact", true]]) document.getElementById(id).onclick = () => { if (V.compact === on) return; V.compact = on; plaatFit = true; render(); };
-document.getElementById("zin").onclick = () => svg.transition().duration(150).call(zoom.scaleBy, 1.25);
-document.getElementById("zout").onclick = () => svg.transition().duration(150).call(zoom.scaleBy, 0.8);
-document.getElementById("zone").onclick = () => { const t = d3.zoomTransform(svg.node()); svg.transition().duration(200).call(zoom.transform, d3.zoomIdentity.translate(t.x, t.y).scale(1)); };
+document.getElementById("zin").onclick = () => { onFit = null; svg.transition().duration(150).call(zoom.scaleBy, 1.25); };
+document.getElementById("zout").onclick = () => { onFit = null; svg.transition().duration(150).call(zoom.scaleBy, 0.8); };
+document.getElementById("zone").onclick = () => { onFit = null; const t = d3.zoomTransform(svg.node()); svg.transition().duration(200).call(zoom.transform, d3.zoomIdentity.translate(t.x, t.y).scale(1)); };
 // a move is the reader's when it comes with an event not felt before: a move the page makes while a wheel or a drag is
 // under way comes with that gesture's last event again
 let userZoomed = false, felt = null;
+// how the reader stands on an outline: `"whole"` where they asked to see all of it, `"read"` where the page chose (`standOn`), and
+// nothing once they zoomed, moved the picture, or went to a box in it
+let onFit = null;
 zoom.on("zoom.user", ev => {
   if (!ev.sourceEvent || ev.sourceEvent === felt) return;
   felt = ev.sourceEvent;
   userZoomed = true;
+  onFit = null;
   // a wheel or a drag while a new reading is drawn moves the camera the page comes back to
   if (back) back.t = [ev.transform.x, ev.transform.y, ev.transform.k];
 });
-listen(window, "resize", () => { if (!userZoomed) { if (lessonEmbed) frameLesson(lessonAt); else fit(); } });
+// the picture fitted anew where the space for it changed, unless the reader moved it
+const refit = (glide = false) => { if (view === "outline") { if (onFit) OUTLINE?.stand(glide); } else if (!userZoomed) fit(glide); };
+let resized = 0;
+listen(window, "resize", () => {
+  // the blocks of an outline stand as the window has room for them
+  if (view === "outline" && !lessonEmbed) { clearTimeout(resized); resized = setTimeout(() => { plaatFit = onFit; render(); }, 120); return; }
+  if (!userZoomed) { if (lessonEmbed) frameLesson(lessonAt); else fit(); } });
 { const rz = document.getElementById("resizer"); let drag = false;
   rz.addEventListener("mousedown", e => { drag = true; e.preventDefault(); document.body.style.cursor = "col-resize"; });
   listen(window, "mousemove", e => { if (!drag) return; const w = Math.max(360, Math.min(window.innerWidth - 420, window.innerWidth - e.clientX)); document.documentElement.style.setProperty("--aside-w", w + "px"); });
-  listen(window, "mouseup", () => { if (drag) { drag = false; document.body.style.cursor = ""; if (!userZoomed) fit(); } }); }
+  listen(window, "mouseup", () => { if (drag) { drag = false; document.body.style.cursor = ""; refit(); } }); }
 let defs = el("defs", {}, svg.node());
 // the code panel opens on demand (space shows the code over the picture); opened, the canvas gives it
 // room, and the choice is remembered in this browser
 { const app = document.getElementById("app"), btn = document.getElementById("codetoggle");
   const set = (open, chosen = true) => { app.classList.toggle("noaside", !open); btn.textContent = open ? "hide code" : "show code"; if (chosen && !lessonEmbed) setPref("atlas.code", open ? "1" : "0"); };
   set(pref("atlas.code") === "1" && !lessonEmbed, false);
-  takePref.code = open => { if (!lessonEmbed && app.classList.contains("noaside") === open) { set(open, false); if (!userZoomed) setTimeout(() => fit(true), 30); } };
-  btn.onclick = () => { set(app.classList.contains("noaside")); if (!userZoomed) setTimeout(() => fit(true), 30); }; }
+  takePref.code = open => { if (!lessonEmbed && app.classList.contains("noaside") === open) { set(open, false); setTimeout(() => refit(true), 30); } };
+  btn.onclick = () => { set(app.classList.contains("noaside")); setTimeout(() => refit(true), 30); }; }
 
 // every key and click on one card: `?` opens and closes it, Esc or a click beside it closes it
 { const keys = document.getElementById("keys"), show = open => { keys.hidden = !open; };
@@ -661,13 +680,26 @@ let view = "plaat", selected = null;
 // the outline and the flowchart are two questions about one place, the view the address says; the other two are about the
 // program's types
 const isPicture = () => view === "outline" || view === "plaat";
+// the tab the reader chose: of a comparison the flowchart is drawn, and the view goes on asking for the outline
+const chosenTab = () => (isPicture() ? (V.outline ? "outline" : "plaat") : view);
+const NO_CODE = "Atlas finds no code here: no module, no class and no function.";
+const NO_OUTLINE = "An outline is of one reading. What two readings are to one another is drawn in the Flowchart.";
 function showTab(v) {
+  if (v === "outline" || v === "plaat") { V.outline = v === "outline"; v = drawnAs(); }
   view = v;
-  if (isPicture()) V.outline = view === "outline";
   document.querySelectorAll(".tabs button").forEach(x => x.setAttribute("aria-selected", x.dataset.view === view));
 }
 const turnTo = v => { showTab(v); plaatFit = true; prevPos = new Map(); prevParent = new Map(); };
-document.querySelectorAll(".tabs button").forEach(b => b.addEventListener("click", () => { turnTo(b.dataset.view); render(); }));
+document.querySelectorAll(".tabs button").forEach(b => {
+  const none = b.dataset.view === "outline" && !CUT;
+  if (none) { b.setAttribute("aria-disabled", "true"); b.title = NO_OUTLINE; }
+  b.addEventListener("click", () => {
+    if (!none) { turnTo(b.dataset.view); return render(); }
+    // the tab stands in Studio's bar where Studio frames the page: the words come under the page's own top then
+    showCard(html("div", "f", NO_OUTLINE), [b, document.getElementById("crumbs")].map(x => x.getBoundingClientRect()).find(r => r.width) || svg.node().getBoundingClientRect(), {below: true});
+    setTimeout(hideAsks, 6000);
+  });
+});
 
 // ---------- type lattice ----------
 // the order the lattice draws: a class below its base, and a type below the family the engine's `kind` puts it in where no
@@ -841,58 +873,47 @@ if (D.open && byId.has(D.open)) { V.route = D.open; entrySel.value = D.open; }
 // a view written down: in the address, so that a picture can be linked, or handed to the page by
 // `atlas-code view --view` (an agent's); the address comes first
 const viewData = () => {
-  const o = {};
-  if (V.outline) {
-    // the outline is a function of the place, the test code and the opened blocks; a route shown before waits in its own tab
-    o.outline = true;
-    if (V.part) o.part = V.part;
-    if (V.focus.size) o.focus = [...V.focus];
-    if (V.tests) o.tests = true;
-    const open = {};
-    for (const k of ["parts", "units"]) if (V.open[k].size) open[k] = [...V.open[k]];
-    if (Object.keys(open).length) o.open = open;
-    return o;
-  }
-  if (V.route) o.route = V.route;
-  if (V.kind) o.kind = V.kind;
+  // an outline is a function of the place, the test code and the opened blocks; a route shown before waits in its own tab
+  const o = {}, flows = drawnAs() !== "outline";
+  if (V.outline) o.outline = true;
+  if (V.route && flows) o.route = V.route;
+  if (V.kind && flows) o.kind = V.kind;
   if (V.part) o.part = V.part;
   if (V.focus.size) o.focus = [...V.focus];
   if (V.tests) o.tests = true;
-  if (V.errors) o.errors = true;
-  if (V.receivers) o.receivers = true;
-  if (V.compact) o.compact = true;
+  if (V.errors && flows) o.errors = true;
+  if (V.receivers && flows) o.receivers = true;
+  if (V.compact && flows) o.compact = true;
   const open = {};
-  for (const [k, set] of Object.entries(V.open)) if (set.size) open[k] = [...set];
+  for (const [k, set] of Object.entries(V.open)) if (set.size && (flows || k === "parts" || k === "units")) open[k] = [...set];
   if (Object.keys(open).length) o.open = open;
   return o;
 };
+// the view as it is drawn: what an agent is told is on the page, and what a note is written on
+const drawnData = () => { const {outline, ...o} = viewData(); return drawnAs() === "outline" ? {outline, ...o} : o; };
 // a view may name a route the program does not have: a link kept after its function went, an id written by hand. The view
 // stays the one asked for, so there is no picture of it, and the bar says so (`crumbs`)
 const nowhere = () => !!V.route && !byId.has(V.route);
 function setView(o) {
-  V.route = o.route || null;
-  V.kind = o.kind || null;
+  V.outline = !!o.outline;
+  // an outline is of a place, and a route is none
+  V.route = !V.outline && o.route || null;
+  V.kind = !V.outline && o.kind || null;
   V.part = o.part || null;
   V.focus = new Set(o.focus || []);
   V.tests = !!o.tests;
   V.errors = !!o.errors;
   V.receivers = !!o.receivers;
   V.compact = !!o.compact;
-  V.outline = !!o.outline;
   showTab(V.outline ? "outline" : "plaat");
   for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
   entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
 }
-const linkedView = () => (location.hash.match(/[#&]v=([^&]*)/) || [])[1];
-{
-  const linked = linkedView();
-  try { if (linked) setView(JSON.parse(decodeURIComponent(linked))); else if (D.view) setView(D.view); } catch {}
-}
+try { const v = addressed(location.hash, D.view); if (v) setView(v); } catch {}
 if (resume?.state) setView(resume.state);
 // the reading a union's picture shows: A, B, or both ("u"); written to the address beside the view
 let SHOWN = DIFF ? (location.hash.match(/[#&]d=([ab])/) || [])[1] || "u" : "u";
-// a view that says nothing is the flowchart of the whole program: it stands in the address where the page opens on another
-const writeView = () => { const o = viewData(); try { history.replaceState(null, "", `#p=${current}` + (Object.keys(o).length || D.view ? `&v=${encodeURIComponent(JSON.stringify(o))}` : "") + (SHOWN !== "u" ? `&d=${SHOWN}` : "") + (lessonEmbed ? `&embed=lesson&at=${encodeURIComponent(lessonAt)}` : "")); } catch {} };
+const writeView = () => { try { history.replaceState(null, "", `#p=${current}` + viewSaid(viewData(), D.view) + (SHOWN !== "u" ? `&d=${SHOWN}` : "") + (lessonEmbed ? `&embed=lesson&at=${encodeURIComponent(lessonAt)}` : "")); } catch {} };
 
 // one glyph and one hue per kind of place: where a route starts, files, databases, the web, the screen, programs, models
 const GLYPH = {
@@ -943,7 +964,7 @@ function insideTags(grp, w, h, I, pad) {
     el("title", {}, g).textContent = ["inside; open it to see where", ...cs.map(([st, k]) => `${MARK[st]}${k} ${st}: ${names(st)}`)].join("\n");
   }
 }
-let prevPos = new Map(), prevParent = new Map(), plaatAnchor = null, plaatFit = true;
+let prevPos = new Map(), prevParent = new Map(), plaatAnchor = resume?.at || null, plaatFit = resume?.onFit || true;
 // what the last render drew: each box by its id in the layout, and each line by its two ends
 let PICTURE = {boxes: new Map(), lines: []};
 // ---------- the layout: ELK in a worker, each layout kept under its input ----------
@@ -1027,13 +1048,16 @@ function placer(pos, parentOf, DUR) {
   };
 }
 // The clicked thing keeps its place on the screen, at the zoom the reader chose; the zoom only gives way when the box it opened
-// into is bigger than the screen
+// into is bigger than the screen. `still`: it does not give way, so that closing the box brings back the picture there was. A
+// picture fitted anew around a thing that was clicked (`plaatFit` with `plaatAnchor`) is moved to, as its boxes move
 function comeTo(pos, DUR, {bottom = -Infinity, compact = false} = {}) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const q of pos.values()) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x + q.w); y1 = Math.max(y1, q.y + q.h); }
   y1 = Math.max(y1, bottom);
   x0 = Math.min(x0, 20); y0 = Math.min(y0, 10);
   const W = svg.node().clientWidth, H = svg.node().clientHeight, top = document.getElementById("crumbs").offsetHeight + 14, foot = footHeight(), pad = 30;
+  // a picture without a box is what it says: its words at their own size, under the bar
+  if (!pos.size) return svg.call(zoom.transform, d3.zoomIdentity.translate(0, top + 10));
   const fitK = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), (H - top - foot - 2 * pad) / (y1 - y0), 1.4));
   const t0 = d3.zoomTransform(svg.node());
   const alt = id => [id, "group:" + id, "n:" + id, id.replace(/^o:/, "n:"), id.replace(/^(n|o|group):/, "")];
@@ -1047,15 +1071,16 @@ function comeTo(pos, DUR, {bottom = -Infinity, compact = false} = {}) {
     tx = Math.min(Math.max(tx, pad - k * a1.x), W - pad - k * (a1.x + a1.w));
     ty = Math.min(Math.max(ty, top + pad - k * a1.y), H - pad - k * (a1.y + a1.h));
     t1 = d3.zoomIdentity.translate(tx, ty).scale(k);
-  } else if ((plaatFit || !pos.size) && compact) {
+  } else if (plaatFit && compact) {
     // a compact route runs downward and is read by scrolling down: it opens as wide as the window takes it, at most at its own
     // size, its top at the top of the scene; `fit` still fits it whole
     const k = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), 1));
     t1 = d3.zoomIdentity.translate(W / 2 - k * (x0 + x1) / 2, top + pad - k * y0).scale(k);
-  } else if (plaatFit || !pos.size) {
+  } else if (plaatFit) {
     t1 = d3.zoomIdentity.translate(W / 2 - fitK * (x0 + x1) / 2, top + (H - top - foot) / 2 - fitK * (y0 + y1) / 2).scale(fitK);
   }
-  if (t1) { if (plaatFit || !DUR) svg.call(zoom.transform, t1); else svg.transition().duration(DUR).call(zoom.transform, t1); }
+  if (t1) {
+    if ((plaatFit && !(plaatAnchor && prevPos.size)) || !DUR) svg.call(zoom.transform, t1); else svg.transition().duration(DUR).call(zoom.transform, t1); }
 }
 // an arrowhead at `last`, on the way from `prev`
 const arrowhead = (last, prev, cls, parent, L = 8, Wd = 4) => { const ang = Math.atan2(last.y - prev.y, last.x - prev.x); return el("polygon", {points: [[last.x, last.y], [last.x - L * Math.cos(ang) + Wd * Math.sin(ang), last.y - L * Math.sin(ang) - Wd * Math.cos(ang)], [last.x - L * Math.cos(ang) - Wd * Math.sin(ang), last.y - L * Math.sin(ang) + Wd * Math.cos(ang)]].map(q => q.join(",")).join(" "), class: cls}, parent); };
@@ -1956,26 +1981,21 @@ async function renderPlaat(mine) {
 // a text is drawn in the type it was measured in, so that no text runs out of its box
 const TYPE = (() => {
   const css = getComputedStyle(document.documentElement), sans = css.getPropertyValue("--sans").trim(), mono = css.getPropertyValue("--mono").trim();
-  return {title: `500 18px ${sans}`, opens: `400 13px ${mono}`, doc: `400 12.5px ${sans}`, name: `400 12px ${mono}`, chip: `400 11px ${mono}`, link: `400 11px ${mono}`, small: `400 11px ${sans}`};
+  return {title: `500 20px ${sans}`, opens: `400 14px ${mono}`, open: `400 12.5px ${sans}`, doc: `400 13.5px ${sans}`, name: `400 12.5px ${mono}`, chip: `400 12px ${mono}`, link: `400 12px ${mono}`, rest: `500 13.5px ${sans}`};
 })();
 const pen = document.createElement("canvas").getContext("2d");
 const textSize = (role, text) => { pen.font = TYPE[role]; return pen.measureText(text).width; };
 let typeReady = null;
-let OUTLINE = null;  // what the last outline drew: its blocks and lines by their ids in the picture
+let OUTLINE = null;  // what the last outline drew: its blocks and lines by their ids in the picture, and how a line is lit
 async function renderOutline(mine) {
   const g = scene.node(), DUR = duration();
-  if (!CUT) {
-    g.replaceChildren(); g.classList.remove("focus", "busy");
-    PICTURE = {boxes: new Map(), lines: []}; OUTLINE = null; prevPos = new Map();
-    el("text", {class: "route-title", x: 20, y: 24}, g).textContent = "No outline of a comparison yet";
-    el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = "What two readings are to one another is drawn in the Flowchart. The outline stands on the page of one reading.";
-    svg.call(zoom.transform, d3.zoomIdentity.translate(20, barHeight() + 40));
-    return;
-  }
   await (typeReady ||= Promise.all(Object.values(TYPE).map(f => document.fonts.load(f))).catch(() => {}));
   let drawn;
   const lay = G => { laying(G, () => mine === renderSeq); return mine === renderSeq ? laidOut(G) : Promise.reject(SUPERSEDED); };
-  try { drawn = await outlineLaid(textSize, lay); } catch (err) { if (err === SUPERSEDED) return; throw err; }
+  // the space the window has for the picture, whatever stands in the bars over it and with the panel beside it or not: the rows
+  // are the same before a block is opened and after
+  const room = {w: Math.max(200, innerWidth - 60), h: Math.max(200, innerHeight - 280)};
+  try { drawn = await outlineLaid(textSize, lay, room); } catch (err) { if (err === SUPERSEDED) return; throw err; }
   if (mine !== renderSeq) return;
   const {O, root, cards, links, runs} = drawn;
   laying(null);
@@ -1984,10 +2004,15 @@ async function renderOutline(mine) {
   const pos = new Map([...drawn.pos].map(([k, q]) => [k, {...q, x: q.x + OX, y: q.y + OY, depth: depth(k)}]));
   const parentOf = new Map([...pos.keys()].map(k => [k, (O.blocks.get(k) || O.frames.get(k))?.parent || "root"])), place = placer(pos, parentOf, DUR);
   OUTLINE = {...O, cards, links};
+  // the ways to what is opened, before the picture is fitted under them
+  crumbs();
   const said = k => cards.get(k).title;
-  el("text", {class: "route-title", x: 20, y: 24}, g).textContent = `Outline · ${outlineTitle(O)}`;
-  el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = [orderSaid(O), [...O.blocks.values()].some(b => b.opens) && "click a block to open it"].filter(Boolean).join(" · ");
-  const fg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
+  const says = O.blocks.size ? packed(outlineSays(O), " · ", Math.max(drawn.w, 480), 4, t => textSize("doc", t), () => "") : [NO_CODE];
+  // the picture with what stands over it, which goes up a line for each it needs
+  const over = 60 + 18 * (says.length - 1), whole = {x: OX, y: OY - over, w: Math.max(drawn.w, ...says.map(t => textSize("doc", t))), h: over + drawn.h};
+  el("text", {class: "route-title", x: 20, y: whole.y + 22}, g).textContent = `Outline · ${outlineTitle(O)}`;
+  says.forEach((text, i) => { el("text", {class: "route-sub", x: 20, y: whole.y + 43 + 18 * i}, g).textContent = text; });
+  const fg = el("g", {}, g), hg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
   const within = (x, f) => { for (let p = parentOf.get(x); p && p !== "root"; p = parentOf.get(p)) if (p === f) return true; return false; };
   // pointing at a block or at the title of an opened one lights its lines and what is at their other ends
   const light = id => {
@@ -1997,24 +2022,45 @@ async function renderOutline(mine) {
     g.classList.add("focus");
   };
   const dark = () => { g.classList.remove("focus"); g.querySelectorAll(".on").forEach(x => x.classList.remove("on")); };
+  // a line and the two blocks at its ends
+  const lightLine = id => {
+    const e = edgeEls.find(e => e.id === id);
+    if (!e) return;
+    for (const x of e.els) { x.classList.add("on"); x.parentNode.appendChild(x); }
+    for (const k of [e.a, e.b]) nodeEls.get(k)?.classList.add("on");
+    g.classList.add("focus");
+  };
+  // the box a symbol of the code stands in: its block, else the smallest opened one around it
+  const homeOf = id => {
+    if (nodeEls.has(id)) return id;
+    const n = byId.get(id), of = n && (n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module);
+    return of ? outlineHome(O, of) : null;
+  };
+  // a line that is picked lies over the others it runs along
+  const mark = id => { const e = edgeEls.find(e => e.id === id); if (e) for (const x of e.els) { x.classList.add("selected"); x.parentNode.appendChild(x); } };
+  Object.assign(OUTLINE, {homeOf, mark, pointAt: id => { if (!pinned.size) { dark(); lightLine(id); } }, letGo: () => { if (!pinned.size) dark(); }});
   repaintPins = () => { dark(); for (const id of pinned) if (nodeEls.has(id)) light(id); };
   const pin = id => { if (pinned.has(id)) pinned.delete(id); else pinned.add(id); repaintPins(); crumbs(); };
+  // what the pointer lights, and the picture, by where they stand on the screen: a card stands beside them
+  const beside = () => ({lit: [...nodeEls.values()].filter(x => x.classList.contains("on")).map(x => x.getBoundingClientRect()), picture: ng.getBoundingClientRect()});
   const pointable = (grp, id, shows, card) => {
     nodeEls.set(id, grp);
-    grp.addEventListener("mouseenter", () => { if (!pinned.size) light(id); hoverTarget = shows; if (card) showCard(card(), grp); });
+    grp.addEventListener("mouseenter", () => { if (!pinned.size) light(id); hoverTarget = shows; if (card) showCard(card(), grp.getBoundingClientRect(), beside()); });
     grp.addEventListener("mouseleave", () => { if (!pinned.size) dark(); hoverTarget = null; hideAsks(); });
   };
+  // a block opens and closes where it stands: a reader on the fitted picture stays on it, one who moved keeps the block where it is
+  const turnedAt = k => { plaatAnchor = k; plaatFit = onFit && "read"; render(); };
   // an opened block: a frame around its own blocks, its title the way to close it
   for (const F of [...O.frames.values()].filter(F => F.key)) {
     const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key}, fg);
     const r = el("rect", {class: "bg", width: P.w, height: P.h, rx: 14}, grp);
-    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame"}, tg), title = el("text", {class: "ftitle", x: at.x - P.x, y: 30, style: `font:${TYPE.title}`}, top);
+    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame", "data-id": F.key}, tg), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, top);
     title.textContent = cards.get(F.key).says;
-    pointable(title, F.key, null);
+    pointable(top, F.key, null);
     title.addEventListener("click", ev => {
       ev.stopPropagation(); hideAsks();
       if (ev.shiftKey) return toFlowchart(F.id);
-      closeOutline(F.id); plaatAnchor = F.key; render();
+      closeOutline(F.id); turnedAt(F.key);
     });
     markAsks(top, [F.id.replace(/^part:/, "")], P.w - 12, 12);
     place(top, F.key);
@@ -2024,18 +2070,19 @@ async function renderOutline(mine) {
   for (const [id, {line: L, a, b, by, text}] of links) {
     const pts = runs.get(id).map(q => ({x: q.x + OX, y: q.y + OY}));
     const thick = lineWidth(L.uses, O.most), long = 6 + 1.1 * thick, faint = [a, b].some(k => !cards.get(k).few);
-    const cls = (L.against ? " against" : "") + (faint ? " faint" : "");
+    // a line that runs against the order is never faint, and one of the rest is as light as its border
+    const cls = L.against ? " against" : (a.startsWith("rest:") || b.startsWith("rest:") ? " around" : "") + (faint ? " faint" : "");
     // the line ends inside its arrowhead, which is as wide as the line asks for
     const tip = pts.at(-1), prev = pts.at(-2), left = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1, end = {x: tip.x + (prev.x - tip.x) * (long - 1) / left, y: tip.y + (prev.y - tip.y) * (long - 1) / left};
     const d = linePath([...pts.slice(0, -1), end], 16);
     const p = el("path", {class: "sedge" + cls, d, style: `stroke-width:${(faint ? thick / 2 : thick).toFixed(2)}`, "data-a": a, "data-b": b}, eg);
     const els = [p, arrowhead(tip, prev, "sedge-head" + cls, eg, long, 3 + thick * .75)];
     if (text?.length) { const q = pos.get(by), t = el("text", {class: "olink", x: q.x + q.w / 2, y: q.y + 14, "text-anchor": "middle", style: `font:${TYPE.link}`}, eg); text.forEach((line, i) => { el("tspan", {x: q.x + q.w / 2, dy: i ? 14 : 0}, t).textContent = line; }); els.push(t); }
-    const hit = el("path", {class: "edge-hit", d}, eg), shows = () => selectLine(L, said(a), said(b));
-    hit.addEventListener("mouseenter", () => { if (!pinned.size) { for (const x of els) x.classList.add("on"); for (const k of [a, b]) nodeEls.get(k)?.classList.add("on"); g.classList.add("focus"); } hoverTarget = shows; showCard(lineCard(L, said(a), said(b)), hit, true); });
+    const hit = el("path", {class: "edge-hit", d, "data-a": a, "data-b": b}, hg), shows = () => selectLine(id);
+    hit.addEventListener("mouseenter", () => { if (!pinned.size) lightLine(id); hoverTarget = shows; showCard(lineCard(L, said(a), said(b)), {left: lastMove.x, right: lastMove.x, top: lastMove.y, bottom: lastMove.y}, beside()); });
     hit.addEventListener("mouseleave", () => { if (!pinned.size) dark(); hoverTarget = null; hideAsks(); });
     hit.addEventListener("click", shows);
-    edgeEls.push({a, b, els, kind: "uses"});
+    edgeEls.push({id, a, b, els, kind: "uses"});
     if (DUR) for (const x of els) d3.select(x).attr("opacity", 0).transition().delay(DUR * .7).duration(DUR * .6).attr("opacity", 1);
   }
   for (const [k, card] of cards) {
@@ -2044,7 +2091,7 @@ async function renderOutline(mine) {
     const grp = el("g", {class: "tnode oblock" + (rest ? " rest" : "") + (card.few ? "" : " alone"), "data-id": k}, ng);
     el("rect", {class: "bg", width: Q.w, height: Q.h, rx: 14}, grp);
     drawCard(grp, card);
-    const shows = () => selectBlock(b, said(k));
+    const shows = () => selectBlock(b);
     pointable(grp, k, shows, card.few ? null : () => blockCard(b, said(k)));
     if (!rest) markAsks(grp, [b.id.replace(/^part:|\$$/g, "")], Q.w - 9, 9);
     clicks(grp, ev => {
@@ -2052,13 +2099,24 @@ async function renderOutline(mine) {
       if (rest) return shows();
       if (ev.shiftKey) return toFlowchart(b.id);
       shows();
-      if (b.opens) { openOutline(b.id); plaatAnchor = k; render(); }
+      if (b.opens) { openOutline(b.id); turnedAt(k); }
     }, () => pin(k));
     place(grp, k);
   }
   for (const id of [...pinned]) if (!nodeEls.has(id)) pinned.delete(id);
   repaintPins();
-  comeTo(new Map([...pos].filter(([k]) => cards.has(k))), DUR);
+  // the reader's place: of one who has not moved the picture what the window and the block turned last ask (`standOn`), and of one
+  // who has the zoom they are at, with that block where it was
+  const move = (t, glide) => { if (glide && DUR) svg.transition().duration(DUR).call(zoom.transform, t); else svg.call(zoom.transform, t); };
+  const stand = glide => {
+    const W = svg.node().clientWidth, H = svg.node().clientHeight, top = barHeight() + 14, win = {x: 30, y: top, w: Math.max(80, W - 60), h: Math.max(80, H - top - footHeight() - 14)};
+    const at = onFit === "whole" ? null : pos.get(OUTLINE.at) || pos.get(lastOpened(O)), {k, x, y} = standOn(win, whole, at);
+    move(d3.zoomIdentity.translate(x, y).scale(k), glide);
+  };
+  const was = prevPos.get(plaatAnchor), is = pos.get(plaatAnchor), t = d3.zoomTransform(svg.node());
+  Object.assign(OUTLINE, {stand, at: O.frames.size > 1 ? plaatAnchor : null});
+  if (plaatFit || !prevPos.size) { onFit = plaatFit === "whole" ? plaatFit : "read"; stand(!!was); }
+  else if (was && is) move(d3.zoomIdentity.translate(t.x + t.k * (was.x - is.x), t.y + t.k * (was.y - is.y)).scale(t.k), true);
   prevPos = pos; prevParent = parentOf; plaatAnchor = null; plaatFit = false;
   PICTURE = {boxes: nodeEls, lines: edgeEls};
   window.atlasBoxes = nodeEls;
@@ -2092,12 +2150,6 @@ const outlineTitle = O => {
   return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
 };
 const lastBlock = id => (id.startsWith("part:") ? id.slice(5) : lastName(id));
-const openOutline = id => { if (id.startsWith("part:")) V.open.parts.add(id.slice(5)); else V.open.units.add(id); };
-// a block closes with every block opened inside it, so that it opens again as it did
-const closeOutline = id => {
-  if (id.startsWith("part:")) { V.open.parts.delete(id.slice(5)); for (const u of [...V.open.units]) if (CUT.parts[id].some(h => idStandsIn(h, u))) V.open.units.delete(u); return; }
-  for (const u of [...V.open.units]) if (idStandsIn(id, u)) V.open.units.delete(u);
-};
 // the flowchart of a block: the same place, asked what flows
 function toFlowchart(id) {
   V.route = null; V.kind = null;
@@ -2110,38 +2162,43 @@ function toFlowchart(id) {
   turnTo("plaat"); render(); focusPanel();
 }
 function drawCard(grp, card) {
-  const x = CARD.pad, w = card.w - 2 * CARD.pad;
+  const x = CARD.pad, right = card.w - CARD.pad;
   const write = (role, cls, text, dx, y, parent = grp) => { const t = el("text", {class: cls, x: x + dx, y, style: `font:${TYPE[role]}`}, parent); t.textContent = text; return t; };
+  const told = (at, text) => { el("title", {}, at).textContent = text; };
   for (const r of card.rows) {
     if (r.kind === "title") {
-      if (r.opens) write("opens", "opens", "▸", 0, r.y + 16);
-      write("title", "title", r.text, r.opens, r.y + 17);
-    } else if (r.kind === "doc") write("doc", "odoc", r.text, 0, r.y + 12);
-    else if (r.kind === "name") write("name", "oname", r.text, r.x || 0, r.y + 12);
-    else if (r.kind === "open") {
-      const bar = 72;
-      el("rect", {class: "bar", x, y: r.y + 4, width: bar, height: 6, rx: 3}, grp);
-      if (r.used) el("rect", {class: "used", x, y: r.y + 4, width: Math.max(6, bar * r.used / r.of), height: 6, rx: 3}, grp);
-      write("small", "osmall", `${r.used} of ${r.of} used from outside`, bar + 10, r.y + 11);
-    } else if (r.kind === "kinds") for (const c of r.chips) {
-      const chip = el("g", {class: c.starts ? "ostarts" : "ochip", style: `--k:var(--k-${c.glyph})`}, grp);
-      if (!c.starts) el("rect", {x: x + c.x, y: r.y, width: c.w, height: 20, rx: 4}, chip);
-      glyphAt(chip, c.glyph, x + c.x + (c.starts ? -1 : 5), r.y + 3);
-      if (c.starts) write("doc", "odoc", c.text, c.x + 18, r.y + 14, chip); else write("chip", "", c.kind, c.x + 23, r.y + 14, chip);
+      if (r.opens) write("opens", "opens", "▸", 0, r.y + 18);
+      write("title", "title", r.text, r.opens, r.y + 19);
+      if (!r.open) continue;
+      const {text, bar} = r.open, count = el("g", {}, grp), at = right - textSize("open", text) - 8 - CARD.bar;
+      told(count, card.used);
+      el("rect", {x: at, y: r.y + 2, width: right - at, height: 21, fill: "transparent"}, count);
+      if (bar !== null) el("rect", {class: "bar", x: at, y: r.y + 11, width: CARD.bar, height: 5, rx: 2.5}, count);
+      if (bar) el("rect", {class: "used", x: at, y: r.y + 11, width: bar, height: 5, rx: 2.5}, count);
+      write("open", "ocount", text, right - x - textSize("open", text), r.y + 18, count);
+    } else if (r.kind === "rest") write("rest", "title", r.text, 0, r.y + 14);
+    else if (r.kind === "doc") write("doc", r.gap ? "gap" : "odoc", r.text, 0, r.y + 13);
+    else if (r.kind === "name") { const t = write("name", "oname", r.text, r.x || 0, r.y + 13); if (r.all) told(t, listed(r.all, 24)); }
+    else if (r.kind === "kinds") for (const c of r.chips) {
+      const chip = el("g", {class: c.places ? "ochip" : "odoc", style: `--k:var(--k-${c.glyph})`}, grp);
+      glyphAt(chip, c.glyph, x + c.x, r.y + 2);
+      if (c.places) told(chip, listed(c.places, 12)); else if (!c.text) told(chip, c.said);
+      if (c.text) write(c.role, "", c.text, c.x + CARD.chip, r.y + 13, chip);
     }
   }
 }
-// a card beside what the pointer is on; beside the pointer's own height on a line, which may be as long as the picture
-function showCard(content, at, line = false) {
+const listed = (names, most) => [...names.slice(0, most), ...(names.length > most ? [`+ ${names.length - most}`] : [])].join("\n");
+// a card beside what the pointer is on (`at`), where it covers least of what is lit (`cardAt`); a word on a tab comes under it
+function showCard(content, at, {lit = [], picture = null, below = false} = {}) {
   askEl.replaceChildren(content);
   askEl.hidden = false;
-  const r = line && lastMove ? {left: lastMove.x, right: lastMove.x, top: lastMove.y} : at.getBoundingClientRect(), w = askEl.offsetWidth, h = askEl.offsetHeight;
-  askEl.style.left = (r.right + 14 + w <= innerWidth - 8 ? r.right + 14 : Math.max(8, r.left - 14 - w)) + "px";
-  askEl.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - h - 8)) + "px";
+  const size = {w: askEl.offsetWidth, h: askEl.offsetHeight}, win = {w: innerWidth, h: innerHeight};
+  const {left, top} = below ? {left: Math.min(at.left, win.w - size.w - 8), top: at.bottom + 8} : cardAt(size, win, at, lit, picture);
+  askEl.style.left = left + "px";
+  askEl.style.top = top + "px";
 }
-let lastMove = null;
+let lastMove = {x: 0, y: 0};
 listen(window, "mousemove", ev => { lastMove = {x: ev.clientX, y: ev.clientY}; }, true);
-const times = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const lineCard = (L, a, b) => {
   const d = html("div", "f"), shown = L.names.slice(0, 10);
   d.append(html("div", "at", `${a} → ${b}`), html("div", "what", `${times(L.uses, "use")} of ${times(L.names.length, "name")}`));
@@ -2153,26 +2210,49 @@ const lineCard = (L, a, b) => {
 const blockCard = (b, title) => {
   const d = html("div", "f"), shown = b.interface.slice(0, 8);
   d.append(html("div", "q", title));
-  if (b.doc) d.append(html("div", "what", b.doc));
+  d.append(html("div", "what", b.doc || NO_PURPOSE));
   for (const n of shown) d.append(html("div", "oline", `${n.name} ${n.uses}`));
   if (b.interface.length > shown.length) d.append(html("div", "what", `+ ${b.interface.length - shown.length}`));
-  if (b.open.of) d.append(html("div", "at", `${b.open.used} of ${b.open.of} used from outside`));
+  d.append(html("div", "what", usedSaid(b)));
   return d;
 };
 // where a name an outline says is found in the code: a constant or an alias is no piece of the graph, and stands in its module
 const whereOf = n => (n.kind ? n.id : n.id.slice(0, n.id.lastIndexOf(".")));
+// the block or the line that is picked, marked in the picture: of a symbol the block it stands in, as the outline has no box of its own
+// for a function
+function markSelected() {
+  const g = scene.node();
+  g.querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
+  if (view === "outline" && selected === REST) return g.querySelectorAll('[data-id^="rest:"]').forEach(x => x.classList.add("selected"));
+  const of = view === "outline" && OUTLINE && selected && !OUTLINE.links.has(selected) ? OUTLINE.homeOf(selected) : selected;
+  if (!of) return;
+  g.querySelectorAll(`[data-id="${CSS.escape(of)}"]`).forEach(x => x.classList.add("selected"));
+  if (view === "outline") OUTLINE?.mark(of);
+}
+const named = k => (k === REST ? LABEL.rest : OUTLINE.cards.get(k)?.title || k);
+// lines in the inspector, each by the block at its other end with how many uses it stands for: under the pointer it lights, a click
+// picks it, with the names it stands for
+function lineList(lines, end) {
+  const d = html("div", "links");
+  for (const L of lines) {
+    const id = `${L.from}>${L.to}`, x = html("button", "fn", `${named(L[end])} · ${L.uses}`);
+    x.title = `the names in ${named(L.from)} → ${named(L.to)}`;
+    x.onclick = () => selectLine(id);
+    x.onmouseenter = () => OUTLINE.pointAt(id); x.onmouseleave = () => OUTLINE.letGo();
+    d.appendChild(x);
+  }
+  return d;
+}
 // a block in the inspector, whole: what the card has no room for
-function selectBlock(b, title) {
-  const named = k => (k === REST ? LABEL.rest : OUTLINE.cards.get(k)?.title || k);
+function selectBlock(b) {
   selected = b.key;
-  scene.node().querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
-  scene.node().querySelectorAll(`[data-id="${CSS.escape(b.key)}"]`).forEach(x => x.classList.add("selected"));
+  markSelected();
   if (D.served) report();
   insp.innerHTML = "";
   insp.appendChild(html("div", "eyebrow", b.rest ? "the rest of the program" : "block"));
-  insp.appendChild(html("h1", "name", title));
+  insp.appendChild(html("h1", "name", b.rest ? LABEL.rest : named(b.key)));
   if (b.id) insp.appendChild(html("div", "path", b.id.replace(/^part:/, "")));
-  if (b.doc) insp.appendChild(html("p", "doc", b.doc));
+  if (!b.rest) { insp.appendChild(html("p", b.doc ? "doc" : "doc none", b.doc || NO_PURPOSE)); insp.appendChild(html("p", "said", usedSaid(b))); }
   const buttons = html("div", "links"), button = (text, what, act) => { const x = html("button", "fn", text); x.title = what; x.onclick = act; buttons.appendChild(x); };
   if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
   else {
@@ -2182,20 +2262,30 @@ function selectBlock(b, title) {
   insp.appendChild(section(b.rest ? "holds" : "open", b.rest ? b.holds.length : null, buttons));
   const names = html("div", "links");
   for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
+  if (b.interface.some(n => !n.kind)) names.appendChild(html("p", "said", "a constant or an alias counts by the modules that import it"));
   insp.appendChild(section("offers", b.interface.length, names));
+  const {uses, usedBy} = linesOf(OUTLINE.lines, b.key);
+  if (uses.length) insp.appendChild(section("uses", uses.length, lineList(uses, "to")));
+  if (usedBy.length) insp.appendChild(section("used by", usedBy.length, lineList(usedBy, "from")));
   if (b.open.of) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
   for (const w of b.entries) insp.appendChild(section(startsSaid(w).replace(/^\d+ /, ""), w.labels.length, words(w.labels)));
   for (const t of b.touches) { const s = section(t.kind, t.places.length, words(t.places)); s.querySelector("h3").insertAdjacentHTML("afterbegin", glyphSvg(t.glyph)); insp.appendChild(s); }
   insp.scrollTop = 0;
 }
 const words = list => { const d = html("div", "links"); for (const w of list) d.appendChild(html("span", "word", w)); return d; };
-// a line in the inspector: every name it uses, and the use that says most of it, with its code
-function selectLine(L, a, b) {
-  selected = null;
+// a line in the inspector, by its id: the two blocks, every name it stands for, and the use that says most of it, with its code
+function selectLine(id) {
+  const {line: L} = OUTLINE.links.get(id);
+  selected = id;
+  markSelected();
+  if (D.served) report();
   insp.innerHTML = "";
   insp.appendChild(html("div", "eyebrow", "uses"));
-  insp.appendChild(html("h1", "name", `${a} → ${b}`));
+  insp.appendChild(html("h1", "name", `${named(L.from)} → ${named(L.to)}`));
   insp.appendChild(html("div", "path", `${times(L.uses, "use")} of ${times(L.names.length, "name")}${L.against ? " · the thinnest link of the cycle it closes" : ""}`));
+  const ends = html("div", "links");
+  for (const k of [L.from, L.to]) { const x = html("button", "fn", named(k)); x.onclick = () => selectBlock(OUTLINE.blocks.get(k)); ends.appendChild(x); }
+  insp.appendChild(section("between", null, ends));
   const names = html("div", "links");
   for (const n of L.names) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
   insp.appendChild(section("names", L.names.length, names));
@@ -2242,6 +2332,7 @@ function crumbs() {
   const chip = (text, undo) => { const b = html("button", null, text + " ✕"); b.title = "undo"; b.onclick = () => { undo(); render(); }; folds.appendChild(b); };
   // a fold: on, the picture is drawn without it or with it counted; off, it is drawn
   const fold = (text, on, title, flip) => { const b = folds.appendChild(html("button", "fold" + (on ? " on" : ""), text)); b.title = title; b.setAttribute("aria-pressed", on); b.onclick = again(flip); };
+  if (V.outline && !outlined) { const b = folds.appendChild(html("span", "lbl why", "the flowchart: no outline of two readings")); b.title = NO_OUTLINE; }
   lbl("folded");
   // the overview, and the focus that is its fiber, is the program without its test code; shown where there is test code
   if ((outlined || !V.route) && OWN.some(n => has(n) && testCode(n)))
@@ -2268,7 +2359,7 @@ function crumbs() {
       fold(`${unitLabel(u)} by base class`, flat, flat ? "group this package by module again" : "group this package's functions by the base class they keep the promise of, whatever file they are written in", () => { if (flat) V.open.flat.delete(u); else V.open.flat.add(u); });
     }
   }
-  if (folds.children.length === 1) folds.lastChild.remove();
+  if (folds.lastChild.textContent === "folded") folds.lastChild.remove();
   if (pinned.size) { lbl("pinned"); chip(`${pinned.size} ${pinned.size === 1 ? "box" : "boxes"}`, () => pinned.clear()); }
   if (lit) { lbl("lit"); chip(`values of ${typeLabel(lit.pick)}${lit.drawn === 0 ? " · none here" : ""}`, () => { lit = null; }); }
   // what is opened stands in the picture, each box with its own way to close; here it is counted, and listed on request
@@ -2347,8 +2438,7 @@ function lightsSection(id) {
 // a family no node of the code is (the rank family of shaped arrays): what the picture knows of it, its kinds and its light
 function selectFamily(id) {
   selected = id;
-  scene.node().querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
-  scene.node().querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach(x => x.classList.add("selected"));
+  markSelected();
   insp.innerHTML = "";
   const eb = html("div", "eyebrow"); eb.appendChild(html("span", null, "family")); insp.appendChild(eb);
   insp.appendChild(html("h1", "name", typeLabel(id)));
@@ -2361,8 +2451,7 @@ function selectFamily(id) {
 const selectType = id => byId.has(id) ? select(id) : selectFamily(id);
 function selectPlace(pid, label) {
   selected = pid;
-  scene.node().querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
-  scene.node().querySelectorAll(`[data-id="${CSS.escape(pid)}"]`).forEach(x => x.classList.add("selected"));
+  markSelected();
   insp.innerHTML = "";
   const eb = html("div", "eyebrow"); eb.appendChild(html("span", null, `place · ${KIND_NAME[placeKind(pid)] || "world"}`)); insp.appendChild(eb);
   insp.appendChild(html("h1", "name", label));
@@ -2398,8 +2487,7 @@ function selectPlace(pid, label) {
 function select(id, extra) {
   selected = id; const n = byId.get(id); if (!n) return;
   if (D.served) report();
-  scene.node().querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
-  scene.node().querySelectorAll(`[data-id="${CSS.escape(id)}"]`).forEach(x => x.classList.add("selected"));
+  markSelected();
   insp.innerHTML = "";
   const eb = html("div", "eyebrow"); eb.appendChild(html("span", null, n.kind)); eb.appendChild(packageChip(n)); insp.appendChild(eb);
   insp.appendChild(html("h1", "name", n.name));
@@ -2531,7 +2619,7 @@ function legend() {
   if (!legendHelp) return;
   const help = html("div", "help");
   help.innerHTML = view === "outline"
-    ? `<span class="k">block = a package, a module or a class · its purpose, the first of what its author wrote · the names the others use, the most used first</span><span class="k">bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down · blocks side by side with a line under them use one another; the alert colour is the thinnest link of such a cycle</span>`
+    ? `<span class="k">block = a package, a module or a class · what its author wrote it is for · the names the others use, the most used first · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down · blocks side by side with a line under them use one another; the alert colour is the thinnest link of such a cycle</span>`
     : view === "plaat"
     ? `<span class="k">left: what the route finds and uses · right: what it leaves · between steps: what one leaves for a later one · from X ⇄ and into X ⇄: one place it uses and changes · ?: the code does not say which way · boxes with a coloured strip are types in memory; (n): click to open it into the n types it stands for and holds</span><span class="k">pill = a step, from what it takes to what it hands on · ▸ opens it into a frame · a frame's title closes it · one of: alternatives, each branch in its own colour (the overrides a call may run, or the arms of an if, a match or an or-else) · dashed: happens inside a closed step · dotted: a result handed back</span>`
     : view === "types"
@@ -2551,6 +2639,7 @@ function centre(id) {
   const bb = target.getBBox(), m = target.getCTM(), W = svg.node().clientWidth, H = svg.node().clientHeight, t = d3.zoomTransform(svg.node());
   const pt = svg.node().createSVGPoint(); pt.x = bb.x + bb.width / 2; pt.y = bb.y + bb.height / 2;
   const p = pt.matrixTransform(m);
+  onFit = null;
   svg.transition().duration(350).call(zoom.translateBy, (W / 2 - p.x) / t.k, (H / 2 - p.y) / t.k);
 }
 // what the view draws, each box with the box it is drawn in
@@ -2701,6 +2790,8 @@ async function render() {
   shownUnits = new Set();
   entrySel.style.display = isPicture() ? "" : "none";
   document.getElementById("shiftclick").textContent = view === "outline" ? "a block: its flowchart" : "a package: focus";
+  // a route is asked of the flowchart alone
+  if (V.outline && view === "plaat" && (V.route || V.kind)) V.outline = false;
   scene.node().classList.toggle("outline", view === "outline");
   sayDensity();
   crumbs();
@@ -2717,9 +2808,9 @@ async function render() {
   // the path of a focus and the folds of a picture are facts of its plan (`focusBase`, `foldErrors`)
   if (isPicture()) crumbs();
   legend();
-  if (fitted && !userZoomed && footHeight() !== foot && !(view === "plaat" && V.compact && V.route && !DIFF)) fit();
+  if (fitted && footHeight() !== foot && !(view === "plaat" && V.compact && V.route && !DIFF)) refit();
   relabel();
-  if (selected) scene.node().querySelectorAll(`[data-id="${CSS.escape(selected)}"]`).forEach(x => x.classList.add("selected"));
+  if (selected) markSelected();
   if (D.served) { markNotes(); report(); }
 }
 // ---------- a union of two readings: A → B, how many things B added, removed and changed, and the switch ----------
@@ -2773,7 +2864,7 @@ diffBar();
 // only from its own page, which says so with `X-Atlas`.
 const post = (path, body) => fetch(path, {method: "POST", headers: {"X-Atlas": "1", "Content-Type": "application/json"}, body: JSON.stringify(body)});
 // a drawn box as the agent reads it: the id the page knows it by, and the words it shows
-const boxOf = id => { const g = PICTURE.boxes.get(id); return {id: g?.dataset.id || id, label: (g?.querySelector("text")?.textContent || id).replace(/^[▸▾] /, "")}; };
+const boxOf = id => { const g = PICTURE.boxes.get(id); return {id: g?.dataset.id || id, label: ((g?.querySelector(".title, .ftitle") || g?.querySelector("text"))?.textContent || id).replace(/^[▸▾] /, "")}; };
 let reportTimer = null;
 // what the page shows, a moment after it changes: the view, the selected box, the boxes and lines
 function report() {
@@ -2782,7 +2873,7 @@ function report() {
   reportTimer = setTimeout(() => {
     const boxes = [...PICTURE.boxes.keys()].map(boxOf);
     const lines = PICTURE.lines.map(e => ({from: boxOf(e.a).label, to: boxOf(e.b).label, kind: e.kind, on: `${e.a}>${e.b}`}));
-    post("/api/shown", {view: viewData(), selected: selected || "", boxes, lines}).catch(() => {});
+    post("/api/shown", {view: drawnData(), selected: selected || "", boxes, lines}).catch(() => {});
   }, 250);
 }
 // what the reader wrote, and whether an agent resolved it; a resolved note is shown while this
@@ -2801,7 +2892,7 @@ function markAnnotations() {
     const [from, to] = a.on.includes(">") ? a.on.split(">") : [null, null];
     let parent, x, y;
     if (from) {
-      const line = scene.node().querySelector(`path[data-a="${CSS.escape(from)}"][data-b="${CSS.escape(to)}"]`);
+      const line = scene.node().querySelector(`path.sedge[data-a="${CSS.escape(from)}"][data-b="${CSS.escape(to)}"]`);
       if (!line) continue;
       const mid = line.getPointAtLength(line.getTotalLength() / 2);
       [parent, x, y] = [line.parentNode, mid.x + 14, mid.y];
@@ -2837,7 +2928,7 @@ function markNotes() {
     const [a, b] = at.includes(">") ? at.split(">") : [null, null];
     let parent, x, y;
     if (a) {
-      const line = scene.node().querySelector(`path[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`);
+      const line = scene.node().querySelector(`path.sedge[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`);
       if (!line) continue;
       const mid = line.getPointAtLength(line.getTotalLength() / 2);
       [parent, x, y] = [line.parentNode, mid.x, mid.y];
@@ -2874,7 +2965,7 @@ function markNotes() {
 async function point(at) {
   const [a, b] = at.includes(">") ? at.split(">") : [null, null];
   const find = () => (a
-    ? scene.node().querySelector(`path[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`)
+    ? scene.node().querySelector(`path.sedge[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`)
     : scene.node().querySelector(`[data-id="${CSS.escape(at)}"]`));
   let to = null;
   if (!a && !find() && byId.has(at)) to = await jumpTo(byId.get(at));
@@ -2898,7 +2989,7 @@ async function redraw() {
     const data = await response.json();
     if (Object.values(data.projects)[0]?.drawn === D.drawn) return;
     const t = d3.zoomTransform(svg.node());
-    const resume = {view, selected, pinned: [...pinned], t: [t.x, t.y, t.k], state: viewData(), file: openedFile};
+    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], t: [t.x, t.y, t.k], state: viewData(), file: openedFile};
     dispose();
     // the picture's svg, and the zoom bound to it, live as long as the page: a new reading draws in the same svg, so
     // a wheel gesture the browser holds to it goes on into the new picture
@@ -2917,10 +3008,14 @@ async function redraw() {
 }
 function comeBack() {
   if (!back) return;
-  if (back.selected && byId.has(back.selected)) select(back.selected);
+  const s = back.selected;
+  if (view === "outline" && OUTLINE?.blocks.has(s)) selectBlock(OUTLINE.blocks.get(s));
+  else if (view === "outline" && OUTLINE?.links.has(s)) selectLine(s);
+  else if (s && byId.has(s)) select(s);
   for (const id of back.pinned || []) pinned.add(id);
   if (pinned.size) { repaintPins(); crumbs(); }
-  svg.call(zoom.transform, d3.zoomIdentity.translate(back.t[0], back.t[1]).scale(back.t[2]));
+  // an outline the reader saw whole is whole in the new reading too
+  if (!(view === "outline" && back.onFit)) { svg.call(zoom.transform, d3.zoomIdentity.translate(back.t[0], back.t[1]).scale(back.t[2])); onFit = null; }
   back = null;
 }
 // alt-click on a box or a line: a note on it, for the agent
@@ -2947,7 +3042,7 @@ function noteField(x, y, on, label) {
     ev.preventDefault();
     const text = ta.value.trim();
     noteEl.hidden = true;
-    if (text) (again ? post("/api/notes/reopen", {id: again, text}) : post("/api/notes", {on, label, view: viewData(), text})).then(loadNotes).catch(() => {});
+    if (text) (again ? post("/api/notes/reopen", {id: again, text}) : post("/api/notes", {on, label, view: drawnData(), text})).then(loadNotes).catch(() => {});
   };
 }
 if (D.served) {
@@ -3065,7 +3160,7 @@ if (D.served) {
 }
 // a link to a place (`#v=…&at=…`, the place of a note) points at it once the picture is drawn, and so does a page opened on
 // a place that is a box of its view (`atlas-code view <folder>` of types), until its address names another view
-const linkedAt = lessonAt || decodeURIComponent((location.hash.match(/[#&]at=([^&]*)/) || [])[1] || "") || (!resume && !linkedView() && D.at) || "";
+const linkedAt = lessonAt || decodeURIComponent((location.hash.match(/[#&]at=([^&]*)/) || [])[1] || "") || (!resume && !/[#&]v=/.test(location.hash) && D.at) || "";
 // a link to a file (`#…&file=`, by a node the file defines), else the file the page was opened on (`atlas-code view <file>`),
 // else the one the route starts in
 openedFile = resume?.file || byId.get(decodeURIComponent((location.hash.match(/[#&]file=([^&]*)/) || [])[1] || ""))?.file || D.file;

@@ -1,0 +1,208 @@
+// What an outline does and says as a person uses it, held to what the picture and the uses are: `node outlines_held.mjs PLAN_JS
+// ASKED_JSON` reads a list of programs, each the page's data and the views it is asked for, reaches from each view the views a
+// person comes to by opening one block after another, asks the laws of each and prints how many views it asked and what it found
+// broken. `engine/tests/outlines.rs` holds that to be nothing, law by law.
+import fs from "node:fs";
+
+const [planJs, askedJson] = process.argv.slice(2);
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE};";
+const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
+const faults = {};
+const say = (law, why) => (faults[law] ||= []).push(why);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+let asked = 0, closed = 0;
+
+for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
+  const M = new Function("D", "window", model)(data, {});
+  const {V, REST} = M, start = view => {
+    Object.assign(V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true});
+    for (const k of Object.keys(V.open)) V.open[k] = new Set((view.open || {})[k] || []);
+  };
+  const state = () => ["parts", "units"].map(k => [...V.open[k]].sort()), frames = O => [...O.frames.keys()].sort();
+  for (const view of views) {
+    start(view);
+    const first = M.outlineOf(), alone = [...first.blocks.values()].filter(b => b.opens);
+    // the views a person comes to: each block of the place opened, and then, from the first of them on, one block more
+    const ways = [[], ...alone.map(b => [b.id])];
+    for (let way = alone.length ? [alone[0].id] : null; way && way.length < 6;) {
+      start(view);
+      way.forEach(M.openOutline);
+      const next = [...M.outlineOf().blocks.values()].filter(b => b.opens).at(-1);
+      way = next ? [...way, next.id] : null;
+      if (way) ways.push(way);
+    }
+    for (const way of ways) {
+      asked++;
+      start(view);
+      way.forEach(M.openOutline);
+      const O = M.outlineOf(), at = `${name} ${JSON.stringify(view)} open ${way.join(", ") || "none"}`, opened = state();
+      turning(M, O, at, () => { start(view); way.forEach(M.openOutline); }, opened, state, frames);
+      telling(M, O, at);
+      standing(M, O, at);
+      // one scale: a line between two blocks is as thick in every view of the place that has both
+      if (O.most !== first.most) say("width", `${at}: the thickest line is ${O.most} and was ${first.most}`);
+    }
+  }
+  if (views.length) saying(M, name, views, data);
+}
+
+// Opening a block and closing it are each other's inverse, and a block closes with what is opened in it and nothing else,
+// whatever was opened first
+function turning({V, outlineOf, openOutline, closeOutline, lastOpened}, O, at, again, opened, state, frames) {
+  for (const b of O.blocks.values()) if (b.opens) {
+    openOutline(b.id);
+    // the opened parts and the opened blocks are told apart in a view, and a block stands in a part
+    if ((!b.id.startsWith("part:") || !V.open.units.size) && lastOpened(outlineOf()) !== b.key) say("last", `${at}: ${b.id} was opened last, and the page stands on ${lastOpened(outlineOf())}`);
+    closeOutline(b.id);
+    if (!same(state(), opened)) say("back", `${at}: ${b.id} opened and closed leaves ${JSON.stringify(state())} for ${JSON.stringify(opened)}`);
+    again();
+  }
+  for (const F of O.frames.values()) {
+    if (!F.key) continue;
+    const within = k => { for (let f = O.frames.get(k); f; f = O.frames.get(f.parent)) if (f.key === F.key) return true; return false; };
+    const left = [...O.frames.keys()].filter(k => !within(k)).sort();
+    for (const order of [x => x, x => x.reverse()]) {
+      again();
+      for (const k of ["parts", "units"]) V.open[k] = new Set(order([...V.open[k]]));
+      closeOutline(F.id);
+      closed++;
+      const now = outlineOf();
+      if (!same(frames(now), left)) say("closing", `${at}: with ${F.id} closed the frames are ${frames(now)} for ${left}`);
+      if (!now.blocks.has(F.key)) say("closing", `${at}: ${F.id} is closed and is no block`);
+    }
+  }
+  again();
+}
+
+// What the picture says in words is what its lines say
+function telling(M, O, at) {
+  const {REST, CUT, CARD} = M, inner = [...O.blocks.values()].filter(b => !b.rest), between = O.lines.filter(l => l.from !== REST && l.to !== REST);
+  // the order among the blocks of each frame, from the lines alone
+  const inFrame = (k, f) => { while (k && (O.blocks.get(k) || O.frames.get(k)).parent !== f) k = (O.blocks.get(k) || O.frames.get(k)).parent; return k; };
+  const rounds = [...O.frames.keys()].flatMap(f => {
+    const uses = between.map(l => [inFrame(l.from, f), inFrame(l.to, f)]).filter(([a, b]) => a && b && a !== b), reach = new Map(O.frames.get(f).held.map(k => [k, new Set()]));
+    for (let grew = true; grew;) { grew = false; for (const [a, b] of uses) for (const k of [b, ...reach.get(b)]) if (!reach.get(a).has(k)) { reach.get(a).add(k); grew = true; } }
+    return O.frames.get(f).held.filter(k => reach.get(k).has(k)).map(k => ({f, k}));
+  });
+  const said = M.orderSaid(O), claims = /each uses only what stands below it/.test(said), whole = !/else each uses/.test(said);
+  if (claims !== (between.length > 0 && !(rounds.length === O.frames.get("").held.length && O.frames.size === 1 && allRound(O)))) say("order", `${at}: of ${between.length} lines and ${rounds.length} blocks in cycles it says "${said}"`);
+  if (claims && whole !== !rounds.length) say("order", `${at}: ${rounds.length} blocks use one another round, and it says "${said}"`);
+  if (/use one another/.test(said) !== !!rounds.length) say("order", `${at}: ${rounds.length} blocks use one another round, and it says "${said}"`);
+  if (!between.length && inner.length > 1 && !/follows no use/.test(said)) say("order", `${at}: no line, and it says "${said}"`);
+  // how open a card says a block is, is how open the block is; and a block the others use never reads as one they do not
+  for (const b of inner) {
+    const named = O.frames.get(b.parent).names.get(b.id), few = M.cardOf(b, named, true, size), many = M.cardOf(b, named, false, size), title = few.rows.find(r => r.kind === "title"), {used, of} = b.open;
+    const uses = O.lines.filter(l => l.to === b.key).reduce((n, l) => n + l.uses, 0), numbers = (title.open?.text || "").match(/\d+/g)?.map(Number) || [];
+    if (used ? !same(numbers, [used, of]) : uses ? !same(numbers, [uses]) : !same(numbers, of ? [0, of] : [])) say("openness", `${at}: ${b.id} has ${used} of ${of} functions run and ${uses} uses, and says "${title.open?.text}"`);
+    const bar = title.open?.bar;
+    if (used ? !(bar > 0 && bar <= CARD.bar && (bar === CARD.bar) === (used === of) && bar >= CARD.bar * used / of) : bar && bar !== 0) say("openness", `${at}: the bar of ${b.id} is ${bar} long for ${used} of ${of}`);
+    if (!used && uses && bar !== null) say("openness", `${at}: ${b.id} is used ${uses} times and has an empty bar`);
+    if (![used && `${used} of ${of} `, uses && `${uses} time`].filter(Boolean).every(w => few.used.includes(w))) say("openness", `${at}: ${b.id} says in full "${few.used}"`);
+    // among many blocks a card is a name, among few it says what the block is for, or that no one wrote it
+    if (many.rows.length !== 1 || many.rows[0].kind !== "title" || many.rows[0].open) say("glance", `${at}: among many ${b.id} says ${JSON.stringify(many.rows)}`);
+    const docs = few.rows.filter(r => r.kind === "doc");
+    if (!docs.length || docs.some(r => r.gap === !!b.doc)) say("glance", `${at}: among few ${b.id} says ${JSON.stringify(docs)} for "${b.doc}"`);
+  }
+  // the rest is named on each side by those of its packages that have a line there
+  const rest = O.blocks.get(REST);
+  if (rest) for (const [side, own, other] of [["above", "from", "to"], ["below", "to", "from"]]) {
+    const home = i => CUT.pieces[i], stands = (p, ids) => ids.some(h => p.frames.includes(h)), code = inner.flatMap(b => b.holds);
+    const named = rest.packages.filter(p => CUT.uses.some(u => stands(home(u[own]), p.holds) && stands(home(u[other]), code) && (O.tests || !(home(u.from).test || home(u.to).test)))).map(p => p.name);
+    const text = M.restCard(rest, side, 1e6, size).rows.find(r => r.kind === "name").text, says = named.length ? text.split(" · ").sort() : [];
+    if (!same(says, named.sort())) say("rest", `${at}: ${side} it says "${text}" where ${named.join(", ") || "none"} has a line`);
+    if (named.length && !O.lines.some(l => l[own] === REST)) say("rest", `${at}: ${named} on a side without a line`);
+  }
+  // every line stands in the panel of the two blocks at its ends, the thickest first, and a piece of the code in one box
+  for (const k of O.blocks.keys()) {
+    const {uses, usedBy} = M.linesOf(O.lines, k);
+    if (!same([uses.length, usedBy.length], ["from", "to"].map(end => O.lines.filter(l => l[end] === k).length)) || uses.some(l => l.from !== k) || usedBy.some(l => l.to !== k)) say("panel", `${at}: the lines of ${k}`);
+    if ([uses, usedBy].some(ls => ls.some((l, i) => i && l.uses > ls[i - 1].uses))) say("panel", `${at}: a thin line of ${k} stands before a thick one`);
+  }
+  for (const b of inner) for (const h of b.holds) if (M.outlineHome(O, h.replace(/\$$/, "")) !== b.key && !(h.endsWith("$") || O.frames.size > 1)) say("panel", `${at}: ${h} is looked for in ${M.outlineHome(O, h)}`);
+}
+// whether every block of the picture is in one cycle
+function allRound(O) { return O.frames.get("").cycles.length === 1 && O.frames.get("").cycles[0].blocks.length === O.frames.get("").held.length; }
+
+// The rows the blocks of a frame stand in say of each that it uses only what stands below it, however narrow the window
+function standing(M, O, at) {
+  for (const F of O.frames.values()) {
+    const round = new Map(F.cycles.flatMap((c, i) => c.blocks.map(k => [k, i]))), widest = Math.max(1, ...F.layers.map(l => l.length)), as = rows => rows.map(r => [...r].sort());
+    if (!same(as(M.rowsOf(F, Infinity)), as(F.layers)) || !same(as(M.rowsOf(F, widest)), as(F.layers))) say("rows", `${at}: with room for all, \`${F.key}\` stands in ${JSON.stringify(M.rowsOf(F, Infinity))} for ${JSON.stringify(F.layers)}`);
+    const held = (rows, blocks, most, where) => {
+      const nth = new Map(rows.flatMap((r, i) => r.map(k => [k, i])));
+      if (!same(rows.flat().sort(), [...blocks].sort())) say("rows", `${at}: ${where} has ${rows.flat()} for ${blocks}`);
+      for (const [a, b] of F.uses) if (nth.has(a) && nth.has(b) && (round.has(a) && round.get(a) === round.get(b) ? nth.get(a) !== nth.get(b) : nth.get(a) >= nth.get(b))) say("rows", `${at}: ${where} has ${a} no higher than ${b}, which it uses`);
+      for (const r of rows) if (r.length > most && !(new Set(r.map(k => round.get(k))).size === 1 && round.has(r[0]))) say("rows", `${at}: ${where} has ${r.length} beside one another for ${most}`);
+    };
+    for (let most = 1; most <= widest; most++) held(M.rowsOf(F, most), F.held, most, `at most ${most} wide \`${F.key}\``);
+    // in windows of any shape: what has a line stands in the rows, what has none in the grid, and neither beyond the window's shape
+    const tied = new Set(F.uses.flat());
+    for (const room of [{w: 1380, h: 620}, {w: 580, h: 540}, {w: 400, h: 1200}, {w: 2400, h: 300}]) for (const beside of [false, true]) {
+      const cell = {w: 392, h: 154}, {rows, grid} = M.frameStands(F, tied, cell, room, beside), where = `in ${room.w} by ${room.h} \`${F.key}\``;
+      held(rows, F.held.filter(k => tied.has(k)), Infinity, where);
+      if (!same((grid?.rows || []).flat(), F.held.filter(k => !tied.has(k)))) say("rows", `${at}: ${where} has a grid of ${JSON.stringify(grid)}`);
+      if (grid && beside && !grid.beside && rows.length) say("rows", `${at}: ${where} has its grid in the way of what leaves it`);
+      if (!grid || rows.length) continue;
+      // no other grid of as many blocks is drawn larger
+      const n = grid.rows.flat().length, drawn = c => M.drawnIn(room, c * cell.w, Math.ceil(n / c) * cell.h);
+      for (let c = 1; c <= n; c++) if (drawn(c) > drawn(grid.rows[0].length) + 1e-6) say("rows", `${at}: ${where} has ${grid.rows[0].length} beside one another, and ${c} would be drawn larger`);
+    }
+  }
+}
+
+// What is drawn, and what an address says, are functions of the view, and each has its inverse
+function saying(M, name, views, data) {
+  const {V, addressed, viewSaid, drawnAs} = M, of = new Function("D", "window", model)({...data, outline: null}, {});
+  for (const outline of [true, false]) {
+    V.outline = of.V.outline = outline;
+    if (drawnAs() !== (outline ? "outline" : "plaat")) say("drawn", `${name}: asked for ${outline ? "the outline" : "the flowchart"}, the page draws ${drawnAs()}`);
+    if (of.drawnAs() !== "plaat" || of.V.outline !== outline) say("drawn", `${name}: of two readings the page draws ${of.drawnAs()} and asks for ${of.V.outline}`);
+  }
+  const outlines = views.map(v => ({outline: true, ...v})), starts = [null, {}, ...outlines, ...views], plain = o => JSON.stringify(o || {});
+  for (const at of starts) {
+    for (const view of [{}, ...views, ...outlines]) {
+      const hash = `#p=${name}${viewSaid(view, at)}`;
+      if (plain(addressed(hash, at)) !== plain(view)) say("address", `${name}: a page that starts in ${plain(at)} writes ${plain(view)} as ${hash} and opens it on ${plain(addressed(hash, at))}`);
+    }
+    if (plain(addressed("", at)) !== plain(at)) say("address", `${name}: no address opens on ${plain(addressed("", at))} for ${plain(at)}`);
+    for (const hash of [`#p=${name}`, "#at=shop.orders", `#p=${name}&file=shop.py`]) {
+      const {outline, ...place} = addressed(hash, at) || {}, {outline: _, ...own} = at || {};
+      if (outline || !same(place, own)) say("address", `${name}: ${hash} opens on ${plain({outline, ...place})}`);
+    }
+  }
+}
+
+// Of numbers alone: what is drawn thicker, where a card stands, and where the page does
+{
+  const M = new Function("D", "window", model)(JSON.parse(fs.readFileSync(askedJson, "utf8"))[0].data, {});
+  let seed = 7;
+  const any = (from, to) => { seed = (seed * 48271) % 2147483647; return from + seed / 2147483647 * (to - from); };
+  for (const most of [1, 8, 40, 100, 2000]) {
+    const widths = Array.from({length: most}, (_, i) => M.lineWidth(i + 1, most));
+    if (widths.some((w, i) => i && w <= widths[i - 1]) || widths.at(-1) > 5 || widths[0] < 1) say("width", `of ${most} uses at most the lines are ${widths[0]} to ${widths.at(-1)} thick, and not each thicker than the one of fewer uses`);
+  }
+  const inside = (a, b) => a.x >= b.x - .01 && a.y >= b.y - .01 && a.x + a.w <= b.x + b.w + .01 && a.y + a.h <= b.y + b.h + .01;
+  const over = (a, b) => Math.max(0, Math.min(a.left + a.w, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.h, b.bottom) - Math.max(a.top, b.top));
+  const rect = (x, y, w, h) => ({left: x, top: y, right: x + w, bottom: y + h});
+  for (let i = 0; i < 4000; i++) {
+    const win = {w: any(600, 1600), h: any(500, 1000)}, card = {w: any(120, 380), h: any(60, 400)}, picture = rect(any(20, 300), any(60, 200), any(200, 1200), any(200, 900));
+    const box = (w, h) => rect(any(picture.left, picture.right - w), any(picture.top, picture.bottom - h), w, h), lit = Array.from({length: 5}, () => box(any(20, 160), any(20, 60))), at = box(any(10, 200), any(10, 80));
+    const stands = {...card, ...M.cardAt(card, win, at, lit, picture)};
+    if (stands.left < 0 || stands.top < 0 || stands.left + card.w > win.w || stands.top + card.h > win.h) say("card", `a card of ${card.w} by ${card.h} stands out of a window of ${win.w} by ${win.h}`);
+    const free = win.w - picture.right >= card.w + 22 || picture.left >= card.w + 22;
+    if (free && [picture].some(r => over(stands, r) > 0)) say("card", "a card stands on the picture where there is room beside it");
+    const corner = Math.min(...[[8, 8], [win.w - card.w - 8, 8], [8, win.h - card.h - 8], [win.w - card.w - 8, win.h - card.h - 8]].map(([left, top]) => [at, ...lit].reduce((s, r) => s + over({...card, left, top}, r), 0)));
+    if ([at, ...lit].reduce((s, r) => s + over(stands, r), 0) > corner + .01) say("card", "a card covers more of what is lit than it would in a corner");
+
+    const room = {x: any(0, 60), y: any(0, 200), w: any(300, 1500), h: any(300, 900)}, whole = {x: any(-50, 50), y: any(-50, 50), w: any(200, 4000), h: any(200, 4000)}, w = any(20, whole.w), h = any(20, whole.h);
+    const block = {x: any(whole.x, whole.x + whole.w - w), y: any(whole.y, whole.y + whole.h - h), w, h}, on = (b, t) => ({x: b.x * t.k + t.x, y: b.y * t.k + t.y, w: b.w * t.k, h: b.h * t.k});
+    const all = M.standOn(room, whole, null), read = M.standOn(room, whole, block), seen = on(block, read), drawn = on(whole, read);
+    if (!inside(on(whole, all), room)) say("stand", "a picture in which nothing is open does not stand whole in the window");
+    if (all.k >= M.READABLE ? !same(all, read) : read.k !== M.READABLE) say("stand", `a picture that fits at ${all.k} is drawn at ${read.k} with a block open`);
+    for (const [x, w] of [["x", "w"], ["y", "h"]]) {
+      if (seen[w] <= room[w] ? seen[x] < room[x] - .01 || seen[x] + seen[w] > room[x] + room[w] + .01 : Math.abs(seen[x] - room[x]) > .01) say("stand", `the opened block stands at ${seen[x]} to ${seen[x] + seen[w]} in a window of ${room[x]} to ${room[x] + room[w]}`);
+      if (drawn[w] >= room[w] ? drawn[x] > room[x] + .01 || drawn[x] + drawn[w] < room[x] + room[w] - .01 : !(drawn[x] >= room[x] - .01 && drawn[x] + drawn[w] <= room[x] + room[w] + .01)) say("stand", "the window looks past the picture");
+    }
+  }
+}
+process.stdout.write(JSON.stringify({asked, closed, faults}));
