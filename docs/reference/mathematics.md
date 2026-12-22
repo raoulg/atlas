@@ -879,6 +879,15 @@ those that cross its border. It is changed when they differ; what changes inside
 reaching the border is counted beside it, not marked on it. A bundle is one line with its count
 (rule 3), so a line both readings draw is changed when its count differs (`×2 → ×3`), and so are
 the boxes at its ends.
+A comparison is one graph, the union of the two readings, and a quotient is one map on its objects.
+In the overview and in a focus, which box a type or a function stands in is therefore decided once,
+on the union, and each reading is drawn through that one map: the libraries and the homes that fold,
+the block of a class or a base a function stands in, and a type's home, the smallest package that
+holds every function of the union that makes or takes it. A type both readings hold with the same
+direct arrows then stands in one box and carries no mark, and a mark says that an arrow came or went,
+never that a reading by itself would fold otherwise. A box says in each reading what that reading
+holds of it: a library of which A holds one type and B two is one box, `mill · 1 type` in A and
+`mill · 2 types` in B, changed where its lines are, with the type that came counted inside it.
 A step of a body is the same in both when it makes the same call on values of the same types,
 in the same order. Which step made a value is the arrow of that step, not of the one it goes to,
 so a change before a step leaves it the same step: `raw = load(p)` becoming `raw = fetch(p)`
@@ -894,9 +903,11 @@ the union shares with the fewest of its last modules that no other of that name 
 beside `billing.model.Frame`), a sum written in place by its variants. `route`'s text and a finding say the same names.
 One name said of two constructs points at neither.
 **Where.** `atlas-code history`, `atlas-code changes A..B`, a vision beside the working tree (`atlas
-mcp`'s `vision`); `diff::union`, `diff::reading`, `changes::between`; `design.md` §4, L5. Held by `engine/tests/arrows.rs`:
-on two readings of the same nodes, the marks are those of the direct arrows, and a node renamed is one node; and by
-`engine/tests/one_name.rs`: the list names each construct as the page's model draws it.
+mcp`'s `vision`); `diff::union`, `diff::reading`, `changes::between`; `plan.js` (`united`, `MAP`); `design.md` §4, L5. Held by
+`engine/tests/arrows.rs`: on two readings of the same nodes, the marks are those of the direct arrows, and a node renamed is
+one node; by `engine/tests/plans.rs`: the pictures of two readings are drawn through one map (`plans/two-readings`, and every
+pair written well and with the shortcut); and by `engine/tests/one_name.rs`: the list names each construct as the page's
+model draws it.
 
 ### Partial morphisms: a prophecy
 **What.** A partial map is defined on part of its domain; a graph with some objects and arrows
@@ -1400,16 +1411,21 @@ in focus already, one of several blocks of `U` or a block below one of them, and
 focus narrows to it. The block that is all of `U` is let go, and with it the focus. A block of the rest is added, and so is
 a block around some of `U`, which then stands for those inside it.
 
-A set of the program's modules is named by the coarsest blocks that lie wholly inside it: each module of it that holds code
-lies in exactly one of them, and no coarser choice of blocks covers it and nothing else. Two things that are no block of
-`F₀` are such a set:
+A name that is a block of `F₀` names itself, always: it is what the reader points at, and its box is called so. So the module
+`fares.table` beside a module of constants `fares.limits` names its own block, though its code is all the code of `fares`: a
+module without code is a block of the hierarchy as well, and `fares` is made of the two. The focus on either name draws the
+same functions, with the same lines to the same places; what differs is which box is in focus.
+
+A set of the program's modules is named by the coarsest blocks that lie wholly inside it, each with every block it is made
+of: each module of the set that holds code lies in exactly one of them, and no coarser choice of blocks covers it and nothing
+else. Two things that are no block of `F₀` are such a set:
 
 - a package the hierarchy passes through: the root package of a part, whose children are the part's top level, and the only
-  child of a package, whose code is all the package has. Naming one names the blocks of its code: the root package its
-  children, and its own code (`pkg$`) where it has any; an only child the package around it. The focus on the name is the
-  focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a page, a link and an agent that write one
-  name get one picture;
-- a folder or a file, the modules written in it.
+  child of a package without code of its own, which the hierarchy holds as one block, the package. Naming one names the
+  blocks of its code: the root package its children, and its own code (`pkg$`) where it has any; an only child the package
+  around it. The focus on the name is the focus on those blocks. It is said where a focus is read (`blocksNamed`), so that a
+  page, a link and an agent that write one name get one picture;
+- a folder or a file, the modules written in it (`story::Starts`), which names the blocks the name of those modules does.
 
 The reading of a folder starts at the view of its blocks (`story::start`), looked for from the coarsest down. A program of
 several parts has the parts for its coarsest blocks, and the fiber over one is a view (`V.part`):
@@ -1433,15 +1449,15 @@ there to draw. A folder that cuts a package names the blocks on its side of the 
 read whole by `serve`, and one project of it by the command line, which opens the same view without the part its graph
 is all of.
 
-Where the parts share no code, the two are one picture: the same boxes and lines, by the names the part has alone (two
-parts that hold one name hold it under where each lies, `parts::apart`, and a type two of them name alike is said with
-its module, `model::Shared`). A route of another part that it requests is an address in the world in both: `HTTP(part)`
-stands between the parts, on the overview that draws them side by side. Where they share code, as two crates of a
-workspace do, the part alone lacks what the other knows, on either side of the border. The part that uses the code holds
-it as a library: a type of the other part stands in the library's box, and in the fiber of the whole at its home among
-the program's own. The part whose code is used does not hold the classes the other composes its types into: in the whole
-such a type is of their family and stands where the family does, or is no data where the family is a door. And of a
-library both read, it lacks what only the other makes it read.
+The part read alone draws its fiber in the whole where nothing the picture shows of it is known only through another part:
+the same boxes and lines, by the names the part has alone (two parts that hold one name hold it under where each lies,
+`parts::apart`, and a type two of them name alike is said with its module, `model::Shared`). A route of another part that
+it requests is an address in the world in both: `HTTP(part)` stands between the parts, on the overview that draws them
+side by side. What a part alone lacks is seen on both sides of the border of two crates of a workspace. The one that uses
+the other's code holds it as a library: a type of the other part stands in the library's box, and in the fiber of the
+whole at its home among the program's own. The one whose code is used holds neither the classes the other composes its
+types into, whose family they are of in the whole, nor the paths the other hands its functions. And of a library each
+reads, a part alone holds what its own code reaches, the whole what any part's does, whether or not one uses another.
 
 A file of a revision, or of a vision, is asked about by its place in the tree: such a reading lies in a directory of its own,
 and a file lies in it where it lies in the repository (`changes::Laid`). So a folder holds what it held at either side of a

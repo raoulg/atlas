@@ -1340,7 +1340,8 @@ pub fn a_union_with_a_prophecy_in_it_leans_on_the_prophecy(language: &str, file:
 }
 
 /// Where the reading of `place`, a folder or a file below `side`, starts in `g`, the program read there.
-fn started(g: &Graph, side: &Path, place: &str) -> atlas_engine::story::Start {
+#[allow(dead_code)]
+pub fn started(g: &Graph, side: &Path, place: &str) -> atlas_engine::story::Start {
     let place = std::fs::canonicalize(side.join(place)).unwrap_or_else(|e| panic!("{place}: {e}"));
     let inside = |f: &str| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&place));
     atlas_engine::story::start(g, &inside, place.is_file())

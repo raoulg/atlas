@@ -497,6 +497,7 @@ const LIBRARY = new Map(Object.entries(TYPES.library || {}));
 // frame's id; `HOME_TITLE`: its name)
 let HOMED = new Map(), HOME_TITLE = new Map();
 const libraryOf = t => LIBRARY.get(kindOf(t)) || LIBRARY.get(t) || HOMED.get(t) || null;
+const librariesOf = types => { const of = new Map(); for (const t of types) { const L = libraryOf(t); if (!L) continue; if (!of.has(L)) of.set(L, new Set()); of.get(L).add(t); } return of; };
 const libTitle = L => HOME_TITLE.get(L) || L;
 // the types of each library a plan of generators holds (`overviewBase`): a library is a box of its own where it holds two of
 // them or more, since a frame around one type would only name it again. A route draws no library
@@ -591,12 +592,8 @@ const putInFocus = key => {
   const blocks = [...focusBlocks()];
   if (blocks.length === 1 && blocks[0] === key) { V.focus.clear(); return; }
   if (blocks.some(b => within(key, b))) { V.focus = new Set([key]); return; }
-  for (const name of [...V.focus]) {
-    const named = blocksNamed(name), others = named.filter(b => !within(b, key));
-    if (others.length === named.length) continue;
-    V.focus.delete(name);
-    for (const b of others) V.focus.add(b);
-  }
+  // a package around one block of a name is around all of them: the blocks of a name are the coarsest that go by it
+  for (const name of [...V.focus]) if (blocksNamed(name).some(b => within(b, key))) V.focus.delete(name);
   V.focus.add(key);
 };
 const neighbours = () => FOCUS.around;
@@ -1202,10 +1199,13 @@ const receiverReads = route => {
   }
   return [...rows].map(([type, steps]) => ({type, steps: [...steps].map(([step, fields]) => ({step, fields}))}));
 };
+// a library closed is one box that says how many types it stands for, those `held` that are of it, as a folded directory says its files
+const libraryPlace = (L, held) => {
+  const k = new Set(held.filter(t => libraryOf(t) === L)).size;
+  return {id: "t:" + libBox(L), label: `${libTitle(L)} · ${k} ${k === 1 ? "type" : "types"}`, kind: L.startsWith("~") ? "type" : "ext", hue: null, type: libBox(L), library: L};
+};
 const typePlace = t => {
-  // a library closed is one box that says how many of the plan's types it stands for, as a folded directory says its files
-  const L = libOfBox(t), n = byId.get(t), closedFam = !L && t !== V.route && opens(t) && !V.open.families.has(t);
-  if (L) { const k = LIBRARIES?.get(L)?.size || 0; return {id: "t:" + t, label: `${libTitle(L)} · ${k} ${k === 1 ? "type" : "types"}`, kind: L.startsWith("~") ? "type" : "ext", hue: null, type: t, library: L}; }
+  const n = byId.get(t), closedFam = t !== V.route && opens(t) && !V.open.families.has(t);
   // a family no type of the code's is (a rank of shaped arrays, `Float Tensor · 2D`) is of the library its members are
   return {id: "t:" + t, label: (axesOf(t) || typeLabel(t)) + (closedFam ? ` (${opensInto(t)})` : ""), kind: (n ? n.kind === "external" : t.startsWith("ext:")) ? "ext" : "type", hue: hueOf(n), type: t};
 };
@@ -2417,7 +2417,7 @@ const imageOf = (F, opened, folded, {fineKeys = false} = {}) => {
     const pl = fp.get(k);
     if (id === entryId) places.set(id, entryPlace(V.route));
     else if (pl?.type && k.startsWith("t:")) {
-      const pid = placeOfType(pl.type), b = typePlace(pid);
+      const pid = placeOfType(pl.type), b = libOfBox(pid) ? libraryPlace(libOfBox(pid), [...fp.values()].map(p => p.type).filter(Boolean)) : typePlace(pid);
       places.set(id, {...b, id, label: b.label + (pl.held ? ` · ${pl.held}` : named(pl) ? ` · ${pl.name}` : ""), at: pl.at, name: named(pl) ? pl.name : undefined, held: pl.held, ...(pl.door ? {door: pl.door} : {}), ...(pl.err ? {err: true} : {}), ...(builtAt(k) ? {built: true} : {})});
     } else places.set(id, fp.get(k));
     return id;
@@ -2887,13 +2887,25 @@ const openBlocksOf = n => {
   V.open.classes.add(c);
   for (const k of BLOCK_TITLE.keys()) if (k.startsWith("fam:") && blockHolds(k)(n)) V.open.bases.add(k.slice(4));
 };
+const isFunction = n => ["function", "method"].includes(n.kind);
+// A base's block says how many boxes it holds: the classes whose functions stand in it, and the functions of no class. The
+// count is the reading's that is drawn, of the functions that stand in its plan (`stand`)
+const countBlocks = (frames, stand) => {
+  const held = new Map();
+  for (const [id, at] of stand) {
+    const n = byId.get(id);
+    if (!isFunction(n) || n.declared) continue;
+    for (let f = frames.get(at); f; f = frames.get(f.parent)) if (f.said) { if (!held.has(f)) held.set(f, new Set()); held.get(f).add(n.cls && byId.has(n.cls) ? n.cls : id); }
+  }
+  for (const [f, boxes] of held) { f.title = `${f.said} · ${boxes.size}`; BLOCK_TITLE.set(f.step, f.title); }
+};
 const classBlocks = (frames, leafOf, unitOfLeaf, kept) => {
   for (const k of [...BLOCK_TITLE.keys()]) if (/^(cls|fam):/.test(k)) BLOCK_TITLE.delete(k);
   const byLeaf = new Map(), declared = [], restOf = new Map();
   for (const [id, leaf] of leafOf) {
     const n = byId.get(id);
     // a method its base only declares runs no body and has no arrow: no function a block counts
-    if (!["function", "method"].includes(n.kind)) continue;
+    if (!isFunction(n)) continue;
     if (n.declared) { declared.push([id, leaf, n.cls]); continue; }
     if (!byLeaf.has(leaf)) byLeaf.set(leaf, {all: 0, classes: new Map(), loose: []});
     const L = byLeaf.get(leaf);
@@ -2932,20 +2944,18 @@ const classBlocks = (frames, leafOf, unitOfLeaf, kept) => {
       const through = size(b) < 2 || (below.length === 1 && !L.classes.has(b) && kids.has(below[0])) || functionsIn(b) === L.all;
       let at = parent;
       if (!through) {
-        const step = `fam:${b}@${unit}`, title = `${typeLabel(b)} · ${size(b)}`;
+        const step = `fam:${b}@${unit}`;
         at = "n:" + step;
-        BLOCK_TITLE.set(step, title);
-        frames.set(at, {id: at, step, parent, hue: null, title, base: b});
+        frames.set(at, {id: at, step, parent, hue: null, said: typeLabel(b), base: b});
       }
       // the quotient by base class sends a class to the base it names: the classes that name `b` itself are one block
       // beside the blocks of the bases below it, where there are both
       const own = [...(L.classes.has(b) ? [b] : []), ...below.filter(k => !kids.has(k))], deeper = below.filter(k => kids.has(k));
       let mine = at;
       if (!through && deeper.length && own.length > 1) {
-        const step = `fam:${b}@${unit}${OWN_CLASSES}`, title = `only ${typeLabel(b)} · ${own.length}`;
+        const step = `fam:${b}@${unit}${OWN_CLASSES}`;
         mine = "n:" + step;
-        BLOCK_TITLE.set(step, title);
-        frames.set(mine, {id: mine, step, parent: at, hue: null, title, base: b});
+        frames.set(mine, {id: mine, step, parent: at, hue: null, said: `only ${typeLabel(b)}`, base: b});
       }
       for (const c of own) place(c, mine);
       for (const k of deeper) emit(k, at);
@@ -2957,10 +2967,9 @@ const classBlocks = (frames, leafOf, unitOfLeaf, kept) => {
     const bare = [...L.classes.keys()].filter(c => !placed.has(c)), based = [...frames.values()].some(f => f.parent === leaf && f.step.startsWith("fam:"));
     let rest = leaf;
     if (based && bare.length + L.loose.length > 1) {
-      const step = `fam:${NO_BASE}@${unit}`, title = `no base class · ${bare.length + L.loose.length}`;
+      const step = `fam:${NO_BASE}@${unit}`;
       rest = "n:" + step;
-      BLOCK_TITLE.set(step, title);
-      frames.set(rest, {id: rest, step, parent: leaf, hue: null, title});
+      frames.set(rest, {id: rest, step, parent: leaf, hue: null, said: "no base class"});
       for (const id of L.loose) leafOf.set(id, rest);
     }
     for (const c of bare) place(c, rest);
@@ -2985,6 +2994,13 @@ const kindCode = () => {
   }
   return kindCodes.get(key);
 };
+// The map every reading of a comparison is drawn through (mathematics.md, "Yoneda: what changed"): the overview's fine plan
+// last made with no reading picked, which of a comparison is the union's. A reading takes from it the block each function
+// stands in and the home of each type, as it takes the libraries and homes that fold (`LIBRARIES`, `HOMED`) and the packages
+// in focus (`FOCUS`): a plan of one reading makes none of them, so it is made after the union's (`united`)
+let MAP = null;
+// what `f` makes of the reading `s`
+const inSide = (s, f) => { const was = SIDE; SIDE = s; try { return f(); } finally { SIDE = was; } };
 const overviewBase = () => {
   const places = new Map(), pills = new Map(), frames = new Map(), leaves = [];
   const addPlace = p => { if (!places.has(p.id)) places.set(p.id, p); return p.id; };
@@ -3027,7 +3043,11 @@ const overviewBase = () => {
   // touch whose path its callers make whole is there where one conjunction of them is (`Touch::by`, a monotone formula):
   // each line keeps its formula (`whole`, none where the touch's own code makes the path whole), and without the test code
   // the formula is read with the test code false
-  const {found, updated, served} = contentOf(entries.filter(e => has(e) && e.entry.kind !== "test" && (!V.part || partOf(e) === V.part) && inProgram(e)).map(e => e.id), `${SIDE}|null|${V.part}|false|${tests}`);
+  const content = () => contentOf(entries.filter(e => has(e) && e.entry.kind !== "test" && (!V.part || partOf(e) === V.part) && inProgram(e)).map(e => e.id), `${SIDE}|null|${V.part}|false|${tests}`);
+  const {found, updated} = content();
+  // the union of two readings draws a touch that either draws
+  const readings = (DIFF && !SIDE ? ["a", "b"] : [SIDE]).map(s => [s, inSide(s, content).served]);
+  const served = t => readings.every(([s, of]) => (s && !inReading(t, s)) || of(t));
   const conditionsOf = t => (t.by || []).length || (t.users_of || []).length
     ? [...(t.users_of || []).map(e => [e]), ...(t.by || []).map(f => f.split("&").map(g => (g.startsWith(USERS) ? g.slice(USERS.length) : g)))]
     : null;
@@ -3064,9 +3084,7 @@ const overviewBase = () => {
   }
   // the library each type is of, where it holds two of the plan's types or more, is a box of its own: closed, all its types are
   // one box, so they share one home, as a family's do
-  LIBRARIES = new Map();
-  HOMED = new Map(); HOME_TITLE = new Map();
-  for (const t of used.keys()) { const L = libraryOf(t); if (!L) continue; if (!LIBRARIES.has(L)) LIBRARIES.set(L, new Set()); LIBRARIES.get(L).add(t); }
+  if (!SIDE) { HOMED = new Map(); HOME_TITLE = new Map(); LIBRARIES = librariesOf(used.keys()); }
   const block = t => libFrameOf(t) || familyOf(t);
   const kin = new Map(), homes = new Map();
   for (const [t, [mk, tk]] of used) { const f = block(t); if (!kin.has(f)) kin.set(f, []); kin.get(f).push(...mk, ...tk); }
@@ -3102,9 +3120,17 @@ const overviewBase = () => {
   // the hierarchy below a package is taken of the functions that stand in the plan, each then in its class or base, and a
   // type's home is the smallest block that holds every function that makes or takes a type of its family
   const stand = new Map([...leafOf].filter(([id]) => pills.has("n:" + id)));
-  classBlocks(frames, stand, new Map(leaves.map(([u, , fid]) => [fid, u])), kept);
+  if (!SIDE) classBlocks(frames, stand, new Map(leaves.map(([u, , fid]) => [fid, u])), kept);
+  else {
+    const holds = new Set();
+    for (const id of stand.keys()) { stand.set(id, MAP.stand.get(id)); for (let f = stand.get(id); f; f = MAP.frames.get(f).parent) holds.add(f); }
+    for (const [fid, f] of MAP.frames) if (holds.has(fid) && !frames.has(fid)) frames.set(fid, {...f});
+  }
+  countBlocks(frames, stand);
   for (const P of pills.values()) P.parent = stand.get(P.steps[0]);
-  for (const [k, users] of homes) places.get(k).home = homeOf(users.map(x => stand.get(x)));
+  for (const [k, users] of homes) places.get(k).home = SIDE ? MAP.places.get(k).home : homeOf(users.map(x => stand.get(x)));
+  const F = {places, pills, frames, found, updated, calls: [...calls.values()], generators: true, split: new Set(), splitBy: [], heldOf: () => [], originOf: new Map()};
+  if (SIDE) return F;
   // the program's own types by their home: the families that stand at one frame are one box, where there are two or more
   const byHome = new Map();
   for (const t of used.keys()) {
@@ -3121,7 +3147,8 @@ const overviewBase = () => {
     LIBRARIES.set(L, new Set(ts.keys()));
     for (const [t, f] of ts) for (const x of [t, f, kindOf(t)]) HOMED.set(x, L);
   }
-  return {places, pills, frames, found, updated, calls: [...calls.values()], generators: true, split: new Set(), splitBy: [], heldOf: () => [], originOf: new Map()};
+  MAP = {...F, stand};
+  return F;
 };
 // ---- a focus is the fiber of F₀ over the packages in it, with the rest of the code around it ----
 // The packages in focus are packages of `F₀`. The fiber over them is their functions with every place those make, take
@@ -3159,9 +3186,10 @@ const focusBase = () => {
   const kinds = new Set(mine.flatMap(P => [...P.D.keys(), ...P.C.keys()]).map(kindIn));
   const star = new Set([...F0.places.keys()].filter(k => kinds.has(kindIn(k))));
   // the libraries and the homes of the fiber: each with the types of it the fiber holds
-  LIBRARIES = new Map();
-  for (const k of star) { const t = F0.places.get(k)?.type, L = t && libraryOf(t); if (!L) continue; if (!LIBRARIES.has(L)) LIBRARIES.set(L, new Set()); LIBRARIES.get(L).add(t); }
-  for (const [L, ts] of LIBRARIES) if (HOME_TITLE.has(L) && new Set([...ts].map(familyOf)).size < 2) LIBRARIES.delete(L);
+  if (!SIDE) {
+    LIBRARIES = librariesOf([...star].map(k => F0.places.get(k)?.type).filter(Boolean));
+    for (const [L, ts] of LIBRARIES) if (HOME_TITLE.has(L) && new Set([...ts].map(familyOf)).size < 2) LIBRARIES.delete(L);
+  }
   const pills = new Map();
   for (const P of F0.pills.values()) {
     if (isFocused(P.parent)) { pills.set(P.id, P); continue; }
@@ -3189,7 +3217,7 @@ const focusBase = () => {
     if (!shares.has(u)) shares.set(u, new Set());
     ts.forEach(t => shares.get(u).add(t));
   }
-  FOCUS = {
+  if (!SIDE) FOCUS = {
     rest: tops,
     around: [...shares].filter(([, s]) => s.size).map(([u, s]) => ({u, n: s.size})).sort((a, b) => b.n - a.n || a.u.localeCompare(b.u)),
     steps: new Set([...frames.values()].filter(f => isFocused(f.id)).map(f => f.step)),
@@ -3468,7 +3496,7 @@ const compactOf = C => {
 const plan = () => {
   const view = VIEWS[viewOf()];
   FIBER = null;
-  LIBRARIES = null;
+  if (!SIDE) LIBRARIES = null;
   cutArrows.clear();
   const F = view.fine(), C = coarsen(F, view.opened, view.coarsest);
   for (const [fid, f] of F.frames) {
@@ -3483,6 +3511,74 @@ const plan = () => {
   const counted = (V.errors && !compact) || !folds ? whole : foldErrors(whole), named = (V.receivers && !compact) || !names ? counted : foldReceivers(counted);
   const drawn = compact ? compactOf(named) : named;
   return {...drawn, libraries: libraryFrames(drawn.places), calling: !!F.calls, fiber: F.fiber || null};
+};
+
+// two orders of ids as one: what both hold keeps its order, and between two such, what only the
+// first holds comes before what only the second holds, as a diff interleaves lines
+const interleave = (xs, ys) => {
+  const inY = new Set(ys), out = [], done = new Set();
+  const put = x => { if (!done.has(x)) { done.add(x); out.push(x); } };
+  let j = 0;
+  for (const x of xs) { if (inY.has(x)) while (j < ys.length) { const y = ys[j++]; if (y === x) break; put(y); } put(x); }
+  while (j < ys.length) put(ys[j++]);
+  return out;
+};
+// whether B renamed a node, or the class it is a member of: its label then reads `old → new`
+const renamed = id => !!DIFF && !!id && (!!DIFF.renamed[id] || !!DIFF.renamed[byId.get(id)?.cls]);
+// a label a union reads otherwise in A and in B: `old → new` for a rename, else as B reads it; the
+// switch shows each reading's own
+const unionLabel = (a, b, rename) => a === b ? {label: b} : {labels: {a, b}, label: rename ? `${a} → ${b}` : b};
+// two readings as one picture: each planned by itself, in the overview and in a focus through the map
+// of their union (`MAP`), then the union of the two, every place, pill, frame and line knowing the
+// readings that hold it. A thing named otherwise in A reads `old → new`
+const united = () => {
+  FIBER = LIBRARIES = null;
+  if (!V.route) VIEWS[viewOf()].fine();
+  const [A, B] = ["a", "b"].map(s => inSide(s, () => { const p = plan(); p.info = new Map(treeInfo); p.parses = routeParses; return p; }));
+  treeInfo.clear();
+  for (const p of [A, B]) for (const [k, v] of p.info) treeInfo.set(k, v);
+  routeParses = A.parses || B.parses;
+  FIBER = A.fiber && B.fiber ? new Set([...A.fiber, ...B.fiber]) : null;
+  const sidesOf = (a, b) => new Set([...(a ? ["a"] : []), ...(b ? ["b"] : [])]);
+  const places = new Map(), pills = new Map(), frames = new Map();
+  for (const id of interleave([...A.places.keys()], [...B.places.keys()])) {
+    const a = A.places.get(id), b = B.places.get(id), p = {...(b || a), sides: sidesOf(a, b)};
+    if (a && b) Object.assign(p, unionLabel(a.label, b.label, renamed(p.type)));
+    places.set(id, p);
+  }
+  for (const id of interleave([...A.pills.keys()], [...B.pills.keys()])) {
+    const a = A.pills.get(id), b = B.pills.get(id), P = {...(b || a), sides: sidesOf(a, b), D: new Map(), C: new Map(), Ds: new Map(), Cs: new Map(), goes: new Map(), fine: [a?.fine, b?.fine].join(" | ")};
+    // a line has a count in each reading: the one drawn is B's, and A's is what it was
+    if (a && b) for (const n of ["Dn", "Cn", "Dr", "Cr"]) if (a[n]) P["a" + n] = a[n];
+    for (const [s, q] of [["a", a], ["b", b]]) {
+      if (!q) continue;
+      for (const [m, ms, from] of [[P.D, P.Ds, q.D], [P.C, P.Cs, q.C]]) from.forEach((r, k) => { m.set(k, m.has(k) ? m.get(k) && r : r); if (!ms.has(k)) ms.set(k, new Set()); ms.get(k).add(s); });
+      if (q.backTo) P.backTo = q.backTo;
+      // a call is in each reading that draws it
+      if (q.calls) { P.calls ||= new Set(); P.Ks ||= new Map(); for (const b of q.calls) { P.calls.add(b); if (!P.Ks.has(b)) P.Ks.set(b, new Set()); P.Ks.get(b).add(s); } }
+      joinGoes(P.goes, q.goes);
+    }
+    pills.set(id, P);
+  }
+  for (const id of interleave([...A.frames.keys()], [...B.frames.keys()])) {
+    const a = A.frames.get(id), b = B.frames.get(id), F = {...(b || a), sides: sidesOf(a, b)};
+    if (a && b) { const u = unionLabel(a.title, b.title, !!F.step && renamed(stepOf(F.step))); Object.assign(F, {labels: u.labels, title: u.label}); }
+    frames.set(id, F);
+  }
+  // a step open in one reading and closed in the other is one box, the open one: its lines end at its frame, as the closed box's did
+  for (const id of frames.keys()) pills.delete(id);
+  const roles = new Map(A.roles);
+  for (const [k, r] of B.roles) { const q = roles.get(k); roles.set(k, q ? Object.fromEntries(Object.keys(r).map(f => [f, q[f] || r[f]])) : r); }
+  // where a box stands and what the storage quotient holds, from the readings that have them
+  const oracle = A.oracle || B.oracle ? [...(A.oracle || []), ...(B.oracle || [])] : null;
+  const home = A.home && B.home ? (ids, world) => B.home(ids, world) || A.home(ids, world) : null;
+  let fine = null;
+  if (A.fine && B.fine) {
+    const ways = new Map(), fp = new Map([...A.fine.places, ...B.fine.places]);
+    for (const f of [A.fine, B.fine]) for (const [k, w] of f.ways) ways.set(k, new Set([...(ways.get(k) || []), ...w]));
+    fine = {places: fp, pills: new Map([...A.fine.pills, ...B.fine.pills]), ways};
+  }
+  return {places, pills, frames, roles, home, fine, oracle, calling: A.calling || B.calling};
 };
 
 // where a place of the world stands, by what the route does with its content (counted on the coarsest picture): left what

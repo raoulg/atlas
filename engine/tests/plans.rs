@@ -31,7 +31,7 @@
 //! gone, so that the mark goes with the fix.
 
 use atlas_engine::model::sum;
-use atlas_engine::{flow, parts, EdgeKind, Graph, Node, NodeKind, Options};
+use atlas_engine::{diff, flow, parts, EdgeKind, Graph, Node, NodeKind, Options};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -115,23 +115,40 @@ fn subject(fact: &str) -> Option<String> {
     (matches!(w[0], "home" | "side") && w.len() > 2).then(|| w[..w.len() - 1].join(" "))
 }
 
-/// The page's data of a program.
-fn data(program: &Path) -> String {
-    page(program, &parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program"))
-}
-
-/// The page's data of a program read as `graph`: the graph, its flow and what its modules use of one another.
-fn page(program: &Path, graph: &Graph) -> String {
+/// A graph as the page is handed it, with its flow and what its modules use of one another.
+fn page(graph: &Graph) -> serde_json::Value {
     let mut data = serde_json::to_value(graph).expect("the graph is data");
     data["flow"] = serde_json::to_value(flow::of(graph)).expect("the flow is data");
     data["uses"] = serde_json::to_value(graph.between_modules()).expect("the uses are data");
-    let data = data.to_string();
-    // `ATLAS_PLANS_DATA=dir` keeps each program's data there, for `node plans.mjs ../viewer/plan.js DATA ROUTE` by hand
+    data
+}
+
+/// `ATLAS_PLANS_DATA=dir` keeps each program's data there, for `node plans.mjs ../viewer/plan.js DATA ROUTE` by hand.
+fn keep(program: &Path, data: &str) {
     if let Ok(keep) = std::env::var("ATLAS_PLANS_DATA") {
         let name = program.to_string_lossy().replace(['/', '\\', ':'], "_");
         let short = name.rsplit_once("tests_").map_or(name.as_str(), |(_, s)| s);
-        std::fs::write(Path::new(&keep).join(format!("{short}.json")), &data).expect("keeps the data");
+        std::fs::write(Path::new(&keep).join(format!("{short}.json")), data).expect("keeps the data");
     }
+}
+
+/// The page's data of two readings of a program: their union, and how its things stand to them.
+fn compared(before: &Path, after: &Path) -> String {
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let read = |p: &Path| parts::analyze_parts(&[p.to_path_buf()], &Options::default()).expect("reads the program");
+    let (graph, diff) = diff::union("compared", read(before), read(after));
+    let mut data = page(&graph);
+    data["diff"] = serde_json::to_value(&diff).expect("how the union stands to its readings is data");
+    let data = data.to_string();
+    keep(&before.with_file_name(format!("{}-to-{}", name(before), name(after))), &data);
+    data
+}
+
+/// The page's data of a program: its graph and its flow.
+fn data(program: &Path) -> String {
+    let graph = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
+    let data = page(&graph).to_string();
+    keep(program, &data);
     data
 }
 
@@ -401,7 +418,7 @@ fn the_page_reads_the_variants_of_a_sum_from_its_id() {
 /// What the page says of the modules of a program and of its sums written in place, and no fault of it (`plans.mjs`,
 /// `--modules`).
 fn modules_said(program: &Path, g: &Graph) -> BTreeSet<String> {
-    let mut said = asked(program, &page(program, g), None, &["--modules"]);
+    let mut said = asked(program, &page(g).to_string(), None, &["--modules"]);
     let (facts, faults) = said.remove("@modules").expect("the model answers");
     assert!(faults.is_empty(), "{}: {faults:#?}", program.display());
     facts
@@ -571,15 +588,114 @@ fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
     assert!(fails.is_empty(), "{} faults of the focus:\n{}", fails.len(), fails.join("\n"));
 }
 
-/// Naming a package that is no block of `F₀` names the blocks of its code (mathematics.md, "One fine plan, every picture its
-/// image", the focus; #497): for every module of every program, every package around one and each part's own package, the
-/// focus on the name draws the picture of the focus on the outermost packages of `F₀` whose code goes by it, closed and
-/// opened. A focus is the set of those blocks, so a shift-click does the same whether the set is given by the name or by its
-/// blocks: a block inside it narrows the focus to it, the block that is all of it is let go, and one of the rest is added.
+/// A name that is a block of `F₀` names itself, and one the hierarchy passes through names the blocks of its code
+/// (mathematics.md, "One fine plan, every picture its image", the focus; #497): for every module of every program, every
+/// package around one and each part's own package, the focus on the name draws the picture of the focus on the block of that
+/// name, else on the outermost packages of `F₀` whose code goes by it, closed and opened. Where one block of a package holds
+/// all its code, beside a module of constants (`plans/limits-beside`), the two names draw the same code. A focus is the set of
+/// those blocks, so a shift-click does the same whether the set is given by the name or by its blocks: a block inside it
+/// narrows the focus to it, the block that is all of it is let go, and one of the rest is added.
 #[test]
 fn a_name_in_focus_is_the_blocks_of_its_code() {
     let fails = views_hold("names");
     assert!(fails.is_empty(), "{} faults of the names in focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// A place of the repository and the name of its code are one set of modules, so they name the same blocks (mathematics.md,
+/// "One fine plan, every picture its image", the focus; #497): for every module of every program and every package around
+/// one, whose files hold no other code, the focus the reading of those files starts at (`story::start`), a file for a module
+/// in one of its own and a folder for the rest, is on the blocks the page reads in the name (`blocksNamed`).
+#[test]
+fn a_place_starts_at_the_blocks_its_name_names() {
+    use atlas_engine::story::{Start, Starts};
+    let (tests, all) = all_programs();
+    let faults = |program: &PathBuf| -> (usize, Vec<String>) {
+        let graph = parts::analyze_repo(&[program.clone()], &Options::default()).expect("reads the program");
+        let starts = Starts::of(&graph);
+        let modules: Vec<(&str, &str)> = graph
+            .nodes
+            .iter()
+            .filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && !n.file.is_empty())
+            .map(|n| (n.id.as_str(), n.file.as_str()))
+            .collect();
+        let around = |id: &str| id.match_indices('.').map(|(i, _)| id[..i].to_string()).collect::<Vec<_>>();
+        let names: BTreeSet<String> = modules.iter().flat_map(|(id, _)| around(id).into_iter().chain([id.to_string()])).collect();
+        let by = |name: &str, id: &str| id == name || id.starts_with(&format!("{name}."));
+        let focus_of = |name: &String| -> Option<BTreeSet<String>> {
+            let files: BTreeSet<&str> = modules.iter().filter(|(id, _)| by(name, id)).map(|(_, f)| *f).collect();
+            if modules.iter().any(|(id, f)| files.contains(f) && !by(name, id)) {
+                return None;
+            }
+            match starts.at(&|f: &str| files.contains(f), files.len() == 1) {
+                Start::View(view) if !view.focus.is_empty() => Some(view.focus.into_iter().collect()),
+                _ => None,
+            }
+        };
+        let started: BTreeMap<String, BTreeSet<String>> = names.iter().filter_map(|n| Some((n.clone(), focus_of(n)?))).collect();
+        if started.is_empty() {
+            return (0, vec![]);
+        }
+        let args: Vec<&str> = ["--blocks"].into_iter().chain(started.keys().map(String::as_str)).collect();
+        let named = asked(program, &page(&graph).to_string(), None, &args);
+        let program = program.strip_prefix(&tests).unwrap().display();
+        let differ = started.iter().filter(|(name, focus)| **focus != named[*name].0);
+        let told = differ.map(|(name, f)| format!("{program}: the place of {name} starts at {f:?}, the name names {:?}", named[name].0));
+        (started.len(), told.collect())
+    };
+    let (next, found) = (AtomicUsize::new(0), Mutex::new((0, vec![])));
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                while let Some(program) = all.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let (places, told) = faults(program);
+                    let mut found = found.lock().unwrap();
+                    found.0 += places;
+                    found.1.extend(told);
+                }
+            });
+        }
+    });
+    let (places, mut fails) = found.into_inner().unwrap();
+    fails.sort();
+    assert!(places > 0, "no place of a program starts at a focus");
+    assert!(fails.is_empty(), "{} places start elsewhere than their names:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// Two readings of a program are drawn through one map (mathematics.md, "Yoneda: what changed"; #497): a comparison is one
+/// graph, the union of the two readings, and the marks of its picture are those of the direct arrows, never of how a reading
+/// folded. In the overview and in a focus on each package, closed and opened (`comparisonFaults`), a type stands in one box
+/// whichever reading holds it, at the home it has in the union, and a box and a line are in the readings whose arrows they
+/// stand for. The two readings are `plans/two-readings`, where a library's one type becomes two, a type goes, the users of a
+/// type move, a folder that is only made gets a file, a class gains a method and a base a class, and every program of the
+/// pairs written well and with the shortcut; each both ways, so that what comes in one goes in the other.
+#[test]
+fn two_readings_are_drawn_through_one_map() {
+    let (tests, all) = all_programs();
+    let mut asked_of = vec![];
+    for program in &all {
+        let folder = program.parent().unwrap();
+        let other = |a: &str, b: &str| (program.file_name().unwrap() == a && folder.join(b).is_dir()).then(|| folder.join(b));
+        if let Some(b) = other("before", "after").or_else(|| other("clean", "shortcut")) {
+            asked_of.extend([(program.clone(), b.clone()), (b, program.clone())]);
+        }
+    }
+    assert!(!asked_of.is_empty(), "no program has two readings");
+    let (next, fails) = (AtomicUsize::new(0), Mutex::new(vec![]));
+    std::thread::scope(|s| {
+        for _ in 0..std::thread::available_parallelism().map_or(4, |n| n.get()) {
+            s.spawn(|| {
+                while let Some((a, b)) = asked_of.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let name = |p: &Path| p.strip_prefix(&tests).unwrap().display().to_string();
+                    let said = asked(b, &compared(a, b), None, &["--compared"]);
+                    let found = said.into_values().flat_map(|(_, x)| x).map(|x| format!("{} to {}: {x}", name(a), name(b)));
+                    fails.lock().unwrap().extend(found);
+                }
+            });
+        }
+    });
+    let mut fails = fails.into_inner().unwrap();
+    fails.sort();
+    assert!(fails.is_empty(), "{} faults of the comparisons:\n{}", fails.len(), fails.join("\n"));
 }
 
 /// The files below a directory.
@@ -645,14 +761,15 @@ fn drawn_otherwise(repo: &Path, projects: &[&str]) -> Vec<String> {
     out
 }
 
-/// A part read alone and its fiber in the whole are one picture where the parts share no code (mathematics.md, "One fine
-/// plan, every picture its image", the focus; #497). So a folder draws the same boxes and lines wherever it is asked about:
-/// from the command line, which reads the project it lies in, and in the page of the whole repository, where the view names
-/// the part. Asked of every folder of each part of three repositories assembled from the pairs: of two Python projects, of
-/// a project in each of two languages, and of two whose web client requests the server's routes, an address in the world in
-/// both. Where they do share code the two differ, on both sides of the border: of a workspace of two crates, the one that
-/// uses the other's types reads them alone as a library's, and the one whose types are used does not know alone the class
-/// the other composes them into, whose family they are of in the whole.
+/// A part read alone draws its fiber in the whole where nothing the picture shows of it is known only through another part
+/// (mathematics.md, "One fine plan, every picture its image", the focus; #497). So a folder draws the same boxes and lines
+/// wherever it is asked about: from the command line, which reads the project it lies in, and in the page of the whole
+/// repository, where the view names the part. Asked of every folder of each part of three repositories assembled from the
+/// pairs: of two Python projects, of a project in each of two languages, and of two whose web client requests the server's
+/// routes, an address in the world in both. What is known only through another part makes the two differ, on both sides of
+/// the border: of a workspace of two crates, the one that uses the other's types reads them alone as a library's, and the
+/// one whose types are used does not know alone the class the other composes them into, whose family they are of in the
+/// whole.
 #[test]
 fn a_part_alone_draws_its_fiber_in_the_whole() {
     let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs");

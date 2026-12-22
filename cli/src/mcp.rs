@@ -325,19 +325,17 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
         }),
         "revelation" => Asked::of(text("path"), opts).and_then(|folder| {
             let repo = here(text("path"));
-            let told = folder.prophecies(opts)?.into_iter().map(|(g, stands)| {
-                let sealed = atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i));
-                atlas_engine::revelation::report(&g.root, &stands, &sealed)
-            });
-            Ok(told.collect::<Vec<_>>().join("\n"))
+            folder.told(opts, |g, stands| {
+                let sealed = atlas_engine::revelation::seals(stands, &|i| crate::shared::issue_state(&repo, i));
+                atlas_engine::revelation::report(&g.root, stands, &sealed)
+            })
         }),
         "seals" => Asked::of(text("path"), opts).and_then(|folder| {
             let repo = here(text("path"));
-            let told = folder.prophecies(opts)?.into_iter().map(|(g, stands)| {
-                let sealed = atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i));
+            folder.told(opts, |g, stands| {
+                let sealed = atlas_engine::revelation::seals(stands, &|i| crate::shared::issue_state(&repo, i));
                 atlas_engine::revelation::seals_report(&g.root, &sealed)
-            });
-            Ok(told.collect::<Vec<_>>().join("\n"))
+            })
         }),
         "unseal" => {
             let repo = here(text("path"));
@@ -655,9 +653,13 @@ impl Held {
 }
 
 impl Asked {
+    /// The folder at `path`, refused by its name where it is not there or the project's reading leaves it out.
     fn of(path: Option<&str>, opts: &Options) -> Result<Asked, String> {
         let (at, clone) = located(path)?;
-        let project = page::project_around(&at, opts).map_err(|e| format!("Could not read {}: {e}", at.display()))?;
+        if Repo::resolved(&at).is_none() {
+            return Err(format!("{} does not exist.", at.display()));
+        }
+        let project = page::project_around(&at, opts).map_err(|e| format!("{e:#}"))?;
         let whole = Repo::real(&project).starts_with(Repo::real(&at));
         Ok(Asked { at, project, whole, clone })
     }
@@ -713,6 +715,15 @@ impl Asked {
             Some((g, stands))
         });
         Ok(told.collect())
+    }
+
+    /// What `report` says of the prophecies that stand in the folder, part by part; where it holds no code, that there are none.
+    fn told(&self, opts: &Options, report: impl Fn(&Graph, &[Stand]) -> String) -> Result<String, String> {
+        let parts = self.prophecies(opts)?;
+        if parts.is_empty() {
+            return Ok(format!("{} holds no code, so no prophecy stands in it.", self.at.display()));
+        }
+        Ok(parts.iter().map(|(g, stands)| report(g, stands)).collect::<Vec<_>>().join("\n"))
     }
 
     /// What changed in the folder from revision `a` to revision `b`, or to the working tree when there is none.

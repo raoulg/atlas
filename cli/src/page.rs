@@ -241,15 +241,14 @@ impl<'g> Places<'g> {
     }
 
     /// Where the reading of `place` starts, a file or a folder as the file system resolves it. A folder without code
-    /// opens on the overview of the part it lies in, as one whose code runs nothing does.
+    /// opens on the overview of the part it lies in, as one whose code runs nothing does; most folders of a repository
+    /// hold none, so that is asked first.
     pub(crate) fn start(&self, place: &Path, file: bool) -> Start {
-        let inside = |f: &str| self.place(f).is_some_and(|f| f.starts_with(place));
-        match self.starts.at(&inside, file) {
-            Start::Overview if !file && !self.lies.keys().any(|f| inside(f)) => {
-                self.part_around(place).map_or(Start::Overview, |part| Start::View(Sight { part: Some(part), ..Sight::default() }))
-            }
-            start => start,
+        if !file && !self.lies.values().any(|f| f.starts_with(place)) {
+            let part = self.part_around(place).map(|part| Sight { part: Some(part), ..Sight::default() });
+            return part.map_or(Start::Overview, Start::View);
         }
+        self.starts.at(&|f| self.place(f).is_some_and(|f| f.starts_with(place)), file)
     }
 
     /// The part `place` lies in, by the innermost project around it: none in a program of one part, which is no part of

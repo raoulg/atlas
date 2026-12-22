@@ -97,15 +97,16 @@ pub struct Starts<'g> {
     g: &'g Graph,
     units: Units,
     /// The modules that hold code of the program's own, by their ids.
-    modules: BTreeMap<&'g str, Code<'g>>,
+    modules: BTreeMap<&'g str, Code>,
+    /// The file of each module of the program, with code in it or without.
+    files: HashMap<&'g str, &'g str>,
     /// The module of each function, and of each module that runs a body of its own.
     module_of: HashMap<&'g str, &'g str>,
     types: Families,
 }
 
 /// The code a module holds.
-struct Code<'g> {
-    file: &'g str,
+struct Code {
     /// It holds a function, or runs a body of its own: a box of the overview's plan.
     runs: bool,
     /// All that runs in it is test code.
@@ -140,14 +141,15 @@ impl<'g> Starts<'g> {
             if n.kind == NodeKind::Module && !runs {
                 continue;
             }
-            let code = modules.entry(module).or_insert(Code { file: &n.file, runs: false, test: true });
+            let code = modules.entry(module).or_insert(Code { runs: false, test: true });
             code.runs |= runs;
             code.test &= !runs || model::test_code(n, |id| nodes.get(id).copied());
         }
+        let files = g.nodes.iter().filter(|n| !n.library && n.kind == NodeKind::Module).map(|n| (n.id.as_str(), n.file.as_str())).collect();
         let bodies = g.nodes.iter().filter(|n| !n.library && matches!(n.kind, NodeKind::Module | NodeKind::Function | NodeKind::Method));
         let module_of =
             bodies.map(|n| (n.id.as_str(), if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() })).collect();
-        Starts { g, units: flow::units(g), modules, module_of, types: families::families(g) }
+        Starts { g, units: flow::units(g), modules, files, module_of, types: families::families(g) }
     }
 
     /// Where the reading of the place whose files `inside` holds starts. A folder and a file alike open on the module their
@@ -199,20 +201,28 @@ impl<'g> Starts<'g> {
         self.units.tops.iter().find(|(p, _)| p == part).map_or(&[], |(_, tops)| tops)
     }
 
-    /// The coarsest blocks of `part` that lie wholly inside a place: each module of it that holds code and whose file
-    /// `inside` holds lies in one of them, and none of them holds a module outside it.
+    /// The coarsest blocks of `part` with code that lie wholly inside a place (`lies_in`): each module of it that holds code
+    /// and whose file `inside` holds lies in one of them.
     fn blocks(&self, part: &str, inside: &dyn Fn(&str) -> bool) -> Vec<String> {
         let mut out = vec![];
         let mut open: Vec<&String> = self.tops(part).iter().rev().collect();
         while let Some(u) = open.pop() {
-            let code = self.code(u);
-            if !code.is_empty() && code.iter().all(|c| inside(c.file)) {
-                out.push(u.clone());
-            } else if !code.is_empty() {
+            if !self.lies_in(u, inside) {
                 open.extend(self.units.kids.get(u).into_iter().flatten().rev());
+            } else if !self.code(u).is_empty() {
+                out.push(u.clone());
             }
         }
         out
+    }
+
+    /// Whether the block `u` lies wholly inside a place: where each block it is made of does, and one made of no other where
+    /// the file of its module does. A module without code is a block too, so a module beside one is not all of its package.
+    fn lies_in(&self, u: &str, inside: &dyn Fn(&str) -> bool) -> bool {
+        match self.units.kids.get(u) {
+            Some(kids) => kids.iter().all(|k| self.lies_in(k, inside)),
+            None => self.files.get(own_module(u)).is_some_and(|f| inside(f)),
+        }
     }
 
     /// The module the page finds the block `u` by: the one it is named by, or, for a folder that is none, the first in it.
@@ -225,7 +235,7 @@ impl<'g> Starts<'g> {
 
     /// The code of the block `u`, module by module: of the package itself, and, but for a package's own code (`pkg$`), of
     /// every module below it.
-    fn code(&self, u: &str) -> Vec<&Code<'g>> {
+    fn code(&self, u: &str) -> Vec<&Code> {
         let own = self.modules.get(own_module(u));
         let below = format!("{u}.");
         let from = self.modules.range::<str, _>((Bound::Included(below.as_str()), Bound::Unbounded));
