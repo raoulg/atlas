@@ -1188,8 +1188,10 @@ fn rows(section: &str) -> Vec<Vec<String>> {
 /// The text says the numbers and the names the data has, and no other, whatever words it puts around them. Every block stands in
 /// its place in the order; with what it is for, how much of it the others use, and the names it offers, those left out as
 /// a count, the entries by their number, the kinds of places, and each block it uses with how often. Of more blocks than a
-/// reader oversees, each stands on a line with what it is for and how much of it is used. Every cycle is said with its links,
-/// each with its number, its two pieces and where it is written. The diagram draws the same blocks, lines and links.
+/// reader oversees, each stands on a line with how often the others use it, which is all of its interface, how many of its
+/// functions they run, where it holds any, and what it is for: a block of types or of constants is used as much as another.
+/// Every cycle is said with its links, each with its number, its two pieces and where it is written. The diagram draws the same
+/// blocks, lines and links.
 fn says_the_outline(o: &Outline) -> Result<(), String> {
     let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
     let wrong = |what: String| Err(format!("{what}:\n{text}"));
@@ -1200,10 +1202,14 @@ fn says_the_outline(o: &Outline) -> Result<(), String> {
         let on_a_line = brief && !b.rest;
         let head = format!("{}{}", if on_a_line { "\n  " } else { "\n\n" }, b.name);
         let used = format!("{} of {}", b.open.used, b.open.of);
+        let uses: usize = b.interface.iter().map(|n| n.uses).sum();
         let after = |i: usize| {
             let rest = text[i + head.len()..].split('\n').next().unwrap_or_default();
             if on_a_line {
-                rest.starts_with("  ") && rest.trim_start().starts_with(&used)
+                let numbers = rest.strip_suffix(&b.doc).unwrap_or(rest).split(|c: char| !c.is_ascii_digit()).filter(|n| !n.is_empty());
+                let said: Vec<usize> = numbers.filter_map(|n| n.parse().ok()).collect();
+                let has = [uses, b.open.used, b.open.of];
+                rest.starts_with("  ") && said == has[..if b.open.of > 0 { 3 } else { 1 }]
             } else {
                 rest.is_empty() || rest.starts_with(" · ")
             }

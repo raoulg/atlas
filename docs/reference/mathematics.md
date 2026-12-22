@@ -1942,6 +1942,10 @@ no level of the program puts in one: a path out of the place into one package ou
 cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle. It is named by
 the packages in it that have a line to a block or from one, which is again a quotient of the same uses: by those packages,
 with the blocks taken as one.
+
+Of more than fifteen blocks, which is no longer one look, the text keeps two numbers of each block (Interface of a block):
+how often the others use it, the sum over its interface, and its openness. The second alone does not tell a block in use from
+one that is not: a block of types or of constants holds no function another block runs, and may be what every block uses.
 **Where.** `outline.rs`: `Outline::of` of a set of `Blocks`, which one constructor makes a map; `Pieces`, the finest cut there
 is, `Pieces::by`, its quotient, and `Pieces::beside`, what names the rest; `Hierarchy`, the blocks a program has.
 `atlas-code outline` and the MCP tool `outline` give it as text, as data and as a
