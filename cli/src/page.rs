@@ -55,7 +55,7 @@ struct Since {
 /// Where the files of a graph lie in the tree of its repository: a reading of a revision or of a vision is read from a
 /// directory of its own (`changes::Laid`), and its files are places of the tree all the same.
 #[derive(Default)]
-struct Tree {
+pub(crate) struct Tree {
     /// Each directory a reading was read from, with the directory of the tree it stands for.
     read_from: Vec<(PathBuf, PathBuf)>,
 }

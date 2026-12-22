@@ -190,3 +190,165 @@ fn invalid_utf8_line_gets_a_parse_error_and_the_next_line_is_read() {
     assert_eq!(replies[0]["error"]["code"], -32700);
     assert_eq!(replies[1], json!({ "jsonrpc": "2.0", "id": 1, "result": {} }));
 }
+
+/// `look` takes the view `view` takes, so it names each part of one that `view` names: a part an agent reads of in the one
+/// tool it can give the other.
+#[test]
+fn look_names_what_a_view_opens_as_view_does() {
+    use atlas_engine::sight::{Opened, Sight};
+    // the parts a view has, as the reader of one says them when it is handed another
+    let expected = |said: String| -> Vec<String> { said.split('`').skip(3).step_by(2).map(str::to_string).collect() };
+    let mut parts = expected(serde_json::from_value::<Sight>(json!({ "no part": 1 })).unwrap_err().to_string());
+    parts.extend(expected(serde_json::from_value::<Opened>(json!({ "no part": 1 })).unwrap_err().to_string()));
+    let replies = session(&[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" })]);
+    let says = |tool: &str, part: &str| {
+        let tool = replies[0]["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == tool).unwrap();
+        let said = tool["description"].as_str().unwrap();
+        said.contains(&format!("`{part}`")) || said.contains(&format!("`open.{part}`"))
+    };
+    let named: Vec<&String> = parts.iter().filter(|p| says("view", p)).collect();
+    assert!(named.iter().any(|p| *p == "libraries") && named.len() > 10, "{named:?} of {parts:?}");
+    let missing: Vec<&&String> = named.iter().filter(|p| !says("look", p)).collect();
+    assert!(missing.is_empty(), "`look` does not name {missing:?}");
+}
+
+/// The one project the page at `out` holds.
+fn drawn(out: &std::path::Path) -> Value {
+    let page = std::fs::read_to_string(out).unwrap();
+    let data = &page[page.find("window.DATA = ").expect("the page holds its data") + 14..];
+    let data: Value = serde_json::Deserializer::from_str(data).into_iter().next().unwrap().unwrap();
+    data["projects"].as_object().unwrap().values().next().unwrap().clone()
+}
+
+/// The folders of a program, from its root, each around a file of its code.
+fn folders_of(program: &Value, root: &std::path::Path) -> std::collections::BTreeSet<std::path::PathBuf> {
+    let files = program["nodes"].as_array().unwrap().iter().filter(|n| n["library"] != true).filter_map(|n| n["file"].as_str());
+    let below = files.filter_map(|f| std::path::Path::new(f).strip_prefix(root).ok());
+    below.flat_map(|f| f.ancestors().skip(1).map(std::path::Path::to_path_buf).collect::<Vec<_>>()).collect()
+}
+
+/// The tools that take a folder read one program, the one `view` draws of it, and answer about what the folder holds:
+/// `routes` the routes that start in it and `check` the findings that stand in it, as each is said of the whole program.
+/// So an id either gives is one `view` opens on, asked of the same folder. Asked of every folder of a program, the folder
+/// of its package among them, whose modules go by the names the program gives them.
+#[test]
+fn what_a_tool_says_of_a_folder_is_what_the_program_says_there() {
+    let out = std::env::temp_dir().join(format!("atlas-mcp-folders-{}.html", std::process::id()));
+    let subjects = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/tests"));
+    for subject in ["fixture", "pairs/folders/python/clean", "pairs/folders/typescript/clean"] {
+        let root = std::fs::canonicalize(subjects.join(subject)).unwrap();
+        let view = |id: u64, folder: &std::path::Path, view: Value| {
+            call(id, "view", json!({ "path": root.join(folder), "view": view, "out": out }))
+        };
+        assert_ne!(session(&[view(1, std::path::Path::new(""), json!({}))])[0]["result"]["isError"], true);
+        let program = drawn(&out);
+        let files: std::collections::HashMap<&str, &std::path::Path> = program["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|n| Some((n["id"].as_str()?, std::path::Path::new(n["file"].as_str()?))))
+            .collect();
+        // the ids `routes` lists, and the findings `check` gives, of a folder
+        let folders: Vec<std::path::PathBuf> = folders_of(&program, &root).into_iter().collect();
+        let asked: Vec<Value> = folders
+            .iter()
+            .flat_map(|f| {
+                [call(1, "routes", json!({ "path": root.join(f) })), call(2, "check", json!({ "path": root.join(f), "json": true }))]
+            })
+            .collect();
+        let replies = session(&asked);
+        let routes = |i: usize| -> std::collections::BTreeSet<String> {
+            text(&replies[2 * i]).lines().filter_map(|l| Some(l.strip_suffix(')')?.rsplit_once("  (")?.1.to_string())).collect()
+        };
+        let findings = |i: usize| -> Vec<Value> {
+            let said = text(&replies[2 * i + 1]);
+            let doc: Value = serde_json::from_str(said).unwrap_or_else(|e| panic!("{subject}/{}: {e}: {said}", folders[i].display()));
+            doc["parts"].as_array().unwrap().iter().flat_map(|p| p["findings"].as_array().unwrap().clone()).collect()
+        };
+        let whole = folders.iter().position(|f| f.as_os_str().is_empty()).unwrap();
+        assert!(folders.len() > 2 && !routes(whole).is_empty(), "{subject}: {folders:?}");
+        for (i, folder) in folders.iter().enumerate() {
+            let here = |id: &str| files.get(id).is_some_and(|f| f.starts_with(root.join(folder)));
+            let want: std::collections::BTreeSet<String> = routes(whole).into_iter().filter(|id| here(id)).collect();
+            assert_eq!(routes(i), want, "{subject}/{}: the routes that start in it", folder.display());
+            let want: Vec<Value> = findings(whole).into_iter().filter(|f| here(f["node"].as_str().unwrap())).collect();
+            assert_eq!(findings(i), want, "{subject}/{}: the findings that stand in it", folder.display());
+            let mut ids = routes(i);
+            ids.extend(findings(i).iter().map(|f| f["node"].as_str().unwrap().to_string()));
+            // one of each folder is enough: `view` finds every id in the one graph it reads
+            for id in ids.iter().take(1) {
+                let said = session(&[view(1, folder, json!({ "route": id }))]);
+                assert_ne!(said[0]["result"]["isError"], true, "{subject}/{}: {id}: {}", folder.display(), text(&said[0]));
+                assert_eq!(drawn(&out)["view"]["route"], json!(id), "{subject}/{}", folder.display());
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&out);
+}
+
+/// A view names its route by an id of the program it is of: one the program does not have is refused by name, with where
+/// the ids are listed, and no page is written, for a page would show the overview in its place. Asked of the program and
+/// of a folder of it alike.
+#[test]
+fn a_view_of_a_route_the_program_does_not_have_is_refused_by_name() {
+    let out = std::env::temp_dir().join(format!("atlas-mcp-nowhere-{}.html", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    for folder in ["engine/tests/fixture", "engine/tests/fixture/src/fixture"] {
+        let said = session(&[call(1, "view", json!({ "path": folder, "view": { "route": "cli.nowhere" }, "out": out }))]);
+        assert_eq!(said[0]["result"]["isError"], true, "{folder}: {}", text(&said[0]));
+        assert!(text(&said[0]).contains("`cli.nowhere`") && text(&said[0]).contains("`routes`"), "{folder}: {}", text(&said[0]));
+        assert!(!out.exists(), "{folder}: no page of another view is written");
+    }
+}
+
+/// So do the tools that tell the prophecies and what an edit changed: `revelation` and `seals` list the prophecies that
+/// stand in the folder, by the names the program gives them and with the built code that leans on them wherever it stands,
+/// and `changes` lists the routes that start in the folder or run a step that changed in it, and no finding or step of
+/// another folder. A prophecy and a step in each of two folders tell one folder from the other.
+#[test]
+fn prophecies_and_changes_are_told_of_the_folder_in_the_words_of_the_program() {
+    let repo = std::env::temp_dir().join(format!("atlas-mcp-shop-{}", std::process::id())).join("shop");
+    let _ = std::fs::remove_dir_all(&repo);
+    let write = |file: &str, text: &str| {
+        let file = repo.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    write("pyproject.toml", "[project]\nname = \"shop\"\nversion = \"0.1.0\"\n");
+    write("src/shop/__init__.py", "def prophecy(**_):\n    return lambda item: item\n");
+    write("src/shop/stock/__init__.py", "");
+    write("src/shop/stock/count.py", "def count(shelf: str) -> int:\n    return len(shelf)\n");
+    write("src/shop/stock/plan.py", "from shop import prophecy\n\n\n@prophecy(sealed=\"#1\")\ndef order(n: int) -> int: ...\n");
+    write("src/shop/sales/__init__.py", "");
+    write("src/shop/sales/price.py", "def price(n: int) -> int:\n    return n * 2\n");
+    write("src/shop/sales/plan.py", "from shop import prophecy\n\n\n@prophecy(sealed=\"#2\")\ndef rebate(n: int) -> int: ...\n");
+    let main = "from shop.sales.price import price\nfrom shop.stock.count import count\nfrom shop.stock.plan import order\n\n\ndef main() -> None:\n    print(price(count(\"ab\")), order(1))\n\n\nif __name__ == \"__main__\":\n    main()\n";
+    write("tools/day.py", main);
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        git.arg("-C").arg(&repo).args(["-c", "user.name=atlas", "-c", "user.email=atlas@example.org", "-c", "commit.gpgsign=false"]);
+        assert!(git.args(args).status().unwrap().success());
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "shop"]);
+    write("src/shop/stock/count.py", "def count(shelf: str, full: bool = False) -> int:\n    return len(shelf)\n");
+
+    let tools = ["revelation", "seals", "changes"];
+    let ask = |folder: &str| {
+        let asked: Vec<Value> = tools.iter().map(|t| call(1, t, json!({ "path": repo.join(folder) }))).collect();
+        session(&asked).iter().map(|r| text(r).to_string()).collect::<Vec<_>>()
+    };
+    let (whole, stock, sales) = (ask(""), ask("src/shop/stock"), ask("src/shop/sales"));
+    for (i, tool) in tools.iter().enumerate() {
+        let (own, other) =
+            if *tool == "changes" { ("stock.count.count", "sales") } else { ("src/shop/stock/plan.py", "src/shop/sales/plan.py") };
+        assert!(whole[i].contains(own), "{tool} of the program: {}", whole[i]);
+        assert!(stock[i].contains(own), "{tool} of the folder it stands in, in the same words: {}", stock[i]);
+        assert!(!stock[i].contains(other) && !sales[i].contains(own), "{tool} of the other folder: {}\n{}", stock[i], sales[i]);
+    }
+    // what leans on a prophecy may stand outside its folder
+    let leans = |said: &str| said.lines().any(|l| l.contains("main"));
+    assert!(leans(&whole[0]) && leans(&stock[0]) && !leans(&sales[0]), "{}\n{}\n{}", whole[0], stock[0], sales[0]);
+    let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+}

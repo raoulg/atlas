@@ -4,15 +4,21 @@
 //! The protocol is JSON-RPC 2.0, one message per line on stdin and stdout: `initialize`,
 //! `ping`, `tools/list` and `tools/call`. A notification gets no answer.
 
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
+use atlas_engine::changes::{self, Changes};
 use atlas_engine::principles::Principle;
+use atlas_engine::repo::Repo;
+use atlas_engine::revelation::Stand;
 use atlas_engine::sight::Sight;
 use atlas_engine::{principles, remote, story, Graph, Options};
 use serde::Deserialize;
 use serde_json::{json, Value};
+
+use crate::page::{self, Tree};
 
 /// Protocol versions this server speaks; a client asking for one gets it, else the newest.
 const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -111,7 +117,7 @@ fn initialize(params: &Value) -> Value {
 }
 
 fn tools() -> Value {
-    let path = json!({ "type": "string", "description": "The repository: its root, a package directory, or a git URL (a `…/tree/<ref>/<folder>` URL names one folder). Default: the directory the server runs in." });
+    let path = json!({ "type": "string", "description": "The repository: its root, a folder in it, or a git URL (a `…/tree/<ref>/<folder>` URL names one folder). A folder is read with the project around it, so its ids are the program's, and the answer is about what the folder holds. Default: the directory the server runs in." });
     let read_only = json!({ "readOnlyHint": true, "openWorldHint": false });
     let local = json!({ "type": "string", "description": "The repository `atlas-code serve` serves: its root or a directory in it. Default: the directory the server runs in." });
     json!([
@@ -219,7 +225,7 @@ fn tools() -> Value {
         },
         {
             "name": "look",
-            "description": "Point the page of `atlas-code serve` at something: \"look here, this box\". Give a view to go to (JSON as `view` takes it: `route`, `open.functions`, `kind`, `part`, `focus`, `tests`, `compact`, the opened `parts`, `units`, `families`, `places`), a box or a line to point at, or both. The open page goes there within a second, selects what it points at and makes it light up.",
+            "description": "Point the page of `atlas-code serve` at something: \"look here, this box\". Give a view to go to (JSON as `view` takes it: `route`, `open.functions`, `kind`, `part`, `focus`, `tests`, `errors`, `receivers`, `compact`, the opened `parts`, `units`, `families`, `places`, `classes`, `bases`, `flat`, `libraries`), a box or a line to point at, or both. The open page goes there within a second, selects what it points at and makes it light up.",
             "inputSchema": { "type": "object", "properties": {
                 "path": local,
                 "view": { "type": "object", "description": "The view, e.g. `{\"route\": \"pkg.cli.build\", \"open\": {\"functions\": [\"pkg.build.Pipeline.run\"]}}`. Without it the page keeps its view." },
@@ -286,18 +292,24 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
             let id = text("principle").unwrap_or("");
             Principle::parse(id).and_then(principles::explain).map(str::to_string).ok_or_else(|| unknown_principle(id))
         }
-        "check" => parts_of(text("path"), opts).and_then(|gs| {
+        "check" => Asked::of(text("path"), opts).and_then(|folder| {
+            let gs = folder.parts(opts)?;
             let asked: Vec<Principle> = match text("principle") {
                 None => Principle::ALL.to_vec(),
                 Some(id) => vec![Principle::parse(id).ok_or_else(|| unknown_principle(id))?],
             };
             let found: Vec<Vec<principles::Finding>> = atlas_engine::aside::check_all(&gs);
             // whether a decision sets anything aside is asked of every finding, whichever are shown
-            let stale = atlas_engine::aside::stale(&gs.iter().zip(&found).map(|(g, f)| (g, f.as_slice())).collect::<Vec<_>>());
+            let mut stale = atlas_engine::aside::stale(&gs.iter().zip(&found).map(|(g, f)| (g, f.as_slice())).collect::<Vec<_>>());
+            stale.retain(|s| gs.iter().any(|g| folder.holds_line(g, &s.at)));
             let parts: Vec<(String, Vec<principles::Finding>)> = gs
                 .iter()
                 .zip(found)
-                .map(|(g, f)| (g.root.clone(), f.into_iter().filter(|f| asked.contains(&f.principle)).collect()))
+                .filter_map(|(g, found)| {
+                    let held = folder.held(g)?;
+                    let here = found.into_iter().filter(|f| asked.contains(&f.principle) && held.has(&f.node));
+                    Some((g.root.clone(), here.collect()))
+                })
                 .collect();
             if args.get("json").and_then(Value::as_bool) == Some(true) {
                 let reports: Vec<Value> = parts.iter().map(|(root, findings)| json!({ "root": root, "findings": findings })).collect();
@@ -311,29 +323,21 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
             let counted: Vec<(&str, &[principles::Finding])> = parts.iter().map(|(r, f)| (r.as_str(), f.as_slice())).collect();
             Ok(reports.join("\n") + &principles::summary(&counted, &asked, &look) + &atlas_engine::aside::report(&stale, &look))
         }),
-        "revelation" => parts_of(text("path"), opts).map(|gs| {
+        "revelation" => Asked::of(text("path"), opts).and_then(|folder| {
             let repo = here(text("path"));
-            gs.iter()
-                .map(|g| {
-                    let stands = atlas_engine::revelation::revelation(g);
-                    let sealed = atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i));
-                    atlas_engine::revelation::report(&g.root, &stands, &sealed)
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+            let told = folder.prophecies(opts)?.into_iter().map(|(g, stands)| {
+                let sealed = atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i));
+                atlas_engine::revelation::report(&g.root, &stands, &sealed)
+            });
+            Ok(told.collect::<Vec<_>>().join("\n"))
         }),
-        "seals" => parts_of(text("path"), opts).map(|gs| {
+        "seals" => Asked::of(text("path"), opts).and_then(|folder| {
             let repo = here(text("path"));
-            gs.iter()
-                .map(|g| {
-                    let stands = atlas_engine::revelation::revelation(g);
-                    atlas_engine::revelation::seals_report(
-                        &g.root,
-                        &atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i)),
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n")
+            let told = folder.prophecies(opts)?.into_iter().map(|(g, stands)| {
+                let sealed = atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i));
+                atlas_engine::revelation::seals_report(&g.root, &sealed)
+            });
+            Ok(told.collect::<Vec<_>>().join("\n"))
         }),
         "unseal" => {
             let repo = here(text("path"));
@@ -348,16 +352,15 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
                     "`unseal` takes the `ids` of the prophecies to break, or `closed` for every seal whose issue is closed.".into()
                 ));
             }
-            let gs = match parts_of(text("path"), opts) {
-                Ok(gs) => gs,
+            let parts = match Asked::of(text("path"), opts).and_then(|folder| folder.prophecies(opts)) {
+                Ok(parts) => parts,
                 Err(e) => return Some(Err(e)),
             };
             let mut broken = vec![];
-            for g in &gs {
-                let stands = atlas_engine::revelation::revelation(g);
+            for (g, stands) in &parts {
                 let mut ids: Vec<String> = named.iter().filter(|n| g.node(n).is_some()).cloned().collect();
                 if closed {
-                    let sealed = atlas_engine::revelation::seals(&stands, &|i| crate::shared::issue_state(&repo, i));
+                    let sealed = atlas_engine::revelation::seals(stands, &|i| crate::shared::issue_state(&repo, i));
                     ids.extend(sealed.iter().filter(|s| s.can_be_broken()).map(|s| s.id.clone()));
                 }
                 if ids.is_empty() {
@@ -367,7 +370,7 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
                     Ok(f) => f,
                     Err(e) => return Some(Err(format!("{e}"))),
                 };
-                if let Err(e) = crate::shared::write_files(std::path::Path::new(&g.project_root), &files) {
+                if let Err(e) = crate::shared::write_files(Path::new(&g.project_root), &files) {
                     return Some(Err(format!("Could not write the files: {e}")));
                 }
                 broken.extend(ids);
@@ -378,22 +381,28 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
                 Ok(format!("Seals broken: {}. The files are left for you to commit; sketch the shape now.", broken.join(", ")))
             }
         }
-        "routes" => graph(text("path"), opts).map(|g| {
-            let rows: Vec<String> =
-                story::entries(&g).into_iter().map(|(k, label, id)| format!("{:<8} {label}  ({id})", story::kind_label(k))).collect();
-            if rows.is_empty() {
+        "routes" => Asked::of(text("path"), opts).and_then(|folder| {
+            let g = folder.graph(opts)?;
+            let held = folder.held(&g);
+            let here = |id: &str| held.as_ref().is_some_and(|h| h.has(id));
+            let rows: Vec<String> = story::entries(&g)
+                .into_iter()
+                .filter(|(_, _, id)| here(id))
+                .map(|(k, label, id)| format!("{:<8} {label}  ({id})", story::kind_label(k)))
+                .collect();
+            Ok(if rows.is_empty() {
                 "No entry points found: no CLI command, script, export, MCP tool or test.".into()
             } else {
                 rows.join("\n")
-            }
+            })
         }),
-        "changes" => {
-            let repo = PathBuf::from(text("path").unwrap_or("."));
+        "changes" => Asked::of(text("path"), opts).and_then(|folder| {
             let rev = text("rev").unwrap_or("HEAD");
-            atlas_engine::changes::compare(&repo, rev, text("until"), opts)
+            folder
+                .changes(rev, text("until"), opts)
                 .map(|c| atlas_engine::changes::report(&c))
-                .map_err(|e| format!("Could not compare {} with {rev}: {e}", repo.display()))
-        }
+                .map_err(|e| format!("Could not compare {} with {rev}: {e}", folder.at.display()))
+        }),
         "view" => sight(args).and_then(|sight| view(text("path"), sight, text("out"), opts)),
         "shown" => Ok(shown(&here(text("path")))),
         "look" => sight(args).and_then(|view| {
@@ -498,11 +507,11 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
         },
         #[cfg(test)]
         "panic" => panic!("a tool made to panic"),
-        "choices" => graph(text("path"), opts).and_then(|g| {
+        "choices" => Asked::of(text("path"), opts).and_then(|folder| folder.graph(opts)).and_then(|g| {
             let entry = text("entry").unwrap_or("");
             story::choices(&g, entry).ok_or_else(|| format!("No route `{entry}` in {}; `routes` lists them.", g.root))
         }),
-        "route" => graph(text("path"), opts).and_then(|g| {
+        "route" => Asked::of(text("path"), opts).and_then(|folder| folder.graph(opts)).and_then(|g| {
             let entry = text("entry").unwrap_or("");
             let depth = args.get("depth").and_then(Value::as_u64).unwrap_or(2) as usize;
             story::route(&g, entry, depth).ok_or_else(|| format!("No route `{entry}` in {}; `routes` lists them.", g.root))
@@ -519,19 +528,20 @@ fn sight(args: &Value) -> Result<Option<Sight>, String> {
 }
 
 /// The page of the repository at `path` in `sight`, written to `out`, else to `.atlas/<project>.view.html`
-/// at the top of the git repository it is in.
+/// at the top of the git repository it is in. A sight of a route the program does not have is refused: there is no
+/// picture of it.
 fn view(path: Option<&str>, sight: Option<Sight>, out: Option<&str>, opts: &Options) -> Result<String, String> {
-    let (repo, clone) = located(path)?;
-    let read = crate::page::project_around(&repo, opts)
-        .and_then(|project| crate::page::reading(&[project], opts, None, None))
-        .map_err(|e| format!("Could not read {}: {e}", repo.display()))?;
+    let folder = Asked::of(path, opts)?;
+    let read = folder.read(|project| page::reading(project, opts, None, None))?;
     let findings = read.findings();
     let (graph, compared) = read.drawn();
+    if let Some(route) = sight.as_ref().and_then(|s| s.route.as_deref()).filter(|r| graph.node(r).is_none()) {
+        return Err(format!("No route `{route}` in {}; `routes` lists them.", graph.root));
+    }
     let flow = atlas_engine::flow::of(&graph);
-    let opens = crate::page::Opens::at(&graph, compared.as_ref(), std::slice::from_ref(&repo), sight, None);
-    let html =
-        crate::page::Html::of(&graph, &flow, &findings, compared.as_ref(), &opens).map_err(|e| format!("Could not draw the page: {e}"))?;
-    let home = clone.is_none().then_some(repo.as_path());
+    let opens = page::Opens::at(&graph, compared.as_ref(), std::slice::from_ref(&folder.at), sight, None);
+    let html = page::Html::of(&graph, &flow, &findings, compared.as_ref(), &opens).map_err(|e| format!("Could not draw the page: {e}"))?;
+    let home = folder.clone.is_none().then_some(folder.at.as_path());
     let out = out.map(PathBuf::from).unwrap_or_else(|| crate::home::made(home, &format!("{}.view.html", graph.root)));
     html.write(&out).map_err(|e| format!("Could not write the page: {e:#}"))?;
     Ok(format!(
@@ -546,7 +556,7 @@ fn here(path: Option<&str>) -> PathBuf {
 }
 
 /// What the page says it shows, as text: the view, the selected box, the boxes and the lines.
-fn shown(repo: &std::path::Path) -> String {
+fn shown(repo: &Path) -> String {
     let Some(s) = crate::shared::shown(repo) else {
         return "No page has said what it shows: run `atlas-code serve` in the repository and open it.".into();
     };
@@ -575,7 +585,7 @@ fn shown(repo: &std::path::Path) -> String {
 
 /// The notes an agent has not resolved, each with the link to its place, then those resolved while
 /// the page is served, as text.
-fn notes(repo: &std::path::Path, all: &[crate::shared::Note]) -> String {
+fn notes(repo: &Path, all: &[crate::shared::Note]) -> String {
     use crate::shared::State;
     let url = crate::shared::serving(repo);
     let place = |n: &crate::shared::Note| url.as_deref().map_or(String::new(), |u| format!("\n  Its place: {}", crate::shared::link(u, n)));
@@ -619,15 +629,103 @@ fn located(path: Option<&str>) -> Result<(PathBuf, Option<remote::Clone>), Strin
     }
 }
 
-fn graph(path: Option<&str>, opts: &Options) -> Result<Graph, String> {
-    let (repo, _clone) = located(path)?;
-    atlas_engine::parts::analyze_repo(&[repo.clone()], opts).map_err(|e| format!("Could not read {}: {e}", repo.display()))
+/// The folder a tool is asked about, and the project read for it (`page::project_around`): each tool reads the program
+/// `view` draws, so an id one of them gives is an id of all, and answers about what the folder holds of it.
+struct Asked {
+    at: PathBuf,
+    project: PathBuf,
+    /// Whether the folder holds the project, and so all of the program, what lies in no file among it.
+    whole: bool,
+    clone: Option<remote::Clone>,
 }
 
-/// Each part's own graph, checked in its own language.
-fn parts_of(path: Option<&str>, opts: &Options) -> Result<Vec<Graph>, String> {
-    let (repo, _clone) = located(path)?;
-    atlas_engine::parts::analyze_parts(&[repo.clone()], opts).map_err(|e| format!("Could not read {}: {e}", repo.display()))
+/// What a folder holds of a graph: all of it, or the nodes in its files and the places they touch, by id.
+enum Held {
+    All,
+    These(HashSet<String>),
+}
+
+impl Held {
+    fn has(&self, id: &str) -> bool {
+        match self {
+            Held::All => true,
+            Held::These(ids) => ids.contains(id),
+        }
+    }
+}
+
+impl Asked {
+    fn of(path: Option<&str>, opts: &Options) -> Result<Asked, String> {
+        let (at, clone) = located(path)?;
+        let project = page::project_around(&at, opts).map_err(|e| format!("Could not read {}: {e}", at.display()))?;
+        let whole = Repo::real(&project).starts_with(Repo::real(&at));
+        Ok(Asked { at, project, whole, clone })
+    }
+
+    fn read<T>(&self, read: impl FnOnce(&[PathBuf]) -> Result<T>) -> Result<T, String> {
+        read(std::slice::from_ref(&self.project)).map_err(|e| format!("Could not read {}: {e}", self.at.display()))
+    }
+
+    /// The program as one graph.
+    fn graph(&self, opts: &Options) -> Result<Graph, String> {
+        self.read(|project| atlas_engine::parts::analyze_repo(project, opts))
+    }
+
+    /// Each part's own graph, checked in its own language.
+    fn parts(&self, opts: &Options) -> Result<Vec<Graph>, String> {
+        self.read(|project| atlas_engine::parts::analyze_parts(project, opts))
+    }
+
+    /// What the folder holds of `g`; none where it holds nothing of it.
+    fn held(&self, g: &Graph) -> Option<Held> {
+        if self.whole {
+            return Some(Held::All);
+        }
+        let ids = self.ids(g, &Tree::default());
+        (!ids.is_empty()).then_some(Held::These(ids))
+    }
+
+    /// The nodes of `g` whose file lies in the folder, and the places they touch, by id; `tree` says where a file lies.
+    fn ids(&self, g: &Graph, tree: &Tree) -> HashSet<String> {
+        let folder = Repo::real(&self.at);
+        let mut inside: HashMap<&str, bool> = HashMap::new();
+        let mut ids = HashSet::new();
+        for n in g.nodes.iter().filter(|n| !n.library && !n.file.is_empty()) {
+            if *inside.entry(n.file.as_str()).or_insert_with(|| tree.place(&n.file).starts_with(&folder)) {
+                ids.insert(n.id.clone());
+                ids.extend(n.touches.iter().chain(&n.instead).map(|t| t.drawn().place.id));
+            }
+        }
+        ids
+    }
+
+    /// Whether the folder holds a line of `g`, written `file:line` from its project root.
+    fn holds_line(&self, g: &Graph, at: &str) -> bool {
+        let file = at.rsplit_once(':').map_or(at, |(file, _)| file);
+        self.whole || Repo::real(&Path::new(&g.project_root).join(file)).starts_with(Repo::real(&self.at))
+    }
+
+    /// The parts with code in the folder, each with the prophecies that stand in it, as they stand in the whole program.
+    fn prophecies(&self, opts: &Options) -> Result<Vec<(Graph, Vec<Stand>)>, String> {
+        let told = self.parts(opts)?.into_iter().filter_map(|g| {
+            let held = self.held(&g)?;
+            let stands = atlas_engine::revelation::revelation(&g).into_iter().filter(|s| held.has(&s.id)).collect();
+            Some((g, stands))
+        });
+        Ok(told.collect())
+    }
+
+    /// What changed in the folder from revision `a` to revision `b`, or to the working tree when there is none.
+    fn changes(&self, a: &str, b: Option<&str>, opts: &Options) -> Result<Changes> {
+        let (before, after) = (changes::laid_at(&self.project, Some(a), opts)?, changes::laid_at(&self.project, b, opts)?);
+        let changed = changes::between(a, b, &before.parts, &after.parts);
+        if self.whole {
+            return Ok(changed);
+        }
+        let tree = Tree::of(&self.project, &[&before, &after]);
+        let held: HashSet<String> = before.parts.iter().chain(&after.parts).flat_map(|g| self.ids(g, &tree)).collect();
+        Ok(changed.within(&|id| held.contains(id)))
+    }
 }
 
 fn unknown_principle(id: &str) -> String {
