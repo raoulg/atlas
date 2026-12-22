@@ -1,0 +1,11 @@
+// The orders a day of sales asks for.
+
+import type { Order, Receipt, Shelf } from "./model.js";
+import { taken } from "./count.js";
+import { low, order } from "./order.js";
+
+export function restock(shelves: Shelf[], receipts: Receipt[], today: Date): Order[] {
+  const sold = receipts.flatMap((receipt) => receipt.items).map((item) => item.name);
+  const left = shelves.map((shelf) => taken(shelf, sold.filter((name) => name === shelf.item.name).length, today));
+  return low(left, 5).map((shelf) => order(shelf, 20, today));
+}

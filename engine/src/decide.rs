@@ -28,7 +28,7 @@ pub fn prophetize(
 ) -> anyhow::Result<Prophetized> {
     use anyhow::bail;
     let before = crate::parts::analyze_parts(&[repo.to_path_buf()], opts)?;
-    let crate::changes::Envisioned { parts: after, dir } = crate::changes::envisioned(repo, vision, opts)?;
+    let crate::changes::Laid { parts: after, dir } = crate::changes::envisioned(repo, vision, opts)?;
     let known: std::collections::HashSet<&str> = before.iter().flat_map(|g| g.nodes.iter().map(|n| n.id.as_str())).collect();
     for (new, old) in supersedes {
         if !known.contains(old.as_str()) {

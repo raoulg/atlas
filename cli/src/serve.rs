@@ -17,16 +17,17 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
-use atlas_engine::changes::{self, Named};
+use atlas_engine::changes::{self, Laid, Named};
 use atlas_engine::parts::Witnesses;
-use atlas_engine::repo::Stamp;
+use atlas_engine::repo::{Repo, Stamp};
 use atlas_engine::sight::Sight;
+use atlas_engine::story::Start;
 use atlas_engine::Options;
 use serde_json::{json, Value};
 
 use crate::http::{self, Answer, Request};
 use crate::log::{Log, Who};
-use crate::page::{self, Html, Opens, Reading};
+use crate::page::{self, Html, Opens, Places, Reading};
 use crate::prefs;
 use crate::shared::{self, Note, State};
 
@@ -67,7 +68,7 @@ impl Drawn {
 /// modules, classes and functions, each with its id, the line it starts at, and whether a route
 /// starts at it.
 type Facts = BTreeMap<String, Vec<Value>>;
-/// Where the reading of a file or a folder starts (`story::start`), by its path from the listing's root.
+/// Where the reading of a file or a folder starts (`page::Places`), by its path from the listing's root.
 type Starts = BTreeMap<String, Value>;
 
 /// The phase the drawing is in, since when, and what went wrong; and how many parts the cache had read
@@ -241,11 +242,13 @@ impl Server {
         let findings = read.findings();
         let (graph, compared) = read.drawn();
         let flow = atlas_engine::flow::of(&graph);
-        let opens = Opens::at(&graph, std::slice::from_ref(&self.repo), None, Some(id.to_string()));
+        let opens = Opens::at(&graph, compared.as_ref(), std::slice::from_ref(&self.repo), None, Some(id.to_string()));
         let data = Html::payload(&graph, &flow, &findings, compared.as_ref(), &opens)?;
         self.log.say(Who::Atlas, &format!("drew {}", page::summary(&graph)));
-        let facts = witnesses.roots().first().map(|root| facts(root, &graph)).unwrap_or_default();
-        let starts = witnesses.roots().first().map(|root| starts(root, &graph, &facts)).unwrap_or_default();
+        let places = Places::of(&graph, compared.as_ref());
+        let root = witnesses.roots().first().map(|root| Repo::real(root));
+        let facts = root.as_ref().map(|root| facts(root, &graph, &places)).unwrap_or_default();
+        let starts = root.as_ref().map(|root| starts(root, &places, &facts, stamps)).unwrap_or_default();
         Ok(Drawn { stamps: stamps.clone(), id: id.to_string(), data, facts, starts, witnesses: Mutex::new(witnesses), vision })
     }
 
@@ -421,8 +424,8 @@ fn reading(repo: &Path, opts: &Options) -> Result<(Reading, Witnesses)> {
     let (now, witnesses) = atlas_engine::parts::witnessed(&[repo.to_path_buf()], opts)?;
     let Some(p) = shared::vision(repo) else { return Ok((Reading::of(&[repo.to_path_buf()], now), witnesses)) };
     let envisioned = Named { rev: "vision".into(), short: "vision".into(), subject: p.title.clone() };
-    let vision = changes::envisioned(repo, &p.files, opts)?.parts;
-    Ok((Reading::compared(repo, (changes::worktree(), now), (envisioned, vision)), witnesses))
+    let now = Laid { parts: now, dir: repo.to_path_buf() };
+    Ok((Reading::compared(repo, (changes::worktree(), now), (envisioned, changes::envisioned(repo, &p.files, opts)?)), witnesses))
 }
 
 /// The vision an agent keeps beside the working tree, as it is now: its size and when it was written.
@@ -447,11 +450,11 @@ fn stamps(repo: &Path, opts: &Options) -> Result<Stamps> {
 
 /// What `graph` defines in the files under `root`, by their paths from it: a library's code is not
 /// the repository's, and has no file in it; a composition is what a field runs, which the code defines no symbol of.
-fn facts(root: &Path, graph: &atlas_engine::model::Graph) -> Facts {
+fn facts(root: &Path, graph: &atlas_engine::model::Graph, places: &Places) -> Facts {
     use atlas_engine::model::NodeKind;
     let mut facts = Facts::new();
     for n in graph.nodes.iter().filter(|n| !matches!(n.kind, NodeKind::External | NodeKind::Composition)) {
-        let Ok(rel) = Path::new(&n.file).strip_prefix(root) else { continue };
+        let Some(rel) = places.place(&n.file).and_then(|p| p.strip_prefix(root).ok()) else { continue };
         let fact =
             json!({"id": n.id, "name": n.name, "kind": n.kind, "line": n.span.map(|s| s.0), "entry": n.entry.as_ref().map(|e| &e.kind)});
         facts.entry(slashed(rel)).or_default().push(fact);
@@ -459,28 +462,21 @@ fn facts(root: &Path, graph: &atlas_engine::model::Graph) -> Facts {
     facts
 }
 
-/// Where the reading of each file the graph defines something in starts, and of each folder above one
-/// (`story::start`): what `atlas-code view <path>` opens, by the path from `root`. A folder that opens on the
-/// overview is left out, as the listing's root is.
-fn starts(root: &Path, graph: &atlas_engine::model::Graph, facts: &Facts) -> Starts {
-    use atlas_engine::story::{start, Start};
-    let mut folders = std::collections::BTreeSet::new();
-    for path in facts.keys() {
-        let parts: Vec<&str> = path.split('/').collect();
-        folders.extend((1..parts.len()).map(|n| parts[..n].join("/")));
-    }
-    let places = facts.keys().map(|p| (p.clone(), true)).chain(folders.into_iter().map(|p| (p, false)));
-    // each node's file from the root, once: a place asks it of every node
-    let rel: std::collections::HashMap<&str, &Path> =
-        graph.nodes.iter().filter_map(|n| Some((n.file.as_str(), Path::new(&n.file).strip_prefix(root).ok()?))).collect();
+/// Where the reading of each file the graph defines something in starts, and of each folder around one of those or of
+/// the `listed` files, by its path from `root`: what `atlas-code view <path>` opens (`Places::start`), a route by its entry, or a view, or a box pointed at in
+/// one. The tree is of every part of the repository, so a view names the part it is of where there are several; the
+/// command line reads the project the path lies in, and has no part to name. A folder that opens on the overview is left
+/// out, as the listing's root is.
+fn starts(root: &Path, places: &Places, facts: &Facts, listed: &Stamps) -> Starts {
+    let files = facts.keys().map(PathBuf::from).chain(listed.keys().filter(|p| p.is_relative()).cloned());
+    let around = files.flat_map(|f| f.ancestors().skip(1).filter(|d| !d.as_os_str().is_empty()).map(slashed).collect::<Vec<_>>());
+    let folders: BTreeSet<String> = around.collect();
     let mut starts = Starts::new();
-    for (path, file) in places {
-        let place = Path::new(&path).to_path_buf();
-        let inside = |f: &str| rel.get(f).is_some_and(|r| r.starts_with(&place));
-        let opens = match start(graph, &inside, file) {
+    for (path, file) in facts.keys().map(|p| (p.clone(), true)).chain(folders.into_iter().map(|p| (p, false))) {
+        let opens = match places.start(&root.join(&path), file) {
             Start::Route(id) => json!({"route": id}),
-            Start::Focus(id) => json!({"focus": id}),
-            Start::Box(id) => json!({"at": id}),
+            Start::View(view) => json!({"view": view}),
+            Start::Box { view, at } => json!({"view": view, "at": at}),
             Start::Overview if file => json!({}),
             Start::Overview => continue,
         };

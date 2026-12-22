@@ -25,7 +25,7 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libShut, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, standsIn, sumVariants};`)(D, window);
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, standsIn, sumVariants, putInFocus};`)(D, window);
 const {V} = M;
 
 const SIDES = {in: "left", out: "right", mid: "between", both: "both"};
@@ -928,12 +928,71 @@ function focusDrawn(C) {
   }
 }
 // The boxes at the border of a package drawn closed, by the way the lines cross it: a type box it is joined to, by its type
-// (the focus draws a type it gives on the right, the overview draws it once)
-function borderOf(C, id) {
+// (the focus draws a type it gives on the right, the overview draws it once), each read as the box `boxAs` says it is
+function borderOf(C, id, boxAs = k => k) {
   const P = C.pills.get(id), ways = {D: new Set(), C: new Set()};
   if (!P) return null;
-  for (const way of ["D", "C"]) for (const k of P[way].keys()) if (k.startsWith("t:")) ways[way].add(k.split("@" + M.OUT)[0]);
+  for (const way of ["D", "C"]) for (const k of P[way].keys()) if (k.startsWith("t:")) ways[way].add(boxAs(k.split("@" + M.OUT)[0]));
   return JSON.stringify([[...ways.D].sort(), [...ways.C].sort()]);
+}
+// The box of the overview, each fold closed, that a type box lies in: its library's or its home's, where that is a box of `F₀`
+function foldOf(F0) {
+  const libs = librariesOf(F0), homes = new Map();
+  for (const [h, ts] of homeFolds(F0)) for (const t of ts.keys()) for (const x of [t, M.kindOf(t)]) homes.set(x, h);
+  return k => {
+    if (!k.startsWith("t:") || k.startsWith("t:lib:")) return k;
+    const t = k.slice(2), L = libraryOf(t);
+    return L ? (libs.has(L) ? "t:lib:" + L : k) : homes.has(t) ? "t:lib:~" + homes.get(t) : k;
+  };
+}
+// Naming a package that is no block names the blocks of its code (mathematics.md, "One fine plan, every picture its image", the
+// focus). For every name of a module or of a package around one, and for each part's own package, the blocks are restated on the
+// modules, without the page's reading of the name: of the packages of `F₀`, the outermost ones whose every module that holds
+// code goes by the name (its own, `pkg$`, or below it). The focus on the name draws the picture of the focus on those blocks, a
+// name that is a block already the picture it is. A focus is the set, so a shift-click does the same however the set was named:
+// on a block inside the focus it narrows to that block, on the block that is all of it it lets go, and on one of the rest it
+// adds, where a package around some of the focus stands for those inside it
+function namingFaults() {
+  const out = [], state = focus => ({...blank(), tests: true, focus: new Set(focus)});
+  setState(state([])); M.plan();
+  const F0 = window.atlasPlan.fine, frames = [...F0.frames.values()].filter(f => f.step.startsWith("unit:") && !M.MAKEFILES.has(f.step.slice(5)));
+  const mods = [...M.byId.values()].filter(n => n.kind === "module" && !n.library).map(n => n.id);
+  const holds = new Set([...M.byId.values()].filter(n => n.kind !== "external" && !n.library && (n.kind !== "module" || n.touches?.length)).map(n => (n.kind === "module" ? n.id : n.module)));
+  const by = (name, m) => (name.endsWith("$") ? m === name.slice(0, -1) : m === name || m.startsWith(name + "."));
+  const names = new Set([...mods.flatMap(m => m.split(".").map((_, i, parts) => parts.slice(0, i + 1).join("."))), ...frames.map(f => f.step.slice(5))]);
+  const blocksOf = name => {
+    const whole = f => {
+      const inside = mods.filter(m => by(f.step.slice(5), m)), coded = inside.filter(m => holds.has(m)), ask = coded.length ? coded : inside;
+      return ask.length > 0 && ask.every(m => by(name, m));
+    };
+    const taken = frames.filter(whole);
+    return taken.filter(f => !taken.some(g => g !== f && g.id === f.parent)).map(f => f.step.slice(5));
+  };
+  const frameOf = new Map(frames.map(f => [f.step.slice(5), f])), stepOf = new Map(frames.map(f => [f.id, f.step.slice(5)]));
+  const lies = (u, b) => { for (let f = frameOf.get(u); f; f = frameOf.get(stepOf.get(f.parent))) if (f.step.slice(5) === b) return true; return false; };
+  for (const name of names) {
+    const blocks = blocksOf(name);
+    if (!blocks.length) continue;
+    for (const open of [[], [...blocks, "~rest"]]) {
+      const drawn = focus => { setState(withBoxes(state(focus), "open.units", open)); return pictureOf(M.plan()); };
+      if (drawn([name]) !== drawn(blocks)) out.push(`the focus on ${name}${open.length ? ", opened," : ""} is not the picture of its blocks ${blocks.join(", ")}`);
+    }
+    const all = [...frameOf.keys()], one = f => all.filter(f).slice(0, 1);
+    const clicked = [
+      ...blocks, ...one(u => !blocks.includes(u) && blocks.some(b => lies(u, b))),
+      ...one(u => !blocks.some(b => lies(u, b) || lies(b, u))), ...one(u => !blocks.includes(u) && blocks.some(b => lies(b, u))),
+    ];
+    for (const named of [[name], blocks]) for (const key of clicked) {
+      setState(state(named)); M.plan();
+      M.putInFocus(key);
+      const left = [...new Set([...V.focus].flatMap(blocksOf))].sort().join(", ");
+      const inside = blocks.some(b => lies(key, b)), others = blocks.filter(b => !lies(b, key));
+      const want = (blocks.length === 1 && blocks[0] === key ? [] : inside ? [key] : [...new Set([...others, ...blocksOf(key)])]).sort().join(", ");
+      if (left !== want) out.push(`a shift-click on ${key} in the focus on ${blocks.join(", ")}, named ${named.join(", ")}, leaves ${left || "nothing"} in focus, not ${want || "nothing"}`);
+    }
+  }
+  setState(blank());
+  return out;
 }
 // For every set of packages in focus `U` and every set of open boxes (its packages and the rest): the focus's fine plan is the
 // fiber of `F₀` restated above (`starOf`); its picture is the image of that plan under `q_U` as the overview's is of `F₀`
@@ -941,15 +1000,17 @@ function borderOf(C, id) {
 // goes between the blocks of its ends, opening one more box refines the picture, the picture is a function of the set of open
 // boxes, and the picture the page draws has both ends of every line among its boxes); a package of the focus drawn closed has
 // at its border the type boxes the overview draws at its border, the overview opened as the focus is and at the packages above
-// it; and a type box stands in the frame the overview puts it in, where that frame is drawn, else outside every package: a
-// type's home is a fact of `F₀`, the same in every view. All of it with the test code and without it
+// it, its libraries and the homes of the program's own types closed in both and opened in both: the fold commutes with the
+// fiber, so a type the focus draws alone, one of its library or its home that the focus holds, is the overview's closed box
+// there (`foldOf`); and a type box stands in the frame the overview puts it in, where that frame is drawn, else outside every
+// package: a type's home is a fact of `F₀`, the same in every view. All of it with the test code and without it
 function focusFaults(tests) {
   const out = [], pre = tests ? "" : "without the test code, ";
   const clear = () => { for (const k of Object.keys(V.open)) V.open[k] = new Set(); };
   V.route = null; V.kind = null; V.part = null; V.focus = new Set(); V.tests = tests;
   clear();
   M.plan();
-  const F0 = window.atlasPlan.fine;
+  const F0 = window.atlasPlan.fine, foldIn = foldOf(F0), folds = [...librariesOf(F0).keys(), ...[...homeFolds(F0).keys()].map(h => "~" + h)];
   for (const U of focusSets(F0)) {
     const name = `${pre}the focus on ${U.join(", ")}`, star = starOf(F0, U);
     const above = new Set();
@@ -963,23 +1024,26 @@ function focusFaults(tests) {
       const at = `${name}${set.length ? `, with ${set.join(", ")} open` : ""}`;
       V.focus = new Set(U); clear(); openAs(set);
       window.atlasPlan = null;
-      const C = M.plan(), F = window.atlasPlan?.fine;
-      first.set(set, focusDrawn(C));
-      // the overview, opened as the focus is (its libraries and the types of each home, which a focus has open, with it) and at
-      // every package above one in focus
-      V.focus = new Set(); clear(); openAs([...set.filter(s => s !== "unit:~rest"), ...above]);
-      V.open.libraries = new Set(Object.values(LIBRARY));
-      let O = M.plan();
-      for (let shut; (shut = [...O.places.keys()].filter(k => k.startsWith("t:lib:")).map(k => k.slice(6))).length; O = M.plan()) for (const L of shut) V.open.libraries.add(L);
-      for (const [fid, f] of (F || star).frames) {
-        if (!f.step || f.step === "unit:~rest" || f.parent === REST_FRAME || !C.pills.has(fid) || !O.pills.has(fid)) continue;
-        const a = borderOf(C, fid), b = borderOf(O, fid);
-        if (a !== b) out.push(`${at}: ${fid} has at its border ${a}, in the overview ${b}`);
-      }
-      for (const c of [...C.places.keys()].filter(k => k.startsWith("t:"))) {
-        if (!C.home) { out.push(`${at}: the focus places no box where F₀ puts it`); break; }
-        const h = O.home?.([c], false), want = h && C.frames.has(h) ? h : null, got = C.home([c], false) || null;
-        if (want !== got) out.push(`${at}: ${c} stands in ${got || "the picture"}, and F₀ puts it in ${want || "the picture"}`);
+      const closed = M.plan(), F = window.atlasPlan?.fine;
+      first.set(set, focusDrawn(closed));
+      // the overview, opened as the focus is and at every package above one in focus, both with every fold closed and with
+      // every fold opened
+      for (const open of folds.length ? [[], folds] : [[]]) {
+        const how = open.length ? `${at}, its folds open` : at;
+        V.focus = new Set(U); clear(); openAs(set); V.open.libraries = new Set(open);
+        const C = open.length ? M.plan() : closed;
+        V.focus = new Set(); clear(); openAs([...set.filter(s => s !== "unit:~rest"), ...above]); V.open.libraries = new Set(open);
+        const O = M.plan(), box = open.length ? k => k : foldIn;
+        for (const [fid, f] of (F || star).frames) {
+          if (!f.step || f.step === "unit:~rest" || f.parent === REST_FRAME || !C.pills.has(fid) || !O.pills.has(fid)) continue;
+          const a = borderOf(C, fid, box), b = borderOf(O, fid);
+          if (a !== b) out.push(`${how}: ${fid} has at its border ${a}, in the overview ${b}`);
+        }
+        for (const c of [...C.places.keys()].filter(k => k.startsWith("t:"))) {
+          if (!C.home) { out.push(`${how}: the focus places no box where F₀ puts it`); break; }
+          const h = O.home?.([box(c.split("@" + M.OUT)[0])], false), want = h && C.frames.has(h) ? h : null, got = C.home([c], false) || null;
+          if (want !== got) out.push(`${how}: ${c} stands in ${got || "the picture"}, and F₀ puts it in ${want || "the picture"}`);
+        }
       }
       V.focus = new Set(U); clear(); openAs(set);
       if (!F || F === F0) { out.push(`${at}: the focus is drawn by a construction of its own, not from F₀`); continue; }
@@ -1006,7 +1070,7 @@ function focusFaults(tests) {
       const drawnCalls = new Set([...view.pills.values()].flatMap(P => [...(P.calls || [])].map(b => `${P.id}>${b}`)));
       for (const c of calls) if (!drawnCalls.has(c)) out.push(`${at}: no call ${c}`);
       for (const c of drawnCalls) if (!calls.has(c)) out.push(`${at}: the call ${c} stands for no call of the code`);
-      for (const f of ends(C, M.coarsen(F, M.focusOpen, () => false))) out.push(`${at}: ${f}`);
+      for (const f of ends(closed, M.coarsen(F, M.focusOpen, () => false))) out.push(`${at}: ${f}`);
     }
     for (const set of [...sets].reverse()) {
       V.focus = new Set(U); clear(); openAs(set);
@@ -1094,16 +1158,15 @@ function kindFaults() {
 // plan: every line ends at a box it draws (`ends`), each line counts the fine lines it stands for and a box stands where the
 // plan puts it (`quotient`, or for a plan of generators `generated`), opening one more box refines it (`checkOpenings`), the
 // picture is a function of the view state (drawn again after every other, it is the same) and of the coordinates its view
-// reads alone (a coordinate it does not read leaves it as it is). A picture opens at its coarsest, so the overview's libraries
-// are a coordinate of what is open (`open.libraries`); a focus draws the types of its own signature, and has its libraries
-// open until the reader closes one, a coordinate of what is closed (`closed.libraries`)
-const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "flag", errors: "flag", receivers: "flag", compact: "flag", open: {parts: "set", units: "set", steps: "set", functions: "set", families: "set", places: "set", dirs: "set", classes: "set", bases: "set", flat: "set", libraries: "set"}, closed: {libraries: "set"}};
-// the coordinates that are sets of boxes: what the reader opens, and what it closes
-const BOXES = ["open", "closed"];
+// reads alone (a coordinate it does not read leaves it as it is). A picture opens at its coarsest, in a focus as in the overview,
+// so everything the reader has open is a set of boxes in `V.open`, and what no set names is closed
+const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "flag", errors: "flag", receivers: "flag", compact: "flag", open: {parts: "set", units: "set", steps: "set", functions: "set", families: "set", places: "set", dirs: "set", classes: "set", bases: "set", flat: "set", libraries: "set"}};
+// the coordinates that are sets of boxes: what the reader opens
+const BOXES = ["open"];
 // the coordinates each view reads; the others leave its picture as it is
 const READS = {
   route: ["route", "errors", "receivers", "compact", "open.steps", "open.functions", "open.families", "open.places", "open.dirs"],
-  focus: ["focus", "kind", "part", "tests", "errors", "open.units", "open.classes", "open.bases", "open.flat", "open.families", "open.places", "open.dirs", "closed.libraries"],
+  focus: ["focus", "kind", "part", "tests", "errors", "open.units", "open.classes", "open.bases", "open.flat", "open.families", "open.places", "open.dirs", "open.libraries"],
   overview: ["kind", "part", "tests", "errors", "open.parts", "open.units", "open.classes", "open.bases", "open.flat", "open.families", "open.places", "open.dirs", "open.libraries"],
 };
 const VIEW_SEED = Number(process.env.ATLAS_VIEWS_SEED || 437) >>> 0;
@@ -1136,7 +1199,7 @@ const nameState = S => {
   for (const g of BOXES) for (const [k, v] of Object.entries(S[g] || {})) if (v.size) (o[g] ||= {})[k] = [...v].sort();
   return JSON.stringify(o);
 };
-// a state with the boxes of one coordinate (`open.units`, `closed.libraries`) set to `boxes`
+// a state with the boxes of one coordinate (`open.units`) set to `boxes`
 const withBoxes = (S, c, boxes) => { const [g, k] = c.split("."); return {...S, [g]: {...S[g], [k]: new Set(boxes)}}; };
 // a picture as what the page is handed of it: its boxes and frames, the lines of each with their counts, the side of each
 // place, the calls, the rest of a focus, the order of the disk
@@ -1158,12 +1221,35 @@ function librariesOf(F) {
   for (const p of F.places.values()) if (p.type && libraryOf(p.type)) { const L = libraryOf(p.type); if (!by.has(L)) by.set(L, new Set()); by.get(L).add(p.type); }
   return new Map([...by].filter(([, ts]) => ts.size > 1));
 }
-// The boxes each coordinate of `V.open` and `V.closed` can hold in a view, read off its plan: the boxes of the code's hierarchy
+// a library, or a home by `~` and its frame, is closed until the reader opens it, in every view that draws it
+const isShut = L => !V.open.libraries.has(L);
+// The homes of the program's own types that fold (mathematics.md, "The types of one home"), read off the overview's plan `F0`:
+// each home at which two families of the types `held` holds stand or more, with those types and the family of each
+function homeFolds(F0, held = () => true) {
+  const by = new Map();
+  for (const p of F0.places.values()) {
+    if (!p.type || !("home" in p) || libraryOf(p.type) || !held(p)) continue;
+    const h = p.home || "";
+    if (!by.has(h)) by.set(h, new Map());
+    by.get(h).set(p.type, M.familyOf(p.type));
+  }
+  return new Map([...by].filter(([, ts]) => new Set(ts.values()).size > 1));
+}
+// the homes that fold in the picture of a state `S` whose plan is `F`: a home is the overview's, and a focus holds of it the
+// types it makes or takes
+function homesOfState(S, F) {
+  if (!S.focus.size) return homeFolds(F);
+  setState({...S, focus: new Set()}); M.plan();
+  const F0 = window.atlasPlan.fine;
+  setState(S);
+  return homeFolds(F0, p => F.places.has(p.id));
+}
+// The boxes each coordinate of `V.open` can hold in a view, read off its plan: the boxes of the code's hierarchy
 // (parts, packages, classes, the classes of a base, and the packages that hold packages, which open by base class too)
 // and the steps of a route that its plan frames, the functions those run, the families of the types it holds, the groups of its
 // places, the entry of a route that parses its command line, the directories of its files
-// and the places on the disk that hold others; and the libraries whose frames it can close
-function boxesOf(F, view) {
+// and the places on the disk that hold others; and the libraries and the homes of the program's own types it holds
+function boxesOf(F, view, S) {
   const frames = [...F.frames.values()].filter(f => f.step && !f.synthetic && !f.anchor), steps = frames.map(f => f.step);
   const types = [...F.places.values()].filter(p => p.type).flatMap(p => [M.familyOf(p.type), M.kindOf(p.type)]);
   const files = [...F.places.keys()].map(M.filePath).filter(Boolean);
@@ -1179,16 +1265,15 @@ function boxesOf(F, view) {
     families: [...new Set(types)].filter(t => M.opens(t)).sort(),
     places: [...new Set([...entry, ...[...F.places.values()].map(p => p.group).filter(Boolean)])].sort(),
     dirs: [...new Set([...files.flatMap(M.dirsOf), ...Object.values(D.flow?.lies_in || {}).flat().map(q => q.slice(7))])].sort(),
-    libraries: view === "focus" ? [...librariesOf(F).keys()].sort() : [],
-    opened: view === "overview" ? [...librariesOf(F).keys()].sort() : [],
+    libraries: view === "route" ? [] : [...librariesOf(F).keys(), ...[...homesOfState(S, F).keys()].map(h => "~" + h)].sort(),
   };
 }
 // the coordinate of the view state each kind of box is set in
-const COORDINATE_OF = {classes: "open.classes", bases: "open.bases", flat: "open.flat", parts: "open.parts", units: "open.units", steps: "open.steps", functions: "open.functions", families: "open.families", places: "open.places", dirs: "open.dirs", libraries: "closed.libraries", opened: "open.libraries"};
+const COORDINATE_OF = {classes: "open.classes", bases: "open.bases", flat: "open.flat", parts: "open.parts", units: "open.units", steps: "open.steps", functions: "open.functions", families: "open.families", places: "open.places", dirs: "open.dirs", libraries: "open.libraries"};
 // A library's types stand in their library (mathematics.md, "Shapes and their rank", the library; #431). In a view that reads
-// its libraries (the overview, `open.libraries`; a focus, `closed.libraries`), a library the plan holds two types of or more is a frame while it is open: each
+// its libraries (`open.libraries`: the overview and a focus), a library the plan holds two types of or more is a frame while it is open: each
 // box of a type of it stands in the frame, the frame holds no other, and the frame stands where the plan puts the library's
-// types, which share one home. Closed, the library is one box, `L · N types`, N the types of the plan it stands for, and no
+// types, which share one home. Closed, as it is until it is opened, the library is one box, `L · N types`, N the types of the plan it stands for, and no
 // other box of its types is drawn. Closing an open frame draws the image of the open picture under the quotient that sends
 // each of its types to the library's box (`refines`): no line is lost, none is drawn that the open picture does not have,
 // and each box of the open picture lies in one box of the closed. Refinement keeps what it does not refine: every box that is
@@ -1204,7 +1289,7 @@ function libraryFaults(F, C, opened, reads) {
   const typed = [...C.places.values()].filter(p => p.type && !p.type.startsWith("lib:"));
   for (const [L, ts] of libs) {
     const mine = typed.filter(p => libraryOf(p.type) === L), f = frames.get(box(L)) || frames.get(box(L) + "@" + M.OUT);
-    if (M.libShut(L)) {
+    if (isShut(L)) {
       if (mine.length) out.push(`the library ${L} is closed, and ${mine.map(p => p.id).join(", ")} stand beside its box`);
       const b = C.places.get(box(L));
       if (b && b.label !== `${L} · ${ts.size} types`) out.push(`the closed library ${L} is labelled ${b.label}, and stands for ${ts.size} types`);
@@ -1227,7 +1312,7 @@ function libraryFaults(F, C, opened, reads) {
   }
   // closing each open frame draws the quotient of the open picture, and keeps what it does not refine
   for (const L of libs.keys()) {
-    if (M.libShut(L)) continue;
+    if (isShut(L)) continue;
     const B = M.imageOf(F, opened, false);
     M.libOpen(L, false);
     try {
@@ -1384,28 +1469,20 @@ function worldKindFaults(C) {
   }
   return out;
 }
-// The program's own types by their home (mathematics.md, "The types of one home"): the families of the overview's plan that
-// stand at one frame are one box where they are two or more, `t:lib:~` and the frame, which says how many types it stands
+// The program's own types by their home (mathematics.md, "The types of one home"): the families of the plan that stand at one
+// frame of the overview's are one box where they are two or more, `t:lib:~` and the frame, which says how many types it stands
 // for; while it is closed no type of that home is a box of its own, and opened it is no box. One family at a home is that
-// family, and a focus, which draws the types of its own signature, folds no home
-function homeFaults(F, C, view) {
-  const out = [], boxes = [...C.places.keys()].filter(k => k.startsWith("t:lib:~"));
-  if (view !== "overview") { for (const k of boxes) out.push(`${k} is drawn in a view that folds no home`); return out; }
-  const homes = new Map();
-  for (const p of F.places.values()) {
-    if (!p.type || !("home" in p) || libraryOf(p.type)) continue;
-    const h = p.home || "";
-    if (!homes.has(h)) homes.set(h, new Map());
-    homes.get(h).set(p.type, M.familyOf(p.type));
-  }
-  for (const k of boxes) if ((new Set(homes.get(k.slice(7))?.values() || [])).size < 2) out.push(`${k} is drawn, and fewer than two families stand at that home`);
+// family. A home is the overview's in a focus too, whose box holds those of its types the focus makes or takes, and stands on
+// each side the focus takes or gives one of them (`OUT`)
+function homeFaults(C, homes) {
+  const out = [], boxes = [...C.places.keys()].filter(k => k.startsWith("t:lib:~")), home = k => k.split("@" + M.OUT)[0].slice(7);
+  for (const k of boxes) if (!homes.has(home(k))) out.push(`${k} is drawn, and fewer than two families stand at that home`);
   for (const [h, ts] of homes) {
-    const families = new Set(ts.values()), box = C.places.get("t:lib:~" + h);
-    if (families.size < 2) continue;
+    const families = new Set(ts.values()), mine = boxes.filter(k => home(k) === h);
     const alone = [...C.places.values()].filter(p => p.type && !p.type.startsWith("lib:") && !libraryOf(p.type) && families.has(M.familyOf(p.type))).map(p => p.id);
-    if (!M.libShut("~" + h)) { if (box) out.push(`the types at ${h || "the picture"} are opened, and drawn as one box`); continue; }
+    if (!isShut("~" + h)) { if (mine.length) out.push(`the types at ${h || "the picture"} are opened, and drawn as one box`); continue; }
     if (alone.length) out.push(`the types at ${h || "the picture"} are closed, and ${alone.join(", ")} stand beside their box`);
-    if (box && !box.label.endsWith(` · ${ts.size} types`)) out.push(`the box of the types at ${h || "the picture"} is labelled ${box.label}, and stands for ${ts.size} types`);
+    for (const box of mine.map(k => C.places.get(k))) if (!box.label.endsWith(` · ${ts.size} types`)) out.push(`the box of the types at ${h || "the picture"} is labelled ${box.label}, and stands for ${ts.size} types`);
   }
   return out;
 }
@@ -1431,7 +1508,7 @@ function stateFaults(name, S) {
   setState(S);
   if (view === "overview" || view === "focus") for (const f of worldKindFaults(M.plan())) at(f);
   setState(S);
-  if (view === "overview" || view === "focus") for (const f of homeFaults(F, M.plan(), view)) at(f);
+  if (view === "overview" || view === "focus") { const homes = homesOfState(S, F); for (const f of homeFaults(M.plan(), homes)) at(f); }
   setState(S);
   // compact draws the errors counted and the receivers named whatever those two say (`compactOf`), so it is held to the full
   // picture at the same state instead
@@ -1546,14 +1623,17 @@ function viewFaults() {
     for (const kind of kinds) for (const part of [null, ...parts]) bases.push({...blank(), kind, part, tests});
   }
   setState(blank()); M.plan();
-  const F0 = window.atlasPlan.fine, units = [...F0.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
+  const unitsDrawn = () => [...window.atlasPlan.fine.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
+  const units = unitsDrawn();
   for (const tests of [false, true]) for (const U of units.length <= 3 ? [...Array(1 << units.length).keys()].slice(1).map(m => units.filter((_, i) => m & (1 << i))) : [...units.map(u => [u]), ...[...Array(VIEW_SETS).keys()].map(() => drawSet(draw, units)).filter(u => u.length)]) bases.push({...blank(), focus: new Set(U), tests});
   if (units.length) for (const kind of kinds) bases.push({...blank(), kind, focus: new Set([units[0]])});
   for (const n of [...M.byId.values()].filter(n => n.entry)) bases.push({...blank(), route: n.id}, {...blank(), route: n.id, compact: true});
+  // a folder inside one part of several: a focus in the fiber over that part
+  for (const part of parts) { setState({...blank(), part}); M.plan(); for (const u of unitsDrawn().slice(0, 1)) bases.push({...blank(), part, focus: new Set([u])}); }
   const seen = new Map();
   for (const base of bases) {
     setState(base); M.plan();
-    const view = M.viewOf(), F = window.atlasPlan.fine, boxes = boxesOf(F, view), reads = new Set(READS[view]);
+    const view = M.viewOf(), F = window.atlasPlan.fine, boxes = boxesOf(F, view, base), reads = new Set(READS[view]);
     const coords = Object.keys(boxes).filter(k => reads.has(COORDINATE_OF[k]) && boxes[k].length);
     const states = [base];
     const singles = coords.flatMap(k => boxes[k].map(b => [k, b]));
@@ -1673,14 +1753,31 @@ function drawnBeside(route) {
   setState({...blank(), route});
   return {closed, open, compact, button: M.shapesFold(closed.ranks), config: M.receiverReads(route)};
 }
+// the picture of a view, as what is in it: each box by its id with the box it stands in, a box of types by its name too, and
+// each line and call by its two ends, with how many fine lines it stands for
+function inPicture(view) {
+  setState({...blank(), ...view, focus: new Set(view.focus || []), open: {...blank().open, ...view.open}});
+  const C = M.plan(), out = [];
+  for (const f of C.frames.values()) out.push(`frame ${f.id} in ${f.parent || "the picture"}`);
+  for (const [k, p] of C.places) out.push(`place ${k}${k.startsWith("t:lib:") ? ": " + p.label : ""}`);
+  for (const P of C.pills.values()) {
+    out.push(`box ${P.id} in ${P.parent || "the picture"}`);
+    for (const k of P.D.keys()) out.push(`line ${k} > ${P.id} × ${P.mult?.D.get(k) || 1}`);
+    for (const k of P.C.keys()) out.push(`line ${P.id} > ${k} × ${P.mult?.C.get(k) || 1}`);
+    for (const c of P.calls || []) out.push(`call ${P.id} > ${c}`);
+  }
+  return out;
+}
 if (routes[0] === "--drawn") said(Object.fromEntries(routes.slice(1).map(r => [r, drawnBeside(r)])));
 else if (routes[0] === "--modules") said({"@modules": modulesSaid()});
 else if (routes[0] === "--own") said({"@own": {facts: ownArrows(), faults: []}});
 else if (routes[0] === "--views") said({"@views": {facts: [], faults: viewFaults()}});
+else if (routes[0] === "--picture") said(Object.fromEntries(routes.slice(1).map(v => [v, {facts: inPicture(JSON.parse(v)), faults: []}])));
 else if (routes[0] === "--ends") { const {faults, findings} = routeEnds(); said({"@ends": {facts: findings, faults}}); }
 else if (routes[0] === "--gives") said(Object.fromEntries(routes.slice(1).map(r => [r, {facts: givesOf(r), faults: []}])));
 else if (routes[0] === "--kinds") said({"@kinds": {facts: [], faults: kindFaults()}});
 else if (routes[0] === "--focus") said({"@focus": {facts: [], faults: [...focusFaults(true), ...focusFaults(false)]}});
+else if (routes[0] === "--names") said({"@names": {facts: [], faults: namingFaults()}});
 else if (routes[0] === "--overview") {
   const fiber = testFaults();
   said({"@overview": {facts: fiber.facts, faults: [...overviewFaults(true), ...overviewFaults(false), ...fiber.faults]}});

@@ -87,12 +87,10 @@
     base.replace(/\/?$/, '/') + path.split('/').map(encodeURIComponent).join('/');
 
   // What the Atlas view shows for a place, from where the engine says its reading starts: a route,
-  // the focus on a module, a box pointed at, or, where it names none, the overview.
+  // the view it names (the part or the focus the place is), pointing at a box in it where the place
+  // is one, or, where it names none, the overview.
   function opening(start) {
-    if (start?.route) return {view: {route: start.route}};
-    if (start?.focus) return {view: {focus: [start.focus]}};
-    if (start?.at) return {at: start.at};
-    return {view: {}};
+    return {view: start?.route ? {route: start.route} : start?.view || {}, at: start?.at || null};
   }
 
   // a path relative to the file `from`, from the workspace's root
@@ -258,8 +256,7 @@
       draw();
       list.querySelector(`[data-path="${CSS.escape(row.path)}"]`)?.focus();
       const start = opening(row.dir ? listing.folders[row.path] : file.opens);
-      if (start.view) bridge.openFullView(start.view, null, file?.facts[0].id);
-      else bridge.pointAt(start.at);
+      bridge.openFullView(start.view, start.at, file?.facts[0].id);
     }
 
     // arrows move through the tree, right and left open and close a folder, Enter shows

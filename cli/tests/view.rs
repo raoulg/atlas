@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::process::Command;
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 fn root() -> PathBuf {
     PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/.."))
@@ -28,8 +28,13 @@ fn scratch(name: &str) -> PathBuf {
 
 /// The project a page draws: its graph, flow and findings.
 fn page_of(repo: &str) -> Value {
-    let out = scratch(&format!("{}.html", repo.replace('/', "-")));
-    atlas(&["view", repo, "--no-open", "--out", out.to_str().unwrap()]);
+    page_since(repo, &[])
+}
+
+/// The project a page draws of `repo` between the revisions `range` names (`--since HEAD~1`), or as it is.
+fn page_since(repo: &str, range: &[&str]) -> Value {
+    let out = scratch(&format!("{}.html", repo.replace(|c: char| !c.is_alphanumeric(), "-")));
+    atlas(&[&["view", repo, "--no-open", "--out", out.to_str().unwrap()], range].concat());
     let html = std::fs::read_to_string(&out).unwrap();
     let _ = std::fs::remove_file(&out);
     let data = &html[html.find("window.DATA = ").expect("the page holds its data") + "window.DATA = ".len()..];
@@ -132,4 +137,159 @@ fn out_makes_the_folders_it_names() {
     let _ = std::fs::remove_dir_all(&repo);
     assert!(page_made, "the page is written to {}", page.display());
     assert!(graph_made, "the graph is written to {}", graph.display());
+}
+
+/// A folder is a set of the modules of its program, never a program of its own (`docs/reference/mathematics.md`, "One
+/// fine plan, every picture its image", the focus): the page of a folder draws the graph of the project around it, by the
+/// same names. A folder that is a project is that project, whatever holds it, and a package with no project of its own
+/// language around it is read alone.
+#[test]
+fn a_folder_is_read_with_the_project_around_it() {
+    let repo = scratch("around");
+    for (file, text) in [
+        ("package.json", "{ \"name\": \"tools\", \"private\": true }\n"),
+        ("app/__init__.py", "def run() -> int:\n    return 1\n"),
+        ("api/pyproject.toml", "[project]\nname = \"api\"\nversion = \"0\"\n"),
+        ("api/src/api/__init__.py", ""),
+        ("api/src/api/serve.py", "from api.inner.count import count\n\n\ndef serve() -> int:\n    return count(2)\n"),
+        ("api/src/api/inner/__init__.py", ""),
+        ("api/src/api/inner/count.py", "def count(n: int) -> int:\n    return n + 1\n"),
+        ("api/data/names.txt", "one\n"),
+    ] {
+        let at = repo.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let functions = |folder: &str| -> Vec<String> {
+        let page = page_of(repo.join(folder).to_str().unwrap());
+        let nodes = page["nodes"].as_array().unwrap().iter().filter(|n| n["kind"] == "function");
+        nodes.map(|n| n["id"].as_str().unwrap().to_string()).collect()
+    };
+    let project = functions("api");
+    assert_eq!(project, ["api.inner.count.count", "api.serve.serve"], "a project is read as it is");
+    for folder in ["api/src", "api/src/api", "api/src/api/inner", "api/data"] {
+        assert_eq!(functions(folder), project, "{folder} is a place in its project");
+    }
+    assert_eq!(functions("app"), ["app.run"], "a package no project of its language holds is read alone");
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+/// The files below `dir`, at any depth.
+fn files_below(dir: &std::path::Path) -> Vec<PathBuf> {
+    let found = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path());
+    found.flat_map(|p| if p.is_dir() { files_below(&p) } else { vec![p] }).collect()
+}
+
+/// A file of a revision is asked about by its place in the tree, wherever the revision was read from
+/// (`docs/reference/mathematics.md`, "One fine plan, every picture its image", the focus). So a diff opens where the
+/// reading of the same folder starts: the root on the overview, and each folder on the view it opens without a diff, where
+/// the two revisions have the same modules. A folder whose module was deleted holds that module, which one revision has
+/// and the tree does not: it is among the blocks in focus, and never in the rest. Asked of a diff with the working tree
+/// and of one of two commits.
+#[test]
+fn a_diff_opens_where_the_folder_does() {
+    let top = scratch("diff");
+    let _ = std::fs::remove_dir_all(&top);
+    let from = root().join("engine/tests/pairs/folders/python");
+    for file in files_below(&from) {
+        let to = top.join(file.strip_prefix(&from).unwrap());
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(&file, &to).unwrap();
+    }
+    let repo = top.join("clean");
+    let git = |args: &[&str]| {
+        let mut git = Command::new("git");
+        git.arg("-C").arg(&repo).args(["-c", "user.name=atlas", "-c", "user.email=atlas@example.org", "-c", "commit.gpgsign=false"]);
+        assert!(git.args(args).status().unwrap().success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "a shop"]);
+    let (count, basket) = (repo.join("src/shop/stock/count.py"), repo.join("src/shop/sales/basket.py"));
+    let edited = |file: &PathBuf, from: &str, to: &str| {
+        let text = std::fs::read_to_string(file).unwrap();
+        assert!(text.contains(from), "{}: {text}", file.display());
+        std::fs::write(file, text.replace(from, to)).unwrap();
+    };
+    std::fs::write(&count, std::fs::read_to_string(&count).unwrap() + "\n\ndef none(shelf: Shelf) -> bool:\n    return shelf.count == 0\n")
+        .unwrap();
+    git(&["commit", "-q", "-am", "count a shelf that is empty"]);
+
+    let opens = |folder: &str, range: &[&str]| {
+        let page = page_since(repo.join(folder).to_str().unwrap(), range);
+        assert_eq!(page["diff"].is_object(), !range.is_empty(), "{folder} {range:?}");
+        json!([page["open"], page["view"], page["at"]])
+    };
+    let ranges: [&[&str]; 2] = [&["--since", "HEAD~1"], &["--since", "HEAD~1", "--until", "HEAD"]];
+    for range in ranges {
+        for folder in ["", "src/shop", "src/shop/stock", "src/shop/model", "src/shop/sales", "src/shop/sales/price", "tools", "data"] {
+            assert_eq!(opens(folder, range), opens(folder, &[]), "{folder:?} {range:?}: the diff opens where the folder does");
+        }
+        assert_eq!(opens("", range), json!([null, null, null]), "{range:?}: the root opens on the overview");
+    }
+
+    std::fs::remove_file(repo.join("src/shop/sales/price/rebate.py")).unwrap();
+    edited(&basket, "from shop.sales.price.rebate import rebate\n", "");
+    edited(&basket, " - rebate(basket)", "");
+    git(&["commit", "-q", "-am", "no more rebates"]);
+    for range in ranges {
+        assert_eq!(opens("", range), json!([null, null, null]), "{range:?}: the root opens on the overview");
+        for folder in ["src/shop/sales", "src/shop/sales/price"] {
+            let view = opens(folder, range)[1].clone();
+            let focus = view["focus"].as_array().unwrap_or_else(|| panic!("{folder} {range:?} opens on a focus: {view}"));
+            let holds = |u: &str| "shop.sales.price.rebate" == u || "shop.sales.price.rebate".starts_with(&format!("{u}."));
+            assert!(focus.iter().any(|u| holds(u.as_str().unwrap())), "{folder} {range:?} holds the module it lost: {view}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+/// A folder of the project with no file in its reading is no place in the picture: the command says so by the folder's
+/// name, with the rule that leaves its files out, and draws no other page in its place. A folder with files and no code is
+/// read, and opens on the overview.
+#[test]
+fn a_folder_the_reading_leaves_out_is_refused_by_name() {
+    let repo = scratch("left-out");
+    let _ = std::fs::remove_dir_all(&repo);
+    for (file, text) in [
+        ("pyproject.toml", "[project]\nname = \"shop\"\nversion = \"0\"\n"),
+        ("src/shop/__init__.py", "def run() -> int:\n    return 1\n"),
+        (".gitignore", "out/\n"),
+        ("out/made/run.py", "def made() -> int:\n    return 1\n"),
+        ("src/node_modules/left/index.js", "export const left = 1;\n"),
+        (".hidden/run.py", "def hidden() -> int:\n    return 1\n"),
+        ("data/names.txt", "one\n"),
+    ] {
+        let at = repo.join(file);
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    }
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    std::fs::create_dir_all(repo.join("empty")).unwrap();
+    let page = scratch("left-out.html");
+    let view = |folder: &str| {
+        let _ = std::fs::remove_file(&page);
+        let run = Command::new(env!("CARGO_BIN_EXE_atlas-code"))
+            .args(["view", "--no-open", "--out", page.to_str().unwrap(), repo.join(folder).to_str().unwrap()])
+            .env("XDG_CACHE_HOME", scratch("left-out-cache"))
+            .output()
+            .unwrap();
+        (run.status.success(), String::from_utf8_lossy(&run.stderr).to_string())
+    };
+    for (folder, why) in [
+        ("out", ".gitignore"),
+        ("out/made", ".gitignore"),
+        ("src/node_modules", "`node_modules`"),
+        (".hidden", "`.hidden`"),
+        ("empty", "no file"),
+    ] {
+        let (drawn, said) = view(folder);
+        assert!(!drawn && !page.exists(), "{folder} draws no page: {said}");
+        assert!(said.contains(repo.join(folder).to_str().unwrap()) && said.contains(why), "{folder} is named, with why: {said}");
+    }
+    let (drawn, said) = view("data");
+    assert!(drawn && page.exists(), "a folder without code is read: {said}");
+    let _ = std::fs::remove_dir_all(&repo);
+    let _ = std::fs::remove_file(&page);
 }

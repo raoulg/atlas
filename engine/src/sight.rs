@@ -8,8 +8,9 @@
 //! agent wrote.
 //!
 //! Its serde form is the page's: `{route, kind, part, focus, tests, errors, receivers, compact, open: {parts, units, steps,
-//! functions, families, places, dirs, classes, bases, flat}}`, every member optional, an empty one left out. A member the
-//! page does not know is refused, so that a sight misspelt is said, not drawn as no sight at all.
+//! functions, families, places, dirs, classes, bases, flat, libraries}}`, every member optional, an empty one left out: what no
+//! member names is closed. A member the page does not know is refused, so that a sight misspelt is said, not drawn as no
+//! sight at all; but `closed`, which a link can hold, is read and says nothing.
 
 use std::collections::BTreeSet;
 use std::str::FromStr;
@@ -31,7 +32,8 @@ pub struct Sight {
     /// One part, by its id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part: Option<String>,
-    /// What is in focus: a package by its id, a class or a base class by its block (`cls:…`, `fam:…`).
+    /// What is in focus: a package by its id, a class or a base class by its block (`cls:…`, `fam:…`). A package that is no
+    /// block of the picture (a part's own package) names the blocks it is made of.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub focus: BTreeSet<String>,
     /// The overview keeps the test code. Without it, the overview is the fiber of the code that is no
@@ -52,6 +54,14 @@ pub struct Sight {
     pub compact: bool,
     #[serde(default, skip_serializing_if = "Opened::is_empty")]
     pub open: Opened,
+    /// What a link says is closed. It says nothing: a box is closed where `open` does not name it.
+    #[serde(default, skip_serializing, deserialize_with = "unsaid")]
+    pub closed: (),
+}
+
+/// Reads a member that says nothing, whatever it holds.
+fn unsaid<'de, D: serde::Deserializer<'de>>(d: D) -> Result<(), D::Error> {
+    serde::de::IgnoredAny::deserialize(d).map(|_| ())
 }
 
 /// The boxes opened, in each forest: a set closed downwards, since what is opened inside a closed
@@ -89,7 +99,8 @@ pub struct Opened {
     /// Packages opened by base class: each holds its functions itself, whatever module they are written in.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub flat: BTreeSet<String>,
-    /// Libraries of the overview, opened into the types the program uses of them.
+    /// Libraries, by their names, and homes of the program's own types, by `~` and the frame (`~n:unit:pkg`, `~` for the
+    /// whole picture), opened into the types the overview or the focus holds of them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub libraries: BTreeSet<String>,
 }
@@ -139,6 +150,14 @@ mod tests {
         assert_eq!((kind.kind, kind.focus.len()), (Some(EntryKind::Cli), 1), "a set holds a package once");
         let compact = r#"{"route":"fixture.cli.build","compact":true}"#;
         assert_eq!(serde_json::to_string(&compact.parse::<Sight>().unwrap()).unwrap(), compact, "a route drawn compact says so");
+    }
+
+    /// A box is closed where `open` does not name it, so a link that names what is closed is the link without it.
+    #[test]
+    fn a_link_that_says_what_is_closed_opens_as_the_one_without() {
+        let link: Sight = r#"{"focus":["a"],"closed":{"libraries":["torch"]}}"#.parse().unwrap();
+        assert_eq!(link, r#"{"focus":["a"]}"#.parse().unwrap());
+        assert_eq!(serde_json::to_string(&link).unwrap(), r#"{"focus":["a"]}"#, "it is not written again");
     }
 
     #[test]

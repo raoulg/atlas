@@ -141,7 +141,9 @@ are two values, also when they have one type (`Serial([a, b])` takes both).
 A view is its fibers and its ideals: `{route, kind, part, focus, tests, errors, receivers, open: {parts, units, steps,
 functions, families, places, dirs, classes, bases, flat, libraries}}`. The page writes it to its address after every drawing, so
 a picture is a link, and `atlas-code view --view` and the MCP tool `view` draw a page in a view an
-agent wrote. A step opens by its path through the route (`pkg.cli.build/2`, the third call of
+agent wrote. What `open` does not name is closed, in every view; a package in `focus` that is no block of the
+picture, a part's own package, names the blocks it is made of (`mathematics.md`, "One fine plan, every picture its
+image"). A step opens by its path through the route (`pkg.cli.build/2`, the third call of
 `build`) or, for whoever names functions rather than calls, every step of a function at once
 (`open.functions`). The overview leaves the test code out, a fiber `tests: true` lets go of
 (`mathematics.md`, "A filter: the program without its test code"). A route counts on each step the errors

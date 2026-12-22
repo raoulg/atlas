@@ -388,6 +388,11 @@ fn a_vision_is_drawn_beside_the_working_tree() {
         page.contains("\"diff\":") && page.contains("\"subject\":\"count twice\"") && page.contains("spots.twice"),
         "A and B as one picture"
     );
+    let (_, body) = send(&at, "GET", "/api/files", None, false);
+    let listed: Value = serde_json::from_str(&body).unwrap();
+    let code = listed["files"].as_array().unwrap().iter().find(|f| f["path"] == "src/spots/__init__.py").unwrap();
+    let names: Vec<&str> = code["facts"].as_array().unwrap().iter().filter_map(|f| f["name"].as_str()).collect();
+    assert!(names.contains(&"count") && names.contains(&"twice"), "a file of the vision is the file of the tree it stands for: {code}");
 
     assert!(tool(&repo, "vision", json!({"retract": true})).contains("retracted"));
     let alone = (0..60)
@@ -629,20 +634,13 @@ fn site_of(project: &Value, id: &str) -> (PathBuf, Value) {
 /// the place is the route the command line's page opens on, for a folder read alone and for a file read with its project.
 #[test]
 fn a_click_on_a_place_in_the_tree_opens_what_view_opens_for_it() {
-    let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests/pairs/designs/python");
+    let pairs = subjects().join("pairs/designs/python");
     let top = std::env::temp_dir().join(format!("atlas-serve-{}-places", std::process::id()));
     let _ = std::fs::remove_dir_all(&top);
-    let copy = |from: &Path, to: &Path| {
-        for entry in walk(from) {
-            let target = to.join(entry.strip_prefix(from).unwrap());
-            std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-            std::fs::copy(&entry, &target).unwrap();
-        }
-    };
-    copy(&pairs.join("typings"), &top.join("typings"));
+    copied(&pairs.join("typings"), &top.join("typings"));
     for lesson in ["lesson", "inline"] {
         let repo = top.join(lesson);
-        copy(&pairs.join(lesson), &repo);
+        copied(&pairs.join(lesson), &repo);
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         let (mut server, at) = serve(&repo);
         complete(&at);
@@ -673,6 +671,154 @@ fn a_click_on_a_place_in_the_tree_opens_what_view_opens_for_it() {
             assert_eq!(clicked, opened, "{lesson}/{place}: the click opens {start}, the command line {}", viewed["open"]);
         }
         server.kill().ok();
+    }
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+/// Where a place opens: a route, a view and a box pointed at, each left out where there is none, the view too where it is
+/// the overview.
+fn opening(route: &Value, view: &Value, at: &Value) -> Value {
+    let said = |v: &Value| !v.is_null() && *v != json!({});
+    [("route", route), ("view", view), ("at", at)].into_iter().filter(|(_, v)| said(v)).map(|(k, v)| (k.to_string(), v.clone())).collect()
+}
+
+/// Each folder of `repo` with where a click on it in the tree opens and where `atlas-code view` on it opens, and the
+/// program the tree is of.
+fn folders_opened(top: &Path, repo: &Path) -> (std::collections::BTreeMap<String, (Value, Value)>, Value) {
+    std::fs::create_dir_all(repo.join(".git")).unwrap();
+    let (mut server, at) = serve(repo);
+    complete(&at);
+    let (_, snapshot) = send(&at, "GET", "/api/snapshot", None, false);
+    let served: Value = serde_json::from_str(&snapshot).unwrap_or_else(|e| panic!("{e}: {snapshot}"));
+    let served = served["projects"].as_object().unwrap().values().next().unwrap().clone();
+    let (_, body) = send(&at, "GET", "/api/files", None, false);
+    let listed: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
+    // the folders the tree draws: each around a file it lists
+    let folders: std::collections::BTreeSet<PathBuf> = listed["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|f| Path::new(f["path"].as_str().unwrap()).ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>())
+        .filter(|f| !f.as_os_str().is_empty())
+        .collect();
+    let out = top.join("page.html");
+    let opened = folders.iter().map(|folder| {
+        let place = folder.components().map(|c| c.as_os_str().to_str().unwrap()).collect::<Vec<_>>().join("/");
+        let made = Command::new(env!("CARGO_BIN_EXE_atlas-code"))
+            .args(["view", "--no-open", "--out", out.to_str().unwrap(), repo.join(folder).to_str().unwrap()])
+            .env("XDG_CACHE_HOME", top.join("cache"))
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{place}: {}", String::from_utf8_lossy(&made.stderr));
+        let viewed = project_of(&std::fs::read_to_string(&out).unwrap());
+        let clicked = &listed["folders"][&place];
+        (place, (opening(&clicked["route"], &clicked["view"], &clicked["at"]), opening(&viewed["open"], &viewed["view"], &viewed["at"])))
+    });
+    let opened = opened.collect();
+    server.kill().ok();
+    (opened, served)
+}
+
+/// Copy what lies in `from` to `to`.
+fn copied(from: &Path, to: &Path) {
+    for entry in walk(from) {
+        let target = to.join(entry.strip_prefix(from).unwrap());
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::copy(&entry, &target).unwrap();
+    }
+}
+
+/// The subjects of the engine's tests.
+fn subjects() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../engine/tests")
+}
+
+/// A click on any folder of a program opens what `atlas-code view <folder>` opens (`docs/reference/mathematics.md`,
+/// "One fine plan, every picture its image", the focus): both read the folder as a place in its program and start it at
+/// its coarsest blocks (`story::start`), a package, a package in a package, a folder of packages and one of scripts
+/// alike. A package of types alone opens on its box; a folder without code, and one that holds all of the program, on the
+/// overview: the tree lists no start for them, and the page names no view.
+#[test]
+fn a_click_on_a_folder_opens_what_the_command_line_opens() {
+    let top = std::env::temp_dir().join(format!("atlas-serve-{}-folders", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    for (language, side) in [("python", "clean"), ("python", "shortcut"), ("typescript", "clean")] {
+        copied(&subjects().join("pairs/folders").join(language), &top.join(language));
+        let (opened, _) = folders_opened(&top, &top.join(language).join(side));
+        assert!(opened.contains_key("data") && opened.contains_key("src"), "{language}/{side}: {opened:?}");
+        for (place, (clicked, viewed)) in &opened {
+            assert_eq!(clicked, viewed, "{language}/{side}/{place}: the click and the command line open one view");
+        }
+        assert_eq!(opened["src"].0["view"].is_object(), side == "clean", "{language}/{side}: the shortcut's `src` is the whole program");
+        let model = opened.iter().find(|(place, _)| place.ends_with("/model")).map(|(_, (clicked, _))| clicked);
+        assert_eq!(model.map(|m| m["at"].is_string()), (side == "clean").then_some(true), "{language}/{side}: the types are a box");
+    }
+    let _ = std::fs::remove_dir_all(&top);
+}
+
+/// In a repository of several parts too: a part is the coarsest block it has (`docs/reference/mathematics.md`, "One fine
+/// plan, every picture its image", the focus), so the click opens the command line's view with the part named. The tree is
+/// of the whole repository, and the command line reads the one project the folder lies in, by the names it has alone: where
+/// two parts hold one name, the whole holds each under where its part lies. A folder that is a part opens on that part
+/// alone, one inside a part on the focus in it, and one that holds several on the overview, where the command line, which
+/// reads those, opens too. Asked of two Python projects, of a project in each of two languages, and of a project in
+/// another, whose part requests its routes.
+#[test]
+fn a_click_in_a_repository_of_parts_opens_the_command_lines_view_with_the_part_named() {
+    let top = std::env::temp_dir().join(format!("atlas-serve-{}-parts", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    let pairs = subjects().join("pairs");
+    let repos = [
+        (
+            "projects",
+            vec![("services/shop", pairs.join("folders/python/clean")), ("services/billing", pairs.join("parts/python/clean/billing"))],
+        ),
+        (
+            "languages",
+            vec![("services/backend", pairs.join("folders/python/clean")), ("services/frontend", pairs.join("folders/typescript/clean"))],
+        ),
+        ("joined", vec![(".", subjects().join("fixture-parts"))]),
+    ];
+    for (name, projects) in repos {
+        let repo = top.join(name);
+        for (at, from) in &projects {
+            copied(from, &repo.join(at));
+        }
+        // the stubs the Python project reads its library from, beside it and no code of the repository's
+        copied(&pairs.join("folders/python/typings"), &repo.join("services/typings"));
+        std::fs::write(repo.join(".gitignore"), "typings/\n").unwrap();
+        let (opened, whole) = folders_opened(&top, &repo);
+        let real = std::fs::canonicalize(&repo).unwrap();
+        let parts: Vec<(PathBuf, String)> = whole["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (std::fs::canonicalize(p["dir"].as_str().unwrap()).unwrap(), p["id"].as_str().unwrap().to_string()))
+            .collect();
+        assert_eq!(parts.len(), 2, "{name}: {parts:?}");
+        let (mut alone, mut focused) = (0, 0);
+        for (place, (clicked, viewed)) in &opened {
+            let folder = real.join(place);
+            // the part whose project is the innermost around the folder, none where the folder holds the projects of several
+            let around = parts.iter().filter(|(dir, _)| folder.starts_with(dir)).max_by_key(|(dir, _)| dir.as_os_str().len());
+            let lies = around.map_or(String::new(), |(dir, _)| dir.strip_prefix(&real).unwrap().to_string_lossy().replace('\\', "/"));
+            // the names the part has alone
+            let own: Value = serde_json::from_str(&clicked.to_string().replace(&format!("{lies}/"), "")).unwrap();
+            let mut want = viewed.clone();
+            if let Some((_, part)) = around.filter(|_| want["route"].is_null()) {
+                if want["view"]["part"].is_null() {
+                    let bare = part.strip_prefix(&format!("{lies}/")).unwrap_or(part);
+                    want["view"]["part"] = json!(bare);
+                }
+                alone += usize::from(own["view"]["focus"].is_null());
+                focused += usize::from(own["view"]["focus"].is_array());
+            }
+            assert_eq!(own, want, "{name}/{place}: the click opens the command line's view, the part named");
+        }
+        assert!(alone > 1 && (focused > 1 || name == "joined"), "{name}: folders that are a part and folders in one: {opened:?}");
+        if name != "joined" {
+            assert_eq!(opened["services"], (json!({}), json!({})), "{name}: a folder of several parts opens on the overview");
+        }
     }
     let _ = std::fs::remove_dir_all(&top);
 }

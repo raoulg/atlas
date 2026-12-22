@@ -22,11 +22,13 @@ assert.equal(relative('README.md', './docs/x.md'), 'docs/x.md');
 
 // the tree holds no rule of where a place's reading starts: it takes the engine's answer to the view it shows
 const { opening } = require('../ui/files.js');
-assert.deepEqual(opening({ route: 'spots.cli.main' }), { view: { route: 'spots.cli.main' } });
-assert.deepEqual(opening({ focus: 'spots.pool' }), { view: { focus: ['spots.pool'] } });
-assert.deepEqual(opening({ at: 'spots.pool' }), { at: 'spots.pool' });
-assert.deepEqual(opening({}), { view: {} }, 'a place the engine names no start for shows the overview');
-assert.deepEqual(opening(undefined), { view: {} }, 'a folder left out of the listing shows the overview');
+assert.deepEqual(opening({ route: 'spots.cli.main' }), { view: { route: 'spots.cli.main' }, at: null });
+const focus = { focus: ['spots.pool', 'spots.read'], open: { libraries: ['numpy'] } };
+assert.deepEqual(opening({ view: focus }), { view: focus, at: null }, 'the focus on a place is the view the engine names, as it names it');
+const model = { view: { part: 'spots' }, at: 'spots.model' };
+assert.deepEqual(opening(model), model, 'a box is pointed at in the view the engine names');
+assert.deepEqual(opening({}), { view: {}, at: null }, 'a place the engine names no start for shows the overview');
+assert.deepEqual(opening(undefined), { view: {}, at: null }, 'a folder left out of the listing shows the overview');
 console.log('file tree ok');
 
 const fs = require('node:fs');

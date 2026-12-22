@@ -226,8 +226,9 @@ enum Cmd {
     View {
         /// Repository roots, files or git URLs; default: the current directory
         ///
-        /// Several become parts of one page. A `…/tree/<ref>/<folder>` URL names one folder; a file
-        /// is read with its project, even where git ignores it, and the page opens on its route.
+        /// Several become parts of one page. A `…/tree/<ref>/<folder>` URL names one folder. A folder of
+        /// a project is read with the project, and the page opens on the packages it holds, or on the
+        /// module its scripts run; a file so too, even where git ignores it, on its route.
         repos: Vec<PathBuf>,
         /// Where to write the page; default: `.atlas/<project>.html` at the top of the repository
         #[arg(long)]
@@ -246,7 +247,7 @@ enum Cmd {
         /// Open the page in this view, as JSON: `{"route": <entry id>}`
         ///
         /// Also `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn compact), and `kind`, `part`, `focus`, and the opened
-        /// `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, as the page's address writes them.
+        /// `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, `libraries`, as the page's address writes them.
         #[arg(long, value_name = "JSON")]
         view: Option<Sight>,
         /// Write how long each phase took (read, check, flow, page), in seconds, how many bodies the
@@ -336,10 +337,10 @@ enum Cmd {
 
 /// The page of `repos`, or of one of them `since` a revision (`until` another), written to `out`,
 /// else beside `home`, the folder of the first of them when it is not a clone. It opens in `sight`,
-/// and on the route of a file named on the command line. How long each phase took goes to `timings`, as
+/// and where the reading of the `places` named on the command line starts. How long each phase took goes to `timings`, as
 /// JSON, where one is named, with the stages of the reading (`atlas_engine::clock`).
 fn view(
-    repos: &[PathBuf],
+    (repos, places): (&[PathBuf], &[PathBuf]),
     opts: &Options,
     (out, home): (Option<PathBuf>, Option<&Path>),
     shown_in_browser: bool,
@@ -358,7 +359,7 @@ fn view(
     let (graph, compared) = read.drawn();
     let flow = atlas_engine::flow::of(&graph);
     phases.done("flow");
-    let opens = page::Opens::at(&graph, named_or_folder(repos, &opts.named), sight, None);
+    let opens = page::Opens::at(&graph, compared.as_ref(), places, sight, None);
     let html = page::Html::of(&graph, &flow, &findings, compared.as_ref(), &opens)?;
     let out = out.unwrap_or_else(|| home::made(home, &format!("{}.html", graph.root)));
     html.write(&out)?;
@@ -401,11 +402,10 @@ impl Phases {
 
 /// The places a page named on the command line opens where their reading starts (`page::Opens::at`): the files named,
 /// else the one folder named; none where several folders are.
-fn named_or_folder<'a>(repos: &'a [PathBuf], named: &'a [PathBuf]) -> &'a [PathBuf] {
-    match (named, repos) {
-        ([], [_]) => repos,
-        ([], _) => &[],
-        _ => named,
+fn named_or_folder(folders: &[PathBuf], named: &[PathBuf]) -> Vec<PathBuf> {
+    match (named, folders) {
+        ([], [folder]) => vec![folder.clone()],
+        _ => named.to_vec(),
     }
 }
 
@@ -418,14 +418,7 @@ fn project_of(file: &std::path::Path) -> PathBuf {
     let file = Repo::real(file);
     let dir = file.parent().unwrap_or(&file);
     let manifests = atlas_engine::language::manifests();
-    let root = dir.ancestors().find(|d| manifests.iter().any(|m| Repo::has(d, m))).unwrap_or(dir);
-    // the project is written from where atlas runs, as a folder named on the command line is
-    let here = std::env::current_dir().ok().and_then(|c| Repo::resolved(&c));
-    match here.as_deref().and_then(|h| root.strip_prefix(h).ok()) {
-        Some(r) if r.as_os_str().is_empty() => PathBuf::from("."),
-        Some(r) => PathBuf::from(".").join(r),
-        None => root.to_path_buf(),
-    }
+    page::from_here(dir.ancestors().find(|d| manifests.iter().any(|m| Repo::has(d, m))).unwrap_or(dir))
 }
 
 /// A file among the arguments is named: `opts` reads it as one of its project's files.
@@ -556,8 +549,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let repos = if repos.is_empty() { vec![std::env::current_dir()?] } else { repos };
             let (repos, clones): (Vec<PathBuf>, Vec<Option<remote::Clone>>) =
                 repos.into_iter().map(|r| local(r, &mut opts)).collect::<Result<Vec<_>>>()?.into_iter().unzip();
+            let places = named_or_folder(&repos, &opts.named);
+            let repos = match repos.as_slice() {
+                [folder] => vec![page::project_around(folder, &opts)?],
+                _ => repos,
+            };
             let home = clones[0].is_none().then(|| repos[0].as_path());
-            view(&repos, &opts, (out, home), !no_open, (since.as_deref(), until.as_deref()), sight, timings.as_deref())?
+            view((&repos, &places), &opts, (out, home), !no_open, (since.as_deref(), until.as_deref()), sight, timings.as_deref())?
         }
         Cmd::Mcp => mcp::serve(&opts)?,
         Cmd::History { repo, port, no_open } => {

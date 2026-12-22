@@ -67,7 +67,7 @@ struct Plan {
 }
 
 /// The laws of the views, each by the word its marks carry and the flag `plans.mjs` is asked with.
-const VIEW_LAWS: [&str; 5] = ["overview", "focus", "kinds", "views", "ends"];
+const VIEW_LAWS: [&str; 6] = ["overview", "focus", "names", "kinds", "views", "ends"];
 
 fn read_plan(path: &Path) -> Plan {
     let text = std::fs::read_to_string(path).expect("reads the plan");
@@ -154,7 +154,11 @@ fn asked(program: &Path, data: &str, budget: Option<usize>, args: &[&str]) -> BT
     // each asking has a file of its own: two tests ask one program the same question at once
     static ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let nth = ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let file = std::env::temp_dir().join(format!("atlas-plans-{}-{nth}-{name}-{budget:?}-{}.json", std::process::id(), args.join("")));
+    let file = std::env::temp_dir().join(format!(
+        "atlas-plans-{}-{nth}-{name}-{budget:?}-{}.json",
+        std::process::id(),
+        args.first().unwrap_or(&"")
+    ));
     std::fs::write(&file, data).expect("writes the data");
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let mut node = Command::new("node");
@@ -525,12 +529,169 @@ fn every_package_view_is_the_image_of_its_plan() {
 /// none, each call goes between the blocks of its ends, opening one more box refines the picture, the picture is a function
 /// of the set of open boxes, and every line of the picture the page draws ends at a box it draws; a package of the focus drawn
 /// closed has at its border the type boxes the overview draws at its border (`plans/focus-shapes`: four ranks of one tensor
-/// type, each named otherwise by the package that takes it); and a type box stands where the overview puts it: a type's
-/// home is a fact of `F₀`, the same in every view. All of it with the test code and without it.
+/// type, each named otherwise by the package that takes it), its libraries and the homes of the program's own types closed
+/// in both and opened in both; and a type box stands where the overview puts it: a type's home is a fact of `F₀`, the same
+/// in every view. All of it with the test code and without it.
 #[test]
 fn every_focus_is_the_image_of_a_fiber_of_the_overviews_plan() {
     let fails = views_hold("focus");
     assert!(fails.is_empty(), "{} faults of the focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// Naming a package that is no block of `F₀` names the blocks of its code (mathematics.md, "One fine plan, every picture its
+/// image", the focus; #497): for every module of every program, every package around one and each part's own package, the
+/// focus on the name draws the picture of the focus on the outermost packages of `F₀` whose code goes by it, closed and
+/// opened. A focus is the set of those blocks, so a shift-click does the same whether the set is given by the name or by its
+/// blocks: a block inside it narrows the focus to it, the block that is all of it is let go, and one of the rest is added.
+#[test]
+fn a_name_in_focus_is_the_blocks_of_its_code() {
+    let fails = views_hold("names");
+    assert!(fails.is_empty(), "{} faults of the names in focus:\n{}", fails.len(), fails.join("\n"));
+}
+
+/// The files below a directory.
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let found = std::fs::read_dir(dir).unwrap().flatten().map(|e| e.path());
+    found.flat_map(|p| if p.is_dir() { files(&p) } else { vec![p] }).collect()
+}
+
+/// The folders of each of the `projects` of `repo` whose picture is another in the whole than where their project is read
+/// alone, with the difference. Each reading draws the view the folder opens on, in the whole the one that names its part;
+/// the whole holds a name that two parts hold under where each lies, and says it so.
+fn drawn_otherwise(repo: &Path, projects: &[&str]) -> Vec<String> {
+    use atlas_engine::sight::Sight;
+    use atlas_engine::story::{start, Start};
+    let read = |dir: &Path| parts::analyze_repo(&[dir.to_path_buf()], &Options::default()).expect("reads the program");
+    let whole = read(repo);
+    assert_eq!(whole.parts.len(), projects.len(), "{}: {:?}", repo.display(), whole.parts.iter().map(|p| &p.id).collect::<Vec<_>>());
+    // the view a folder opens on, none where it is a route
+    let opens = |g: &atlas_engine::Graph, folder: &Path| {
+        let folder = std::fs::canonicalize(folder).unwrap();
+        match start(g, &|f| std::fs::canonicalize(f).is_ok_and(|f| f.starts_with(&folder)), false) {
+            Start::View(view) | Start::Box { view, .. } => Some(view),
+            Start::Overview => Some(Sight::default()),
+            Start::Route(_) => None,
+        }
+    };
+    // the pictures of views of one program, each by its view as JSON
+    let pictures = |dir: &Path, views: BTreeSet<&String>| {
+        let args: Vec<&str> = std::iter::once("--picture").chain(views.into_iter().map(String::as_str)).collect();
+        asked(dir, &data(dir), None, &args)
+    };
+    let said = |view: &Sight| serde_json::to_string(view).unwrap();
+    let mut asks: Vec<(PathBuf, &str, String, String)> = vec![];
+    for at in projects {
+        let dir = repo.join(at);
+        let own = read(&dir);
+        let folders: BTreeSet<PathBuf> =
+            files(&dir).iter().flat_map(|f| f.ancestors().skip(1).map(Path::to_path_buf).collect::<Vec<_>>()).collect();
+        for folder in folders.into_iter().filter(|p| p.starts_with(&dir)) {
+            // a folder without code is no place the graph can name the part of, and a route is one in both
+            if let (Some(a), Some(b)) = (opens(&own, &folder), opens(&whole, &folder).filter(|b| b.part.is_some())) {
+                asks.push((folder, at, said(&a), said(&b)));
+            }
+        }
+    }
+    let together = pictures(repo, asks.iter().map(|(_, _, _, b)| b).collect());
+    let mut out = vec![];
+    for at in projects {
+        let of: Vec<_> = asks.iter().filter(|(_, of, _, _)| of == at).collect();
+        let alone = pictures(&repo.join(at), of.iter().map(|(_, _, a, _)| a).collect());
+        assert!(!of.is_empty(), "{}: {at} has a folder that opens on a view", repo.display());
+        for (folder, _, a, b) in of {
+            let here = &alone[a].0;
+            let there: BTreeSet<String> = together[b].0.iter().map(|f| f.replace(&format!("{at}/"), "")).collect();
+            assert!(!here.is_empty(), "{} draws something", folder.display());
+            if *here != there {
+                let says = |x: &BTreeSet<String>, y: &BTreeSet<String>| x.difference(y).cloned().collect::<Vec<_>>().join("; ");
+                let folder = folder.strip_prefix(repo).unwrap().display();
+                out.push(format!("{folder}: alone it has {}, in the whole {}", says(here, &there), says(&there, here)));
+            }
+        }
+    }
+    out
+}
+
+/// A part read alone and its fiber in the whole are one picture where the parts share no code (mathematics.md, "One fine
+/// plan, every picture its image", the focus; #497). So a folder draws the same boxes and lines wherever it is asked about:
+/// from the command line, which reads the project it lies in, and in the page of the whole repository, where the view names
+/// the part. Asked of every folder of each part of three repositories assembled from the pairs: of two Python projects, of
+/// a project in each of two languages, and of two whose web client requests the server's routes, an address in the world in
+/// both. Where they do share code the two differ, on both sides of the border: of a workspace of two crates, the one that
+/// uses the other's types reads them alone as a library's, and the one whose types are used does not know alone the class
+/// the other composes them into, whose family they are of in the whole.
+#[test]
+fn a_part_alone_draws_its_fiber_in_the_whole() {
+    let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs");
+    let top = std::env::temp_dir().join(format!("atlas-plans-parts-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&top);
+    let write = |at: PathBuf, text: &[u8]| {
+        std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+        std::fs::write(at, text).unwrap();
+    };
+    let copied = |from: PathBuf, to: PathBuf| match from.is_dir() {
+        true => files(&from).iter().for_each(|f| write(to.join(f.strip_prefix(&from).unwrap()), &std::fs::read(f).unwrap())),
+        false => write(to, &std::fs::read(from).unwrap()),
+    };
+    // each repository by its projects, and what each holds, from the pairs
+    let repos = [
+        ("projects", ["shop", "billing"], vec![("shop", "folders/python/clean"), ("billing", "parts/python/clean/billing")]),
+        ("languages", ["backend", "frontend"], vec![("backend", "folders/python/clean"), ("frontend", "folders/typescript/clean")]),
+        (
+            "requests",
+            ["server", "client"],
+            vec![("server/pyproject.toml", "requests/pyproject.toml"), ("server/src", "requests/src"), ("client", "requests/clean")],
+        ),
+    ];
+    let mut faults = vec![];
+    for (name, projects, holds) in repos {
+        let repo = top.join(name);
+        // the stubs a project reads its library from, beside it and no code of the repository's
+        for (at, from) in holds.iter().chain(&[("typings", "folders/python/typings")]) {
+            copied(pairs.join(from), repo.join(at));
+        }
+        write(repo.join(".gitignore"), b"typings/\n");
+        faults.extend(drawn_otherwise(&repo, &projects).into_iter().map(|x| format!("{name}/{x}")));
+    }
+    let crates = top.join("crates");
+    for (at, text) in [
+        ("Cargo.toml", "[workspace]\nmembers = [\"stock\", \"till\"]\n"),
+        ("stock/Cargo.toml", "[package]\nname = \"stock\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("stock/src/lib.rs", "pub mod order;\npub mod shelf;\n"),
+        ("stock/src/shelf.rs", "pub struct Shelf {\n    pub items: Vec<String>,\n}\n\npub fn fill(items: Vec<String>) -> Shelf {\n    Shelf { items }\n}\n"),
+        (
+            "stock/src/order.rs",
+            "use crate::shelf::Shelf;\n\npub struct Order {\n    pub item: String,\n}\n\npub fn order(shelf: &Shelf, item: &str) -> Order {\n    \
+             Order { item: shelf.items.iter().find(|i| *i == item).cloned().unwrap_or_default() }\n}\n",
+        ),
+        (
+            "till/Cargo.toml",
+            "[package]\nname = \"till\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[dependencies]\nstock = { path = \"../stock\" }\n",
+        ),
+        (
+            "till/src/main.rs",
+            "mod desk;\nmod post;\n\nfn main() {\n    let shelf = desk::open();\n    let order = desk::ask(&shelf, \"tea\");\n    \
+             post::send(shelf, order);\n}\n",
+        ),
+        (
+            "till/src/desk.rs",
+            "use stock::order::{order, Order};\nuse stock::shelf::{fill, Shelf};\n\npub fn open() -> Shelf {\n    fill(vec![])\n}\n\n\
+             pub fn ask(shelf: &Shelf, item: &str) -> Order {\n    order(shelf, item)\n}\n",
+        ),
+        (
+            "till/src/post.rs",
+            "use stock::order::Order;\nuse stock::shelf::Shelf;\n\npub struct Parcel {\n    pub shelf: Shelf,\n    pub order: Order,\n}\n\n\
+             pub fn send(shelf: Shelf, order: Order) -> Parcel {\n    Parcel { shelf, order }\n}\n",
+        ),
+    ] {
+        write(crates.join(at), text.as_bytes());
+    }
+    let differ = drawn_otherwise(&crates, &["stock", "till"]);
+    let _ = std::fs::remove_dir_all(&top);
+    assert!(faults.is_empty(), "{} faults of a part alone:\n{}", faults.len(), faults.join("\n"));
+    for part in ["stock", "till"] {
+        assert!(differ.iter().any(|x| x.starts_with(&format!("{part}:"))), "{part} shares code with the other part: {differ:#?}");
+    }
 }
 
 /// The routes of a kind are a fiber of the program (mathematics.md, "One fine plan, every picture its image", the routes

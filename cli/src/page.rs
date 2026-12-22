@@ -3,16 +3,20 @@
 //! steps: the parts are read (`Reading`), the principles asked of them (`Findings`), the parts drawn
 //! as one graph and its flow made (`flow::of`), and the page made of those (`Html`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use atlas_engine::changes::{self, Named};
+use atlas_engine::changes::{self, Laid, Named};
 use atlas_engine::diff::Diff;
 use atlas_engine::flow::Flow;
+use atlas_engine::language::{self, Language};
+use atlas_engine::model::Part;
+use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Finding;
+use atlas_engine::repo::{below, Repo};
 use atlas_engine::sight::Sight;
-use atlas_engine::story::Start;
+use atlas_engine::story::{Start, Starts};
 use atlas_engine::{parts, Graph, ModuleUses, Options};
 use serde::Serialize;
 
@@ -39,12 +43,35 @@ pub(crate) struct Reading {
     since: Option<Since>,
 }
 
-/// The earlier of two readings drawn as one: the revision it was read at and its parts, and the
-/// revision of the later.
+/// The earlier of two readings drawn as one: the revision it was read at and its parts, the
+/// revision of the later, and where the files of both lie.
 struct Since {
     a: Named,
     parts: Vec<Graph>,
     b: Named,
+    tree: Tree,
+}
+
+/// Where the files of a graph lie in the tree of its repository: a reading of a revision or of a vision is read from a
+/// directory of its own (`changes::Laid`), and its files are places of the tree all the same.
+#[derive(Default)]
+pub(crate) struct Tree {
+    /// Each directory a reading was read from, with the directory of the tree it stands for.
+    read_from: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Tree {
+    /// The files of `readings` of `repo`, those read from the tree itself among them.
+    pub(crate) fn of(repo: &Path, readings: &[&Laid]) -> Tree {
+        let elsewhere = readings.iter().filter(|r| r.dir != repo);
+        Tree { read_from: elsewhere.map(|r| (r.dir.clone(), Repo::real(repo))).collect() }
+    }
+
+    /// Where `file`, as a node names it, lies in the tree: there also where the tree holds it no more, or not yet.
+    pub(crate) fn place(&self, file: &str) -> PathBuf {
+        let file = Path::new(file);
+        self.read_from.iter().find_map(|(dir, stands_for)| Some(stands_for.join(below(file, dir)?))).unwrap_or_else(|| Repo::real(file))
+    }
 }
 
 /// What the principles ask of what a page draws, each finding at the node it is about, and, where
@@ -61,13 +88,16 @@ struct Changed {
     resolved: usize,
 }
 
-/// How the things of a union stand to the two readings it is of, and the revisions they were read at.
+/// How the things of a union stand to the two readings it is of, the revisions they were read at, and where their files
+/// lie.
 #[derive(Serialize)]
 pub(crate) struct Compared {
     #[serde(flatten)]
     diff: Diff,
     a: Named,
     b: Named,
+    #[serde(skip)]
+    tree: Tree,
 }
 
 impl Reading {
@@ -76,9 +106,10 @@ impl Reading {
         Reading { repos: repos.to_vec(), parts, since: None }
     }
 
-    /// Two readings of `repo` as one: revision `a` with its parts, and revision `b` with the parts drawn.
-    pub(crate) fn compared(repo: &Path, a: (Named, Vec<Graph>), b: (Named, Vec<Graph>)) -> Reading {
-        Reading { repos: vec![repo.to_path_buf()], parts: b.1, since: Some(Since { a: a.0, parts: a.1, b: b.0 }) }
+    /// Two readings of `repo` as one: revision `a` as it was read, and revision `b`, whose parts are drawn.
+    pub(crate) fn compared(repo: &Path, (a, before): (Named, Laid), (b, after): (Named, Laid)) -> Reading {
+        let tree = Tree::of(repo, &[&before, &after]);
+        Reading { repos: vec![repo.to_path_buf()], parts: after.parts, since: Some(Since { a, parts: before.parts, b, tree }) }
     }
 
     /// What the principles still ask of the parts drawn, each part checked in its own language, and,
@@ -105,11 +136,11 @@ impl Reading {
         let name = self
             .repos
             .first()
-            .and_then(|r| atlas_engine::repo::Repo::resolved(r))
+            .and_then(|r| Repo::resolved(r))
             .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
             .unwrap_or_else(|| "repo".into());
         let (graph, diff) = atlas_engine::diff::union(&name, since.parts, self.parts);
-        (graph, Some(Compared { diff, a: since.a, b: since.b }))
+        (graph, Some(Compared { diff, a: since.a, b: since.b, tree: since.tree }))
     }
 }
 
@@ -127,49 +158,145 @@ pub(crate) fn reading(repos: &[PathBuf], opts: &Options, since: Option<&str>, un
 fn compared(repo: &Path, a: &str, b: Option<&str>, opts: &Options) -> Result<Reading> {
     let (_, named_a) = changes::resolve(repo, a)?;
     let named_b = b.map(|b| changes::resolve(repo, b).map(|(_, n)| n)).transpose()?.unwrap_or_else(changes::worktree);
-    let before = changes::parts_at(repo, Some(a), opts)?;
-    Ok(Reading::compared(repo, (named_a, before), (named_b, changes::parts_at(repo, b, opts)?)))
+    let before = changes::laid_at(repo, Some(a), opts)?;
+    Ok(Reading::compared(repo, (named_a, before), (named_b, changes::laid_at(repo, b, opts)?)))
 }
 
-/// Where a page opens, besides what it draws: on a route by its entry's id, in a sight, on a file
-/// whose code it shows while nothing is selected, and, where `atlas-code serve` serves it, as the
-/// drawing the server knows it by, to follow the next.
+/// Where a page opens, besides what it draws: on a route by its entry's id, in a sight, pointing at
+/// a box by the id of its node, on a file whose code it shows while nothing is selected, and, where
+/// `atlas-code serve` serves it, as the drawing the server knows it by, to follow the next.
 #[derive(Default)]
 pub(crate) struct Opens {
     pub(crate) route: Option<String>,
     pub(crate) sight: Option<Sight>,
+    pub(crate) at: Option<String>,
     pub(crate) file: Option<String>,
     pub(crate) served: Option<String>,
 }
 
-/// Where the reading of `place`, a folder or a file on the disk, starts (`story::start`). `atlas-code view`, `serve`, its
-/// file tree and the MCP `view` tool open alike.
-pub(crate) fn start(graph: &Graph, place: &Path) -> Start {
-    let Some(place) = atlas_engine::repo::Repo::resolved(place) else { return Start::Overview };
-    let inside = |file: &str| atlas_engine::repo::Repo::resolved(Path::new(file)).is_some_and(|f| f.starts_with(&place));
-    atlas_engine::story::start(graph, &inside, place.is_file())
+/// The project a page of the folder `dir` reads, so that the folder is a place in the picture of its program and its
+/// modules go by the names the program gives them: the nearest folder above it, in its git worktree, that holds a
+/// manifest, one of the folder's own language where the folder can be read alone. A folder that holds a project itself,
+/// or lies in none, is read as it is. A folder the project's reading holds no file of is refused, with why: its page
+/// would be of a program it is no place in.
+pub(crate) fn project_around(dir: &Path, opts: &Options) -> Result<PathBuf> {
+    let Some(place) = Repo::resolved(dir).filter(|p| p.is_dir()) else { return Ok(dir.to_path_buf()) };
+    let Ok(held) = language::read(&place, opts) else { return Ok(dir.to_path_buf()) };
+    let within = |read: Repo, project: PathBuf| match read.left_out(&place) {
+        Some(why) => anyhow::bail!("{} holds no file Atlas reads: {why}", dir.display()),
+        None => Ok(project),
+    };
+    if held.asked().is_some() {
+        let project = from_here(held.root());
+        return within(held, project);
+    }
+    let alone = parts::roots(&held, opts);
+    let own = |l: &dyn Language| alone.is_empty() || alone.iter().any(|(_, lang)| *lang == l.lang());
+    let manifests: Vec<&str> = language::languages().iter().filter(|l| own(l.as_ref())).flat_map(|l| l.manifests()).copied().collect();
+    let holds = |d: &Path| manifests.iter().any(|m| Repo::has(d, m));
+    let around = || {
+        let top = worktree_top(&place);
+        place.ancestors().skip(1).take_while(|d| d.starts_with(top)).find(|d| holds(d))
+    };
+    match (!alone.iter().any(|(d, _)| holds(d))).then(around).flatten() {
+        Some(project) => within(language::read(project, opts)?, from_here(project)),
+        None => within(held, dir.to_path_buf()),
+    }
 }
 
-/// The file `place` is, by the name the graph's nodes know it by; none for a folder, or a file the graph defines nothing in.
-fn defined_in(graph: &Graph, place: &Path) -> Option<String> {
-    let place = atlas_engine::repo::Repo::resolved(place).filter(|p| p.is_file())?;
-    let is_place = |file: &str| atlas_engine::repo::Repo::resolved(Path::new(file)).is_some_and(|f| f == place);
-    graph.nodes.iter().find(|n| is_place(&n.file)).map(|n| n.file.clone())
+/// A folder as a command names it where it is run: from there, where it lies below it.
+pub(crate) fn from_here(dir: &Path) -> PathBuf {
+    let here = std::env::current_dir().ok().and_then(|c| Repo::resolved(&c));
+    match here.as_deref().and_then(|h| dir.strip_prefix(h).ok()) {
+        Some(r) if r.as_os_str().is_empty() => PathBuf::from("."),
+        Some(r) => PathBuf::from(".").join(r),
+        None => dir.to_path_buf(),
+    }
+}
+
+/// The places of the repository a graph is of: where each file its nodes name lies in the tree, whichever reading named
+/// it, and where the reading of a folder or a file of the tree starts (`story::Starts`). `atlas-code view`, `serve`, its
+/// file tree and the MCP `view` tool ask it.
+pub(crate) struct Places<'g> {
+    graph: &'g Graph,
+    lies: HashMap<&'g str, PathBuf>,
+    starts: Starts<'g>,
+}
+
+impl<'g> Places<'g> {
+    /// The places of `graph`; of the two readings it is the union of, where it is `compared`.
+    pub(crate) fn of(graph: &'g Graph, compared: Option<&Compared>) -> Places<'g> {
+        let here = Tree::default();
+        let tree = compared.map_or(&here, |c| &c.tree);
+        let mut lies = HashMap::new();
+        for n in graph.nodes.iter().filter(|n| !n.library && !n.file.is_empty()) {
+            lies.entry(n.file.as_str()).or_insert_with(|| tree.place(&n.file));
+        }
+        Places { graph, lies, starts: Starts::of(graph) }
+    }
+
+    /// Where a file its nodes name lies in the tree; none for a library's.
+    pub(crate) fn place(&self, file: &str) -> Option<&Path> {
+        self.lies.get(file).map(PathBuf::as_path)
+    }
+
+    /// Where the reading of `place` starts, a file or a folder as the file system resolves it. A folder without code
+    /// opens on the overview of the part it lies in, as one whose code runs nothing does.
+    pub(crate) fn start(&self, place: &Path, file: bool) -> Start {
+        let inside = |f: &str| self.place(f).is_some_and(|f| f.starts_with(place));
+        match self.starts.at(&inside, file) {
+            Start::Overview if !file && !self.lies.keys().any(|f| inside(f)) => {
+                self.part_around(place).map_or(Start::Overview, |part| Start::View(Sight { part: Some(part), ..Sight::default() }))
+            }
+            start => start,
+        }
+    }
+
+    /// The part `place` lies in, by the innermost project around it: none in a program of one part, which is no part of
+    /// it, and none where that project holds several.
+    fn part_around(&self, place: &Path) -> Option<String> {
+        let around = |p: &'g Part| Some((Repo::real(Path::new(&p.dir)), &p.id)).filter(|(dir, _)| place.starts_with(dir));
+        let around: Vec<(PathBuf, &String)> = self.graph.parts.iter().filter_map(around).collect();
+        let innermost = around.iter().map(|(dir, _)| dir).max_by_key(|dir| dir.components().count())?;
+        match around.iter().filter(|(dir, _)| dir == innermost).collect::<Vec<_>>()[..] {
+            [(_, part)] if self.graph.parts.len() > 1 => Some((*part).clone()),
+            _ => None,
+        }
+    }
+
+    /// The file at `place`, by the name the graph's nodes know it by, the later reading's where it is the union of two;
+    /// none for a folder, or a file the graph defines nothing in.
+    fn defined_in(&self, place: &Path) -> Option<String> {
+        self.graph.nodes.iter().find(|n| self.place(&n.file) == Some(place)).map(|n| n.file.clone())
+    }
 }
 
 impl Opens {
-    /// A page of the first of `places` whose reading starts somewhere (`start`) opens there: on a route, or, where no
-    /// `sight` is asked for, on the focus on a module. Where that place is a file the graph defines something in, the
-    /// page opens on that file, as the graph names it.
-    pub(crate) fn at(graph: &Graph, places: &[PathBuf], sight: Option<Sight>, served: Option<String>) -> Opens {
-        let started = places.iter().map(|p| (p, start(graph, p))).find(|(_, s)| *s != Start::Overview);
-        let file = started.as_ref().and_then(|(place, _)| defined_in(graph, place));
-        match started.map_or(Start::Overview, |(_, start)| start) {
-            Start::Route(route) => Opens { route: Some(route), sight, file, served },
-            Start::Focus(module) if sight.is_none() => {
-                Opens { route: None, sight: Some(Sight { focus: [module].into(), ..Sight::default() }), file, served }
+    /// A page of the first of `places`, folders and files on the disk, whose reading starts somewhere (`Places::start`)
+    /// opens there: on a route, or, where no `sight` is asked for, on the view of what the place holds or at its box. Where
+    /// that place is a file the graph defines something in, the page opens on that file, as the graph names it.
+    pub(crate) fn at(
+        graph: &Graph,
+        compared: Option<&Compared>,
+        places: &[PathBuf],
+        sight: Option<Sight>,
+        served: Option<String>,
+    ) -> Opens {
+        let read = Places::of(graph, compared);
+        let started = places
+            .iter()
+            .filter_map(|p| Repo::resolved(p))
+            .map(|p| (read.start(&p, p.is_file()), p))
+            .find(|(start, _)| *start != Start::Overview);
+        let Some((start, place)) = started else { return Opens { sight, served, ..Opens::default() } };
+        let opens = Opens { file: read.defined_in(&place), served, ..Opens::default() };
+        match start {
+            Start::Route(route) => Opens { route: Some(route), sight, ..opens },
+            Start::View(view) if sight.is_none() => Opens { sight: Some(view), ..opens },
+            Start::Box { view, at } if sight.is_none() => {
+                Opens { sight: Some(view).filter(|v| *v != Sight::default()), at: Some(at), ..opens }
             }
-            _ => Opens { route: None, sight, file, served },
+            _ => Opens { sight, ..opens },
         }
     }
 }
@@ -190,6 +317,8 @@ struct Project<'a> {
     open: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     view: Option<&'a Sight>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<&'a str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     file: Option<&'a str>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -265,6 +394,7 @@ fn payload(graph: &Graph, flow: &Flow, findings: &Findings, compared: Option<&Co
         diff: compared.zip(findings.changed).map(|(compared, findings)| Marked { compared, findings }),
         open: opens.route.as_deref(),
         view: opens.sight.as_ref(),
+        at: opens.at.as_deref(),
         file: opens.file.as_deref(),
         served: opens.served.is_some(),
         drawn: opens.served.as_deref(),
