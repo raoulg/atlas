@@ -18,6 +18,7 @@ use indexmap::IndexMap;
 use tree_sitter::{Node as TsNode, Parser};
 
 mod body;
+pub(crate) mod imports;
 mod module;
 mod passes;
 mod paths;
@@ -30,6 +31,7 @@ use crate::pytypes::{Ty, Types};
 use crate::repo::Repo;
 use crate::tree::named_children;
 
+pub(crate) use module::notebook;
 use module::{doc_of, is_main_guard, load_module, new_parser, package_of, Module, Own};
 use passes::{array_types, collect_imports, collect_symbols, link, mark_exports, route_prefixes, star_imports};
 
@@ -430,8 +432,10 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
     for m in modules.values_mut() {
         collect_symbols(m, &mut store);
     }
+    let ids: HashMap<String, String> = modules.values().map(|m| (crate::tree::path_str(&m.path), m.id.clone())).collect();
     for m in modules.values_mut() {
-        collect_imports(m);
+        let file = crate::tree::path_str(&m.path);
+        collect_imports(m, &|name| ids.get(types.import(&file, name)?).cloned());
     }
     star_imports(&mut modules);
     for m in modules.values() {

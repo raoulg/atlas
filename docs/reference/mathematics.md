@@ -1920,7 +1920,7 @@ imported as `lib.core` by `one/run.py`), so the folders above its home, up to th
 first. So for a file and a name, in this order:
 
 1. its home;
-2. the folders above its home, inside the project, nearest first, for a name no library has;
+2. the folders between its home and the project's root, nearest first, for a name no library has;
 3. the search path of the project, in its order: what its configuration adds, then its own roots;
 4. the libraries.
 
@@ -1940,10 +1940,10 @@ alone finds there.
 
 The types follow the names, since a value goes to the class its type names. ty takes one search path for the files it reads
 together, asks it before anything else, and only then the folders above the importing file. So Atlas gives ty a search path
-that says nothing against the rule: without a place of the configuration that would answer a name nearer files answer, for
-the files that never ask for that place; and another one for the files of which one, or something it imports, needs what the
-first leaves out. Each file is read with one search path, by which every import of it and of what it imports in the project
-names the file the rule names. Where no one path does that for all of them, the file is read without its types: an answer
+that says nothing against the rule: the configured one without the places that would answer a name nearer files answer. A
+file of which an import, or an import of something it imports, needs what that path leaves out is read with a path of its
+own, on which each of those names finds the file the rule names. Where no path does that for all of them, some of them find
+nothing; and where each path would find another file than the rule names, the file is read without its types. So an answer
 is the right one or none.
 **Where.** `python/imports.rs`, the rule; `pytypes.rs`, the search paths ty reads with (`TyDb::read_beside`);
 `typescript/compiled.rs`, the aliases of the nearest configuration. Held in `engine/tests/beside.rs`.
