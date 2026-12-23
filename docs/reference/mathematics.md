@@ -1901,6 +1901,53 @@ own arrow.
 **Where.** `flow.rs`; sentence 6; `Graph::reach`, `view::reach_from`, held to a closure computed apart in
 `engine/tests/arrows.rs`.
 
+### An import names a file
+**What.** A name means something only where it stands: resolving is a partial function of two arguments, `named : File × Name ⇀
+File`, the file that imports and the name it imports. It comes down to a function of the name alone only where no two files
+mean another thing by one name.
+**In Atlas.** Two folders that each hold an `exercises` hold two things by that name, so no one list of places, the same for
+every file, answers both. One rule holds for every reader: what stands nearest the importing file is asked first. Each
+language says what near is.
+
+*Python.* A relative import (`from .harness import harness`) is settled by the folder the file stands in, and by no search
+path. Any other is asked of the folder of the script that runs, then of the project's search path, then of the libraries.
+The code does not say which script runs, but it says enough of the folder. A file that is imported stands in the program
+under a name, and the folder that name is counted from is the nearest one above the file that is no package: `one` for
+`one/exercises/study.py`, whose folder holds an `__init__.py`, or whose own relative imports say that it is a package
+without one. That folder is the file's *home*. It is the folder of the script where the script stands beside the package,
+and of the file itself where the file is what runs. A file may also stand deeper than the script (`one/lib/core.py`,
+imported as `lib.core` by `one/run.py`), so the folders above its home, up to the project, are asked after it, the nearest
+first. So for a file and a name, in this order:
+
+1. its home;
+2. the folders above its home, inside the project, nearest first, for a name no library has;
+3. the search path of the project, in its order: what its configuration adds, then its own roots;
+4. the libraries.
+
+The clause in 2 is what the code leaves open. The home is on the path whichever way the file is reached, so a `random.py`
+there is what `import random` names. A folder above it is on the path only where a script in it runs, so a `logging.py`
+there is no reason to take `import logging` from the standard library. And a module the interpreter holds before any script
+runs (`sys`, `types`) is named by no file.
+
+*TypeScript.* A relative import is settled by the file's own folder; an alias (`@/utils`) by the nearest configuration above
+the file that gives any. *Rust.* A path starts at the file's own crate (`crate::`), at the module it stands in (`self`,
+`super`), or at a crate the file's own manifest depends on. A module of one name in two crates is two modules.
+
+The law: where no import of a folder names a file of another and none the other way, reading the two together is the
+disjoint union of reading each alone, node for node and edge for edge. A fiber of the program over a folder that nothing
+crosses is that folder's own program. What crosses is then what the code names in another folder: a name the search path
+alone finds there.
+
+The types follow the names, since a value goes to the class its type names. ty takes one search path for the files it reads
+together, asks it before anything else, and only then the folders above the importing file. So Atlas gives ty a search path
+that says nothing against the rule: without a place of the configuration that would answer a name nearer files answer, for
+the files that never ask for that place; and another one for the files of which one, or something it imports, needs what the
+first leaves out. Each file is read with one search path, by which every import of it and of what it imports in the project
+names the file the rule names. Where no one path does that for all of them, the file is read without its types: an answer
+is the right one or none.
+**Where.** `python/imports.rs`, the rule; `pytypes.rs`, the search paths ty reads with (`TyDb::read_beside`);
+`typescript/compiled.rs`, the aliases of the nearest configuration. Held in `engine/tests/beside.rs`.
+
 ### Uses
 **What.** A relation between the pieces of the program's own code: `a` uses `b` where the code of `a` names `b`.
 **In Atlas.** What the code calls, builds, extends and requests, and the types it takes, gives and holds; a sum written
