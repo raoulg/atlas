@@ -1910,31 +1910,41 @@ every file, answers both. One rule holds for every reader: what stands nearest t
 language says what near is.
 
 *Python.* A relative import (`from .harness import harness`) is settled by the folder the file stands in, and by no search
-path. Any other name is counted from a folder, and which one follows from whether the folders above the file are *packages*,
-whose files stand in the program under the package's name. That is a fact about the folder, the same for every file in it. The
-project says it in three ways: the folder holds an `__init__.py`; a file in it imports relatively past it (`from .cart import
-total` in `shop/`); or a file of the project names a module of it through its name (`import shop.cart`). A file's *home* is the
-nearest folder above it that is no package: `one` for `one/exercises/study.py`. No file imports a notebook, so a notebook's
-home is its own folder.
+path. Any other name is asked of the path the file is run with: a list of folders, of which the first that has a package or a
+module of the name holds all of it, and those that have a folder without an `__init__.py` make one package together. The code
+does not say with which path a file is run, but it says a good deal of it.
+
+It says from which folder a file's own name is counted. That follows from whether the folders above the file are *packages*,
+whose files stand in the program under the package's name, and it is a fact about the folder, the same for every file in it.
+The project says it in three ways: the folder holds an `__init__.py`; a file in it imports relatively past it (`from .cart
+import total` in `shop/`); or a file of the project names a module of it through its name (`import shop.cart`), where that name
+is no library's. A file's *home* is the nearest folder above it that is no package: `one` for `one/exercises/study.py`. No file
+imports a notebook, so a notebook's home is its own folder.
 
 A file reached by the name the code gives it, imported or run as a module (`python -m shop.cart`), finds its home on the path.
 So does a file right in its home that is run by its path (`python one/lesson.py`), which puts the file's own folder there. One
 case the code leaves open: a file inside a package may be run by its path too (`python shop/cart.py`), and then finds its own
 folder on the path and not its home. The rule takes the home. Run that way the file is in no package for Python either, which
 refuses its relative imports, so the home is the side on which the code agrees with itself; and what the home does not hold is
-still asked of the file's own folder. For a name no library has, in this order:
+still asked of the file's own folder. So for a name no library has, the paths the file may be run with are asked one after
+another, and the first that holds the whole name answers (a `shop` without a `cart` does not answer `shop.cart`):
 
-1. the home;
-2. the project's own roots that are not above the file (`src` for a file in `examples`), which are on the path however the file
-   is run;
-3. the folders above the file, from its own folder up to and with the project's root, the nearest first: each is on the path
-   where a script in it runs (`one` for `one/lib/core.py`, which `one/run.py` imports);
+1. the home, with the folders that are on the path however the file is run: the project's own roots that are not above the file
+   (`src` for a file in `examples`), and the folders of the project its environment names (an editable install, a member of a
+   workspace);
+2. those folders without the home, as a test runner has them that loads a file by its path: `tests/shop/test_cart.py` imports
+   the `shop.cart` of `src`;
+3. each folder above the file by itself, from its own folder up to and with the project's root, the nearest first: each is on
+   the path where a script in it runs (`one` for `one/lib/core.py`, which `one/run.py` imports);
 4. what the configuration adds, which tells a type checker where to look and puts nothing on the path of a script.
 
-A name a library has is asked of the home, then of the project's search path in its order (what the configuration adds, its own
-roots), then of the library. It is not asked of the folders in 3: one is on the path only where a script in it runs, so an
-`app/logging.py` is no reason to take `import logging` from the standard library. And a module the interpreter holds before any
-script runs (`sys`, `types`) is named by no file.
+One statement names one package: what `from shop import cart` takes is asked of the `shop` that was found, and `import
+shop.cart` binds the `shop` that holds the `cart`.
+
+A name a library has is asked of one path, the project's with the home before it (the home, what the configuration adds, the
+project's own roots), and then of the library. It is not asked of the folders in 3: one is on the path only where a script in
+it runs, so an `app/logging.py` is no reason to take `import logging` from the standard library. And a module the interpreter
+holds before any script runs (`sys`, `types`) is named by no file.
 
 *TypeScript.* A relative import is settled by the file's own folder; an alias (`@/utils`) by the nearest configuration above
 the file. A configuration has the aliases it writes, else those of the ones it `extends`, the last before the first, each
@@ -1956,8 +1966,10 @@ Hence a second law: folders that name nothing of one another are read with one s
 each and the root are called. It holds but for a module that has a library's name, which only the path puts before the library.
 
 A file of which an import, or an import of something it imports, is not answered so is read with a path that puts first the
-folders those names are counted from, and files that need the same folders share it. An answer is the file the rule names or
-none: a file for which every path answers some name with another file is read without its types.
+folders those names are counted from, and files that need the same folders share it; where such a path still answers a name with
+another file, with its home alone. An answer is the file the rule names or none. Of an import ty finds nothing for, the name is
+the rule's still, so what the file calls by it is known, though not what it gives. And a file for which every path answers some
+name with another file is read without its types.
 **Where.** `python/imports.rs`, the rule; `pytypes.rs`, the search paths ty reads with (`TyDb::read_beside`);
 `typescript/compiled.rs`, the aliases of a configuration. Held in `engine/tests/beside.rs`.
 
