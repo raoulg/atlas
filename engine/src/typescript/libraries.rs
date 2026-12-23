@@ -18,6 +18,7 @@ use serde_json::Value;
 use tree_sitter::Parser;
 use walkdir::WalkDir;
 
+use super::compiled::Aliases;
 use super::module::{function_of, is_code, member_parts, module_doc, module_id, package_of, segment, ts_parser, Bound, Module, EXTENSIONS};
 use super::passes::{collect_imports, collect_symbols, collect_wrapped, Exports};
 use crate::builder::GraphBuilder;
@@ -237,7 +238,7 @@ impl Libraries {
         let jsx = matches!(file.extension().and_then(|e| e.to_str()), Some("tsx" | "jsx" | "js" | "mjs" | "cjs"));
         let tree = (if jsx { self.tsx.as_mut() } else { self.ts.as_mut() })?.parse(&src, None)?;
         let mut m = Module::new(id, file.to_path_buf(), src, tree);
-        collect_imports(&mut m, &[], &self.holding(file)?.files);
+        collect_imports(&mut m, &Aliases::default(), &self.holding(file)?.files);
         Some(m)
     }
 

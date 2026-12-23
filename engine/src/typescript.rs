@@ -125,7 +125,7 @@ impl Reading {
         repo: &Repo,
         name: &str,
         base: &Path,
-        aliases: &[(String, PathBuf)],
+        aliases: &compiled::Aliases,
         ts: &mut tree_sitter::Parser,
         tsx: &mut tree_sitter::Parser,
     ) -> Result<Reading> {
@@ -234,7 +234,7 @@ fn specifiers(tree: &tree_sitter::Tree, src: &[u8]) -> Vec<String> {
 pub fn parse(repo: &Repo, opts: &crate::Options) -> Result<(GraphBuilder, String)> {
     let root = root_name(repo);
     let base = code_base(repo);
-    let aliases = compiled::path_aliases(repo);
+    let aliases = compiled::Aliases::of(repo);
     let mut store = GraphBuilder::default();
     let (mut ts, mut tsx) = (ts_parser(false)?, ts_parser(true)?);
     let reading = Reading::of(repo, &root, &base, &aliases, &mut ts, &mut tsx)?;

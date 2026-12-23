@@ -7,7 +7,7 @@
 //! folders on the search path or not and in either order, named by identifiers or not, the package with an `__init__.py` or
 //! without, its modules naming one another relatively or by their whole names, and a module of the same name at the root or not.
 //!
-//! The same is asked of two Rust crates that each hold a `harness`.
+//! The same is asked of two TypeScript folders that each hold a `utils`, and of two Rust crates that each hold a `harness`.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -343,6 +343,45 @@ fn an_import_never_names_the_wrong_folder() {
     assert_eq!((between(&g, "one", "two"), between(&g, "two", "one")), (vec![], vec![]));
     assert!(between(&g, "one", "one").contains(&("one.left.made", "one.windowing.window")));
     assert!(between(&g, "two", "two").contains(&("two.right.made", "two.windowing.window")));
+}
+
+/// TypeScript: two folders with a module `utils`, imported relatively or by an alias each folder's configuration gives, say
+/// together what each says alone.
+#[test]
+fn two_typescript_folders_are_the_union_of_each_alone() {
+    const UTILS: &str = "export class Harness {\n  fit(n: number): number {\n    return n\n  }\n}\n\nexport function harness(): Harness {\n  return new Harness()\n}\n";
+    let files = |present: &[&str], spec: &str, root: bool| {
+        let config = |to: &str| format!("{{\"compilerOptions\": {{\"baseUrl\": \".\", \"paths\": {{\"@/*\": [\"{to}\"]}}}}}}");
+        let mut out = vec![("package.json".to_string(), "{\"name\": \"course\", \"version\": \"1.0.0\"}".to_string())];
+        // the root's configuration gives the alias as well, and another folder by it
+        let shared = config(&format!("./{}/*", present[0]));
+        out.push(("tsconfig.json".to_string(), if root { shared } else { "{}".to_string() }));
+        for d in present {
+            out.push((format!("{d}/tsconfig.json"), config("./*")));
+            out.push((format!("{d}/utils.ts"), UTILS.to_string()));
+            let main = format!(
+                "import {{ harness }} from '{spec}'\n\nexport function main(): number {{\n  return harness().fit(1)\n}}\n\nmain()\n"
+            );
+            out.push((format!("{d}/main.ts"), main));
+        }
+        out
+    };
+    for spec in ["./utils", "@/utils"] {
+        for root in [false, true] {
+            for names in [["one", "two"], ["1_one", "2_two"]] {
+                let both = read(&files(&names, spec, root));
+                let each: BTreeSet<String> = names.iter().flat_map(|d| said(&read(&files(&[d], spec, root)))).collect();
+                assert_eq!(said(&both), each, "{spec} {root} {names:?}");
+                for d in names {
+                    let calls = between(&both, d, d);
+                    assert!(
+                        calls.iter().any(|(a, b)| a.ends_with("main.main") && b.ends_with("utils.Harness.fit")),
+                        "{spec} {root}: {calls:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Rust: two crates of one workspace that each hold a module `harness`, named from the crate's root or from the module beside

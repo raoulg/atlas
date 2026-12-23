@@ -1,5 +1,5 @@
 //! The package's `tsconfig.json` (or `jsconfig.json`) as the compiler reads it: JSON with comments,
-//! the path aliases imports resolve through, and the files it compiles.
+//! the path aliases imports resolve through (each file's from the nearest of them), and the files it compiles.
 //!
 //! The files: `files` by name, `include` by pattern (`**/*` when neither is given), less what `exclude`
 //! matches (`node_modules`, `bower_components`, `jspm_packages` and `outDir` when it is not
@@ -9,7 +9,8 @@
 //! directory, and stands for everything below it; `*` and `?` never cross a `/`, `**/` crosses
 //! any number of directories.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use path_clean::clean;
@@ -155,14 +156,44 @@ fn pattern(dir: &Path, pat: &str) -> Option<Regex> {
     Regex::new(&re).ok()
 }
 
-/// tsconfig `paths`: alias prefix -> directory, `"@/*": ["./src/*"]` -> (`@/`, `<repo>/src/`).
-pub(super) fn path_aliases(repo: &Repo) -> Vec<(String, PathBuf)> {
+/// The path aliases of a package's files, each by the nearest configuration above the file that gives any
+/// (`docs/reference/mathematics.md`, "An import names a file").
+#[derive(Default)]
+pub(super) struct Aliases<'r> {
+    /// The package; none for a library, which ships no configuration of its aliases.
+    repo: Option<&'r Repo>,
+    /// What the configuration of each folder asked gives: alias prefix -> directory, `"@/*": ["./src/*"]` -> (`@/`,
+    /// `<repo>/src/`).
+    given: RefCell<HashMap<PathBuf, Vec<(String, PathBuf)>>>,
+}
+
+impl<'r> Aliases<'r> {
+    pub(super) fn of(repo: &'r Repo) -> Aliases<'r> {
+        Aliases { repo: Some(repo), given: RefCell::default() }
+    }
+
+    /// The path the specifier `spec` stands for in the file `from`, where it starts with an alias.
+    pub(super) fn path(&self, spec: &str, from: &Path) -> Option<PathBuf> {
+        let repo = self.repo?;
+        let mut given = self.given.borrow_mut();
+        let top = clean(repo.root());
+        let nearest = from.ancestors().skip(1).take_while(|d| d.starts_with(&top)).find(|d| {
+            let aliases = given.entry(d.to_path_buf()).or_insert_with(|| path_aliases(repo, d));
+            !aliases.is_empty()
+        })?;
+        let (alias, dir) = given[nearest].iter().find(|(a, _)| !a.is_empty() && spec.starts_with(a.as_str()))?;
+        Some(dir.join(&spec[alias.len()..]))
+    }
+}
+
+/// The aliases the configuration in `dir` gives (`paths`).
+fn path_aliases(repo: &Repo, dir: &Path) -> Vec<(String, PathBuf)> {
     let mut out = vec![];
-    for cfg in ["tsconfig.json", "jsconfig.json"] {
-        let Some(text) = repo.text(cfg) else { continue };
+    for cfg in CONFIGS {
+        let Some(text) = repo.text(dir.join(cfg)) else { continue };
         let Ok(json) = serde_json::from_str::<serde_json::Value>(&jsonc(&text)) else { continue };
         let opts = &json["compilerOptions"];
-        let base = repo.root().join(opts["baseUrl"].as_str().unwrap_or("."));
+        let base = dir.join(opts["baseUrl"].as_str().unwrap_or("."));
         if let Some(paths) = opts["paths"].as_object() {
             for (alias, targets) in paths {
                 let Some(first) = targets.as_array().and_then(|t| t.first()).and_then(|t| t.as_str()) else { continue };
