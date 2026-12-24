@@ -2165,10 +2165,10 @@ function pickMark(grp, id) {
   m.addEventListener("click", ev => { ev.stopPropagation(); choose(id); });
   m.addEventListener("dblclick", ev => ev.stopPropagation());
 }
-// The button in `parent` that asks for one more block by its name. Pressed it is a field in its own place, with the names there are:
-// Enter hands the block to `take`, Esc or going elsewhere gives the button back, and a name that no block goes by, or several, is said
-// beside it and taken by none
-function oneMore(parent, title, take) {
+// The button in `parent` that asks for one more block by its name. Pressed it is a field in its own place, with the names there are. A
+// name that stands for one block is taken: `add` has it, and `show` draws what that changes. It is taken by Enter, by picking it from the
+// list and by going on elsewhere; one that no block goes by, or several, is said beside the field, which stays. Esc gives the button back
+function oneMore(parent, title, add, show) {
   const b = parent.appendChild(html("button", "add", "+ one more, by name"));
   b.type = "button"; b.title = title;
   b.onclick = () => {
@@ -2177,19 +2177,32 @@ function oneMore(parent, title, take) {
     field.setAttribute("list", names.id); field.setAttribute("aria-label", title); field.placeholder = "type a name…"; field.autocomplete = "off"; says.setAttribute("role", "status");
     let open = true, pressed = false;
     const close = () => { if (!open) return; open = false; removeEventListener("pointerdown", press, true); at.replaceWith(b); };
-    // a press beside the field leaves it, and what is pressed stays where it is until it has its click
-    const press = ev => { if (at.contains(ev.target)) return; pressed = true; addEventListener("pointerup", () => setTimeout(close), {once: true, signal: controller.signal}); };
+    // takes the name in the field, if there is one: what is left to do, or nothing where the name is not taken
+    const taken = () => {
+      const text = field.value.trim(), could = text ? blocksCalled(text) : [], more = could.length - 3;
+      if (!text) return close;
+      if (could.length === 1) { add(could[0].id); return () => { close(); show(); }; }
+      says.textContent = could.length ? `${text} could be ${could.slice(0, 3).map(c => c.name).join(", ")}${more > 0 ? ` or ${more} more` : ""}` : `no block goes by ${text}`;
+      return null;
+    };
+    // a press beside the field takes the name before what is pressed has its click, and draws it after, so that what is pressed stays where it is
+    const press = ev => {
+      if (!at.isConnected) return removeEventListener("pointerdown", press, true);
+      if (at.contains(ev.target)) return;
+      const rest = taken();
+      pressed = true;
+      addEventListener("pointerup", () => setTimeout(() => { pressed = false; rest?.(); }), {once: true, signal: controller.signal});
+    };
     addEventListener("pointerdown", press, {capture: true, signal: controller.signal});
-    field.onblur = () => { if (!pressed) close(); };
-    field.oninput = () => { says.textContent = ""; };
+    // left by a key; not while another window has the keys, nor where the picture was drawn anew without it
+    field.onblur = () => setTimeout(() => { if (open && !pressed && at.isConnected && document.activeElement !== field) taken()?.(); });
+    // a name picked from the list comes at once, and not as a key does
+    field.oninput = ev => { says.textContent = ""; if (!ev.inputType || ev.inputType === "insertReplacementText") taken()?.(); };
     field.onkeydown = ev => {
       if (ev.key === "Escape") { ev.stopPropagation(); close(); b.focus(); }
-      const text = field.value.trim();
-      if (ev.key !== "Enter" || !text) return;
-      const could = blocksCalled(text), more = could.length - 3;
-      if (could.length === 1) { close(); return take(could[0].id); }
-      says.textContent = could.length ? `${text} could be ${could.slice(0, 3).map(c => c.name).join(", ")}${more > 0 ? ` or ${more} more` : ""}` : `no block goes by ${text}`;
-      field.select();
+      if (ev.key !== "Enter" || !field.value.trim()) return;
+      const rest = taken();
+      if (rest) rest(); else field.select();
     };
     b.replaceWith(at);
     field.focus();
@@ -2205,7 +2218,7 @@ function showChosen() {
   if (!on) return;
   const button = (cls, text, title, act) => { const b = chosenEl.appendChild(html("button", cls, text)); b.type = "button"; b.title = title; b.onclick = act; return b; };
   for (const [id, name] of namedApart([...chosen])) button("who", `${name} ✕`, "let go of it", () => choose(id));
-  oneMore(chosenEl, "type the name of a package, a module or a class", id => { chosen.add(id); showChosen(); });
+  oneMore(chosenEl, "type the name of a package, a module or a class", id => chosen.add(id), showChosen);
   const go = button("go", "beside one another", chosen.size < 2 ? "choose one more" : "these blocks as columns, with the rest of the program around them", () => besides([...chosen]));
   go.disabled = chosen.size < 2;
   button("none", "none", "let go of them all (Esc)", () => { chosen.clear(); showChosen(); });
@@ -2419,7 +2432,7 @@ function crumbs() {
     path.appendChild(html("span", "sep", "›"));
     focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = outlined && !blockAsked(u) ? "no code goes by this name now: let go of it" : "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
   }
-  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module or a class, to set it beside these", again(id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }));
+  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module or a class, to set it beside these", id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }, again(() => {}));
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }
   const lbl = t => folds.appendChild(html("span", "lbl", t));
   const chip = (text, undo) => { const b = html("button", null, text + " ✕"); b.title = "undo"; b.onclick = () => { undo(); render(); }; folds.appendChild(b); };

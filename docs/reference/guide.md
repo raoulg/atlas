@@ -59,7 +59,7 @@ To read a few parts of a program together, as you open files side by side, choos
 
 - **Choose a block** by the mark at its corner, or with ⌘-click (ctrl-click on Windows and Linux). They may stand at any level: a
   package, a module, a class. What you chose stands in a bar, also when you go on opening and closing. **+ one more, by name** adds one
-  by typing it: a function or a method gives the block it stands in, and a name that several blocks have says which they are. **none**,
+  by its name, typed or picked from the list: a function or a method gives the block it stands in, and a name that several blocks have says which they are. **none**,
   or Esc, lets go of them all.
 - **beside one another** makes each a column. What uses stands at the left of what it uses. Blocks that use one another round stand next
   to one another with a line each way, the thinnest link in vermilion. The rest of the program is a strip above them as far as it uses
