@@ -1083,6 +1083,22 @@ impl<'g> Hierarchy<'g> {
         self.modules.iter().any(|(n, _)| (tests || !n.test) && own.map_or_else(|| stands_in(&n.id, id), |own| own == n.id))
     }
 
+    /// The packages the picture passes through, each a block where it is asked for by its name: `shop`, where `shop.orders` and
+    /// `shop.web` are outermost blocks. One that holds one block is that block, and one that is all of a part beside others is that
+    /// part.
+    pub(crate) fn passed(&self) -> BTreeSet<String> {
+        let units: HashSet<&String> = all(&self.units).collect();
+        let tops = || self.units.tops.iter().flat_map(|(_, tops)| tops);
+        let around = tops().flat_map(|id| id.match_indices(['.', '$']).map(|(i, _)| id[..i].to_string()));
+        let mut passed: BTreeSet<String> = around.filter(|id| !units.contains(id)).collect();
+        passed.retain(|id| {
+            let within = |u: &&String| stands_in(u, id);
+            let whole = |(_, held): &(String, Vec<String>)| held.iter().all(|u| within(&u)) && tops().filter(within).count() == held.len();
+            tops().filter(within).count() > 1 && !(self.units.tops.len() > 1 && self.units.tops.iter().any(whole))
+        });
+        passed
+    }
+
     /// The outermost level: the parts of a program of several, else the top level of its one part. A block of test code alone
     /// is a way in, and stands outside it.
     pub fn top(&self) -> Blocks {
@@ -1172,7 +1188,8 @@ impl<'g> Hierarchy<'g> {
 
     /// What of the program a folder holds, for each part it holds code of: the coarsest blocks of the part wholly inside it, and
     /// whether they are all of the part. They are those the flowchart finds there (`Folders::held`), with the own modules of
-    /// packages that it does not draw.
+    /// packages that it does not draw. A folder that is a package the picture passes through (`shop`, where `shop.orders` is an
+    /// outermost block) is one place, and goes by its one name.
     pub(crate) fn held(&self, lies: &dyn Fn(&str) -> bool) -> Vec<(String, Vec<String>, bool)> {
         let modules: HashSet<&str> = self.modules.iter().filter(|(n, _)| lies(&n.file)).map(|(n, _)| n.id.as_str()).collect();
         let own = |(part, drawn, whole): (String, Vec<String>, bool)| {
@@ -1190,7 +1207,14 @@ impl<'g> Hierarchy<'g> {
             let whole = whole && tops.iter().all(|u| !self.is_bare(u) || !self.counts(u, false) || held.contains(u));
             (part, held, whole)
         };
-        self.places.held(lies).into_iter().map(own).collect()
+        let mut held: Vec<_> = self.places.held(lies).into_iter().map(own).collect();
+        if let [(_, ids, _)] = held.as_mut_slice() {
+            let of = common(ids);
+            if ids.len() > 1 && !of.is_empty() && self.opened(&of).iter().all(|b| self.lies_in(&b.holds[0], &modules)) {
+                *ids = vec![of];
+            }
+        }
+        held
     }
 
     /// Whether the unit `u` is wholly made of `modules`: each unit in it is, or it is one of them.

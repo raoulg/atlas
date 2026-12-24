@@ -22,7 +22,7 @@ pub struct Cut {
     pub names: Vec<Said>,
     /// The outermost level: the parts of a program of several, else the top level of its one part.
     pub top: Vec<String>,
-    /// What stands in each block that opens.
+    /// What stands in each block that opens, a package the picture passes through among them (`Hierarchy::passed`).
     pub inside: BTreeMap<String, Vec<String>>,
     /// What each part holds, where the program has several: a part is named by its manifest, its code by its modules.
     pub parts: BTreeMap<String, Vec<String>>,
@@ -231,6 +231,7 @@ impl Cut {
                 inside.insert(id.clone(), held);
             }
         }
+        inside.extend(blocks.passed().into_iter().map(|id| (id.clone(), ids(blocks.opened(&id)))));
         // every id a block is asked by, and what a part holds, by which the rest of the program names it
         let units = tops.iter().flat_map(|(_, units)| units).chain(parts.values().flatten());
         let known: BTreeSet<&String> = inside.keys().chain(inside.values().flatten()).chain(units).collect();

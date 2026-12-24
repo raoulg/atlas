@@ -40,12 +40,37 @@ Read it from top to bottom:
   title names the blocks. `atlas-code check` asks about the same cycle (`layers`).
 - **A block without a line has no order**: Atlas follows no use of it, and such blocks stand in a grid. There may be a use all the
   same, one that Atlas does not read.
-- **Click a block** to open it: its own blocks stand in its frame, down to the classes of a module, and nothing you left closed
-  changes places. Where all of it would be too small to read, the page stands on the block you opened; **fit** shows the whole. Click
-  the title of a frame to close it. **Shift-click** a block to go to its flowchart.
+- **Click a block** to open it: its own blocks stand in its frame, down to the classes of a module, and outside it everything stays
+  as it was. A line still runs to the frame, not into it: point at the line, at a block or at the title of a frame to see which of the
+  blocks inside use which. Where all of it would be too small to read, the page stands on the block you opened; **fit** shows the whole.
+  Click the title of a frame to close it. **Shift-click** a block to go to its flowchart.
 - **More than 15 blocks** are no longer one look. Such a level shows the names and the order; point at a block for the rest of it.
 - **The panel** of a block (space, or **show code**) lists what it uses and what uses it, each with its count, the most used first.
   Click one for the line between the two.
+
+#### Blocks beside one another
+
+To read a few parts of a program together, as you open files side by side, choose them and set them beside one another:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../img/beside-dark.png">
+  <img src="../img/beside-light.png" alt="Three modules of the sunspots program as columns: cli at the left of plot and series, which it uses; plot is opened into a list of its classes and its own code, and a strip below names what of the rest they use">
+</picture>
+
+- **Choose a block** by the mark at its corner, or with ⌘-click (ctrl-click on Windows and Linux). They may stand at any level: a
+  package, a module, a class. What you chose stands in a bar, also when you go on opening and closing. **+ one more, by name** adds one
+  by its name, typed or picked from the list: a function or a method gives the block it stands in, and a name that several blocks have says which they are. **none**,
+  or Esc, lets go of them all.
+- **beside one another** makes each a column. What uses stands at the left of what it uses. Blocks that use one another round stand next
+  to one another with a line each way, the thinnest link in vermilion. The rest of the program is a strip above them as far as it uses
+  them, and one below as far as they use it.
+- **Click a column** to open it, or **open all**. An opened column is a list, one card wide whatever it holds, and read from top to
+  bottom: a use downward runs at the left of the cards, one that runs back up, in a cycle, at the right. A row too wide to read whole
+  starts at its first column and runs on to the right; **fit** shows it all.
+- **A block beside one that holds it** is a column of its own, and the line under the title says that the other is shown without it.
+- **The path** above the picture names the columns. Its ✕ lets go of one, and **+ one more, by name** adds one.
+- **The address** holds the columns and what is open in them, so the picture is a link. An agent asks for it with the names
+  of the blocks in `focus` and `"beside": true`. Each name is one column.
 
 A folder opens on its outline too, with the rest of the program around it. A folder whose scripts run one module
 opens on that module's route, and a file at its place in the flowchart. A picture of two versions (`--since`, two commits of the

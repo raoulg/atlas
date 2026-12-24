@@ -138,13 +138,14 @@ on the boxes the view draws: a step takes a value by the name that holds it, els
 its kind (an override runs on the value its call runs on); two values with names of their own
 are two values, also when they have one type (`Serial([a, b])` takes both).
 
-A view is its question, its fibers and its ideals: `{outline, route, kind, part, focus, tests, errors, receivers, open: {parts, units, steps,
+A view is its question, its fibers and its ideals: `{outline, route, kind, part, focus, beside, tests, errors, receivers, open: {parts, units, steps,
 functions, families, places, dirs, classes, bases, flat, libraries}}`. The page writes it to its address after every drawing, so
 a picture is a link; an address that names nothing opens where the reading starts. `atlas-code view --view` and the MCP tool `view`
 draw a page in a view an agent wrote. `outline: true` asks of the place what its blocks use of one another, a view without it what flows there
 (`mathematics.md`, "An outline as a picture"). What `open` does not name is closed, in every view; a package in `focus` that is no block of the
 picture, a part's own package, names the blocks it is made of (`mathematics.md`, "One fine plan, every picture its
-image"). A step opens by its path through the route (`pkg.cli.build/2`, the third call of
+image"). With `beside: true` an outline sets the blocks in `focus` beside one another, each a column; without it they are one place, as a
+folder's are. A step opens by its path through the route (`pkg.cli.build/2`, the third call of
 `build`) or, for whoever names functions rather than calls, every step of a function at once
 (`open.functions`). The overview leaves the test code out, a fiber `tests: true` lets go of
 (`mathematics.md`, "A filter: the program without its test code"). A route counts on each step the errors
@@ -653,7 +654,7 @@ items, it is two views.
 
 | View | Question | Picture |
 |---|---|---|
-| **Outline** | Orient, Place | The blocks of a place top to bottom in the order they use one another, each with what it is for, the names it offers and how much of it is used from outside; blocks without a use in a grid. Atlas opens on it. Click a block to open it in its frame. |
+| **Outline** | Orient, Place | The blocks of a place top to bottom in the order they use one another, each with what it is for, the names it offers and how much of it is used from outside; blocks without a use in a grid; or several blocks the reader chose, as columns beside one another. Atlas opens on it. Click a block to open it in its frame. |
 | **Flowchart** | Orient, Verify | The image of the effect functor: resting places as boxes, quotiented arrows between them, named by base class or package, and by signature otherwise. Click a box to refine it one level. |
 | **Type lattice** | Place | Inheritance forest; external bases as ghosts; wide leaf families as a grid; badges for abstract methods and overrides. |
 | **Signature flow** | Orient | Types as nodes, functions as arrows, ELK-layered; select two types and the composition paths light up. |
