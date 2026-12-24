@@ -1,6 +1,6 @@
 // The outline the page draws, as data: `node outlines.mjs PLAN_JS ASKED_JSON` reads a list of programs, each the page's data
 // and the views it is asked for, and prints for each view what the model says of it (`outlineOf` in `viewer/plan.js`): every
-// block by what it holds, the lines, and the order in each frame. Of a program that names `places` it prints the kind of each
+// block by what it holds, the lines between them, and each frame with its own lines and its order. Of a program that names `places` it prints the kind of each
 // (`worldKindOf`). `engine/tests/outlines.rs` compares both with the engine's.
 import fs from "node:fs";
 
@@ -15,6 +15,7 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(["parts", "units"].includes(k) ? (view.open || {})[k] || [] : data.nodes.map(n => n.id));
     const {frames, blocks, lines, tests} = M.outlineOf();
     const said = k => (blocks.has(k) ? blocks.get(k).holds.join("+") : `opened ${frames.get(k).id}`);
+    const drawn = l => ({from: said(l.from), to: said(l.to), uses: l.uses, names: l.names.map(({name, id, uses}) => ({name, id, uses}))});
     const one = ({doc, interface: names, open, entries, touches, rest, packages}) => ({doc, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest, packages: packages || []});
     return {
       tests,
@@ -22,15 +23,16 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
       flowchart: [...M.focusBlocks()].sort(),
       blocks: Object.fromEntries([...blocks].map(([k, b]) => [said(k), one(b)])),
       opens: [...blocks.values()].filter(b => b.opens).map(b => b.id),
-      lines: lines.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, names: l.names.map(({name, id, uses}) => ({name, id, uses}))})),
+      lines: lines.map(drawn),
       frames: [...frames.values()].map(F => ({
         of: F.id || "",
         names: Object.fromEntries(F.held.map(k => [said(k), F.names.get((blocks.get(k) || frames.get(k)).id)])),
+        lines: F.lines.map(drawn),
         layers: F.layers.map(l => l.map(said)),
         cycles: F.cycles.map(c => ({
           blocks: c.blocks.map(said),
           links: c.links.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, against: l === c.against})),
-          telling: c.against ? lines.filter(l => l.says && c.against.lines.includes(l)).map(l => ({user: l.telling.user, used: l.telling.used, line: l.telling.line})) : null,
+          telling: c.against ? [c.against].map(({telling: {user, used, line}}) => ({user, used, line})) : null,
         })),
       })),
     };

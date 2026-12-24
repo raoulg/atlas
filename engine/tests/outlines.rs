@@ -251,8 +251,8 @@ fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
         let opened: BTreeMap<String, String> =
             held.iter().filter(|b| o.open.contains_key(&b.name) && b.name != id).map(|b| (key(b), format!("opened {}", b.name))).collect();
         let level = o.place.outline(g, &held, &[]);
-        let (_, _, layers, cycles) = said(&level);
-        // an opened block stands in the order as the closed one it was
+        let (_, among, layers, cycles) = said(&level);
+        // an opened block stands in the order, and at the end of a line, as the closed one it was
         let renamed = |v: &Value| {
             let mut text = v.to_string();
             for (closed, opened) in &opened {
@@ -260,6 +260,18 @@ fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
             }
             text
         };
+        // the lines of a frame are those it has with everything in it closed, and the rest stands in the frame of the place alone
+        let closed = if id.is_empty() { said(&o.place.outline(g, &held, &o.place.rest)).1 } else { among };
+        let mut closed: Vec<Value> = closed.as_array()?.clone();
+        for l in &mut closed {
+            for end in ["from", "to"] {
+                l[end] = opened.get(l[end].as_str()?).map_or(l[end].clone(), |name| json!(name));
+            }
+        }
+        let (theirs, closed) = (json!(sorted(frame["lines"].as_array()?.clone())), json!(sorted(closed)));
+        if theirs != closed {
+            return Some(format!("lines of `{id}`: the page says {theirs}, the engine {closed}"));
+        }
         let held = |b: &Outlined| b.holds.join("+");
         let names: BTreeMap<String, &str> =
             level.blocks.iter().map(|b| (opened.get(&held(b)).cloned().unwrap_or(held(b)), b.name.as_str())).collect();
@@ -537,6 +549,20 @@ fn held(laws: &[&str]) {
 #[test]
 fn a_block_closes_with_what_is_opened_in_it_and_nothing_else() {
     held(&["back", "closing", "last"]);
+}
+
+/// Outside an opened block stands the picture it had closed (mathematics.md, "An outline as a picture", opening): whatever is
+/// opened, every other frame has the blocks, the order and the lines it had.
+#[test]
+fn opening_a_block_leaves_every_other_frame_as_it_was() {
+    held(&["frames"]);
+}
+
+/// A line stands for the lines between the innermost blocks in the picture whose uses add up to its own, each of them under one
+/// line; and pointing at a box shows each that starts or ends in it.
+#[test]
+fn the_lines_a_line_stands_for_add_up_to_it() {
+    held(&["unfolds"]);
 }
 
 /// What the page draws is a function of the view and the data: a view that asks for the outline of two readings is drawn as

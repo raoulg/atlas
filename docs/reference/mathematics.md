@@ -2244,7 +2244,7 @@ function's for the block it is written in. The choice is a mark on the picture, 
 function of; what is asked for with it, the blocks in focus, is.
 
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotients by what
-each frame holds and by what is closed; `unfolded`, the lines a line or a block stands for; `outlineLaid`, which lays each frame out by
+each frame holds and by what is closed; `standsFor`, the lines a line stands for, and `linesAt`, those of a block; `outlineLaid`, which lays each frame out by
 itself: in rows (`frameLaid`), or several blocks as columns (`columnsLaid`), each opened one a list (`listLaid`), in the order `inLine`
 gives; `Sight::outline`; `story::Starts`; `folder.rs`, what of a program a folder holds. Held by `engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under
 `plans`, at the program, each part and each package, with the test code and without, for every set of open blocks reached by

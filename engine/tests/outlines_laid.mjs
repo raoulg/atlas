@@ -74,8 +74,6 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   const out = [], say = why => out.push(why), near = 1;
   const inside = (a, b) => a.x >= b.x - near && a.y >= b.y - near && a.x + a.w <= b.x + b.w + near && a.y + a.h <= b.y + b.h + near;
   const apart = (a, b) => a.x + a.w <= b.x + near || b.x + b.w <= a.x + near || a.y + a.h <= b.y + near || b.y + b.h <= a.y + near;
-  // the blocks a line of the frame `f` touches
-  const own = (k, f) => { while (k && (O.blocks.get(k) || O.frames.get(k))?.parent !== f) k = (O.blocks.get(k) || O.frames.get(k))?.parent; return k; };
   for (const F of O.frames.values()) {
     const {rows, grid} = stands.get(F.key), all = [...rows, ...(grid?.rows || [])];
     // each block of a frame stands in it once, in its frame, and no two boxes on one another
@@ -95,19 +93,21 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
         under = Math.max(...row.map(k => pos.get(k).y + pos.get(k).h));
       }
     }
-    // what stands in the grid has no line, and what has none stands there
-    const tied = new Set(O.lines.flatMap(L => { const [a, b] = [own(L.from, F.key), own(L.to, F.key)]; return a === b ? [] : [a, b]; }));
+    // what stands in the grid has no line of its frame, and what has none stands there
+    const tied = new Set(F.lines.flatMap(L => [L.from, L.to]));
     for (const k of F.held) if (tied.has(k) !== rows.flat().includes(k)) say(`${k} ${tied.has(k) ? "has a line" : "has no line"} and stands in the ${rows.flat().includes(k) ? "rows" : "grid"} of \`${F.key}\``);
     // a card among many blocks is a name; among few it says at the least what the block is for
     for (const k of F.held) if (O.blocks.has(k) && (cards.get(k).rows.length > 1) !== (F.held.length <= glance)) say(`${k} is one of ${F.held.length} blocks and says ${cards.get(k).rows.length} things`);
   }
   // the picture is as wide as what stands in it
   for (const q of [...pos.values(), ...[...runs.values()].flat()]) if (q.x < -near || q.x + (q.w || 0) > w + near) say(`something stands at ${q.x} in a picture ${w} wide`);
-  // a line between two rows runs down, from the one block to the other, and crosses no other block, no title and no words of
-  // another line, and no opened block it neither leaves nor enters; and it goes no way twice
+  // each line of a frame is in the picture, and no other is; between two rows it runs down, from the one block to the other, and
+  // crosses no other block, no title, no words of another line and no border of an opened block; and it goes no way twice
+  const drawn = [...O.frames.values()].flatMap(F => F.lines.map(L => `${L.from}>${L.to}`));
+  if (JSON.stringify([...links.keys()].sort()) !== JSON.stringify(drawn.sort())) say(`the picture has the lines ${[...links.keys()]} for ${drawn}`);
   const around = k => { const out = new Set(); for (let f = (O.blocks.get(k) || O.frames.get(k))?.parent; f; f = O.frames.get(f).parent) out.add(f); return out; };
   for (const [id, {line, a, b}] of links) {
-    const pts = runs.get(id), from = pos.get(a), to = pos.get(b), through = new Set([...around(a), ...around(b)]), legs = [];
+    const pts = runs.get(id), from = pos.get(a), to = pos.get(b), through = around(a), legs = [];
     const on = (q, box, y) => q.x >= box.x - near && q.x <= box.x + box.w + near && Math.abs(q.y - y) <= near;
     if (!on(pts[0], from, from.y + from.h)) say(`the line ${id} does not leave ${a}`);
     if (!on(pts.at(-1), to, line.round ? to.y + to.h : to.y)) say(`the line ${id} does not reach ${b}`);

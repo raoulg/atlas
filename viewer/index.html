@@ -374,6 +374,9 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .outline .sedge-head.on,.outline .sedge-head.selected{fill:var(--ink-2);opacity:1}
 .outline .sedge.selected{stroke:var(--focus)}
 .outline .sedge-head.selected{fill:var(--focus)}
+/* what a line stands for, drawn while something is pointed at */
+.unfold path{fill:none;stroke:var(--focus);pointer-events:none}
+.unfold polygon{fill:var(--focus)}
 /* the link that runs against the order is seen whatever is pointed at */
 .outline .sedge.against,.scene.focus .sedge.against:not(.on){stroke:var(--alert);opacity:1}
 .outline .sedge-head.against,.scene.focus .sedge-head.against:not(.on),.olink{fill:var(--alert);opacity:1}
@@ -2017,33 +2020,39 @@ async function renderOutline(mine) {
   const over = 60 + 18 * (says.length - 1), whole = {x: OX, y: OY - over, w: Math.max(drawn.w, ...says.map(t => textSize("doc", t))), h: over + drawn.h};
   el("text", {class: "route-title", x: 20, y: whole.y + 22}, g).textContent = `Outline · ${outlineTitle(O)}`;
   says.forEach((text, i) => { el("text", {class: "route-sub", x: 20, y: whole.y + 43 + 18 * i}, g).textContent = text; });
-  const fg = el("g", {}, g), hg = el("g", {}, g), eg = el("g", {}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [];
-  const within = (x, f) => { for (let p = parentOf.get(x); p && p !== "root"; p = parentOf.get(p)) if (p === f) return true; return false; };
-  // pointing at a block or at the title of an opened one lights its lines and what is at their other ends
-  const light = id => {
-    const lit = new Set([...nodeEls.keys()].filter(k => k === id || within(k, id)));
-    for (const e of edgeEls) if (e.a === id || e.b === id || within(e.a, id) || within(e.b, id)) { e.els.forEach(x => x.classList.add("on")); lit.add(e.a); lit.add(e.b); }
+  const fg = el("g", {}, g), hg = el("g", {}, g), eg = el("g", {}, g), ug = el("g", {class: "unfold"}, g), tg = el("g", {}, g), ng = el("g", {}, g), nodeEls = new Map(), edgeEls = [], unfolded = new Set();
+  // a line by its id: one of the picture, or one between two of its innermost blocks that a line of the picture stands for
+  const lineOf = id => links.get(id)?.line || O.lines.find(L => lineId(L) === id);
+  // `lines` between the innermost blocks, with what stands at their ends and `boxes`: one the picture has is lit, another is drawn
+  const show = (lines, boxes = []) => {
+    const lit = new Set(boxes);
+    for (const L of lines) {
+      const id = lineId(L), [a, b] = endsOf(L), e = edgeEls.find(e => e.id === id);
+      lit.add(a); lit.add(b);
+      if (e) for (const x of e.els) { x.classList.add("on"); x.parentNode.appendChild(x); }
+      else if (!unfolded.has(id)) {
+        unfolded.add(id);
+        const [p, c, d, q] = curveOf(pos.get(a), pos.get(b), {above: L.from === REST, below: L.to === REST}), thick = lineWidth(L.uses, O.most), long = 6 + 1.1 * thick, left = Math.hypot(q.x - d.x, q.y - d.y) || 1;
+        el("path", {d: `M${p.x},${p.y} C${c.x},${c.y} ${d.x},${d.y} ${q.x + (d.x - q.x) * (long - 1) / left},${q.y + (d.y - q.y) * (long - 1) / left}`, style: `stroke-width:${thick.toFixed(2)}`}, ug);
+        arrowhead(q, d, "", ug, long, 3 + thick * .75);
+      }
+    }
     for (const k of lit) nodeEls.get(k)?.classList.add("on");
     g.classList.add("focus");
   };
-  const dark = () => { g.classList.remove("focus"); g.querySelectorAll(".on").forEach(x => x.classList.remove("on")); };
-  // a line and the two blocks at its ends
-  const lightLine = id => {
-    const e = edgeEls.find(e => e.id === id);
-    if (!e) return;
-    for (const x of e.els) { x.classList.add("on"); x.parentNode.appendChild(x); }
-    for (const k of [e.a, e.b]) nodeEls.get(k)?.classList.add("on");
-    g.classList.add("focus");
-  };
+  // pointing at a block, or at the title of an opened one, shows the lines that start or end in it; at a line, those it stands for
+  const light = id => show(linesAt(O, id), [...nodeEls.keys()].filter(k => boxIn(O, k, id)));
+  const lightLine = id => { const L = lineOf(id); if (L) show(standsFor(O, L)); };
+  const dark = () => { g.classList.remove("focus"); ug.replaceChildren(); unfolded.clear(); g.querySelectorAll(".on").forEach(x => x.classList.remove("on")); };
   // the box a symbol of the code stands in: its block, else the smallest opened one around it
   const homeOf = id => {
     if (nodeEls.has(id)) return id;
     const n = byId.get(id), of = n && (n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module);
     return of ? outlineHome(O, of) : null;
   };
-  // a line that is picked lies over the others it runs along
-  const mark = id => { const e = edgeEls.find(e => e.id === id); if (e) for (const x of e.els) { x.classList.add("selected"); x.parentNode.appendChild(x); } };
-  Object.assign(OUTLINE, {homeOf, mark, pointAt: id => { if (!pinned.size) { dark(); lightLine(id); } }, letGo: () => { if (!pinned.size) dark(); }});
+  // a line that is picked, or the line of the picture that stands for it, lies over the others it runs along
+  const mark = id => { const L = lineOf(id), e = edgeEls.find(e => e.id === id) || edgeEls.find(e => standsFor(O, links.get(e.id).line).includes(L)); if (e) for (const x of e.els) { x.classList.add("selected"); x.parentNode.appendChild(x); } };
+  Object.assign(OUTLINE, {homeOf, lineOf, mark, pointAt: id => { if (!pinned.size) { dark(); lightLine(id); } }, letGo: () => { if (!pinned.size) dark(); }});
   repaintPins = () => { dark(); for (const id of pinned) if (nodeEls.has(id)) light(id); };
   const pin = id => { if (pinned.has(id)) pinned.delete(id); else pinned.add(id); repaintPins(); crumbs(); };
   // what the pointer lights, and the picture, by where they stand on the screen: a card stands beside them
@@ -2071,7 +2080,7 @@ async function renderOutline(mine) {
     place(top, F.key);
     place(grp, F.key, (from, to) => { if (!from.fresh) d3.select(r).attr("width", from.w).attr("height", from.h).transition().duration(DUR).attr("width", to.w).attr("height", to.h); });
   }
-  // the lines, thicker for more uses; one of a cycle runs through the point below its two blocks
+  // the lines of each frame, thicker for more uses; one of a cycle runs through the point below its two blocks
   for (const [id, {line: L, a, b, by, text}] of links) {
     const pts = runs.get(id).map(q => ({x: q.x + OX, y: q.y + OY}));
     const thick = lineWidth(L.uses, O.most), long = 6 + 1.1 * thick, faint = [a, b].some(k => !cards.get(k).few);
@@ -2229,10 +2238,9 @@ function markSelected() {
   const g = scene.node();
   g.querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
   if (view === "outline" && selected === REST) return g.querySelectorAll('[data-id^="rest:"]').forEach(x => x.classList.add("selected"));
-  const of = view === "outline" && OUTLINE && selected && !OUTLINE.links.has(selected) ? OUTLINE.homeOf(selected) : selected;
-  if (!of) return;
-  g.querySelectorAll(`[data-id="${CSS.escape(of)}"]`).forEach(x => x.classList.add("selected"));
-  if (view === "outline") OUTLINE?.mark(of);
+  if (view === "outline" && OUTLINE?.lineOf(selected)) return OUTLINE.mark(selected);
+  const of = view === "outline" && OUTLINE && selected ? OUTLINE.homeOf(selected) : selected;
+  if (of) g.querySelectorAll(`[data-id="${CSS.escape(of)}"]`).forEach(x => x.classList.add("selected"));
 }
 const named = k => (k === REST ? LABEL.rest : OUTLINE.cards.get(k)?.title || k);
 // lines in the inspector, each by the block at its other end with how many uses it stands for: under the pointer it lights, a click
@@ -2240,7 +2248,7 @@ const named = k => (k === REST ? LABEL.rest : OUTLINE.cards.get(k)?.title || k);
 function lineList(lines, end) {
   const d = html("div", "links");
   for (const L of lines) {
-    const id = `${L.from}>${L.to}`, x = html("button", "fn", `${named(L[end])} · ${L.uses}`);
+    const id = lineId(L), x = html("button", "fn", `${named(L[end])} · ${L.uses}`);
     x.title = `the names in ${named(L.from)} → ${named(L.to)}`;
     x.onclick = () => selectLine(id);
     x.onmouseenter = () => OUTLINE.pointAt(id); x.onmouseleave = () => OUTLINE.letGo();
@@ -2280,7 +2288,7 @@ function selectBlock(b) {
 const words = list => { const d = html("div", "links"); for (const w of list) d.appendChild(html("span", "word", w)); return d; };
 // a line in the inspector, by its id: the two blocks, every name it stands for, and the use that says most of it, with its code
 function selectLine(id) {
-  const {line: L} = OUTLINE.links.get(id);
+  const L = OUTLINE.lineOf(id);
   selected = id;
   markSelected();
   if (D.served) report();
@@ -2289,7 +2297,10 @@ function selectLine(id) {
   insp.appendChild(html("h1", "name", `${named(L.from)} → ${named(L.to)}`));
   insp.appendChild(html("div", "path", `${times(L.uses, "use")} of ${times(L.names.length, "name")}${L.against ? " · the thinnest link of the cycle it closes" : ""}`));
   const ends = html("div", "links");
-  for (const k of [L.from, L.to]) { const x = html("button", "fn", named(k)); x.onclick = () => selectBlock(OUTLINE.blocks.get(k)); ends.appendChild(x); }
+  for (const k of [L.from, L.to]) {
+    const b = OUTLINE.blocks.get(k), x = ends.appendChild(html(b ? "button" : "span", b ? "fn" : "word", named(k)));
+    if (b) x.onclick = () => selectBlock(b); else x.title = "opened: its blocks stand in it";
+  }
   insp.appendChild(section("between", null, ends));
   const names = html("div", "links");
   for (const n of L.names) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
@@ -3016,7 +3027,7 @@ function comeBack() {
   if (!back) return;
   const s = back.selected;
   if (view === "outline" && OUTLINE?.blocks.has(s)) selectBlock(OUTLINE.blocks.get(s));
-  else if (view === "outline" && OUTLINE?.links.has(s)) selectLine(s);
+  else if (view === "outline" && OUTLINE?.lineOf(s)) selectLine(s);
   else if (s && byId.has(s)) select(s);
   for (const id of back.pinned || []) pinned.add(id);
   if (pinned.size) { repaintPins(); crumbs(); }

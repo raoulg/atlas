@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -41,6 +41,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       turning(M, O, at, () => { start(view); way.forEach(M.openOutline); }, opened, state, frames);
       telling(M, O, at);
       standing(M, O, at);
+      folding(M, O, first, at);
       // one scale: a line between two blocks is as thick in every view of the place that has both
       if (O.most !== first.most) say("width", `${at}: the thickest line is ${O.most} and was ${first.most}`);
     }
@@ -79,6 +80,33 @@ function turning({V, outlineOf, openOutline, closeOutline, lastOpened}, O, at, a
     }
   }
   again();
+}
+
+// A frame is a function of what it holds: with a block opened or closed anywhere, every other frame has the blocks, the order and
+// the lines it had. A line of a frame stands for the finer lines whose uses add up to its own, each of those under one line of the
+// picture; and what pointing at a box shows is each line that starts or ends in it
+function folding(M, O, first, at) {
+  const of = F => F && [F.held, F.layers, F.cycles, F.lines, [...F.names]];
+  for (const b of O.blocks.values()) if (b.opens) {
+    const open = M.outlineOf(id => id === b.id || M.outlineOpen(id));
+    if (!open.frames.has(b.key)) say("frames", `${at}: ${b.id} opened is no frame`);
+    for (const [k, F] of O.frames) if (!same(of(F), of(open.frames.get(k)))) say("frames", `${at}: with ${b.id} opened \`${k}\` is another frame`);
+  }
+  if (!same(of(O.frames.get("")), of(first.frames.get("")))) say("frames", `${at}: the frame of the place is not the one it was`);
+  const under = new Map(O.lines.map(l => [M.lineId(l), 0]));
+  for (const F of O.frames.values()) for (const L of F.lines) {
+    const parts = M.standsFor(O, L), uses = parts.reduce((n, l) => n + l.uses, 0);
+    if (uses !== L.uses) say("unfolds", `${at}: ${M.lineId(L)} has ${L.uses} uses and stands for lines of ${uses}`);
+    if (parts.some(l => l.uses > L.uses)) say("unfolds", `${at}: ${M.lineId(L)} stands for a line of more uses`);
+    for (const l of parts) under.set(M.lineId(l), under.get(M.lineId(l)) + 1);
+    if (under.has(M.lineId(L)) && !same(parts, [O.lines.find(l => M.lineId(l) === M.lineId(L))])) say("unfolds", `${at}: ${M.lineId(L)} runs between two closed blocks and stands for ${parts.map(M.lineId)}`);
+  }
+  for (const [id, n] of under) if (n !== 1) say("unfolds", `${at}: ${id} stands under ${n} lines of the picture`);
+  for (const k of [...O.blocks.keys(), ...O.frames.keys()].filter(k => k && k !== M.REST)) {
+    const inside = x => { for (; x; x = (O.blocks.get(x) || O.frames.get(x))?.parent) if (x === k) return true; return false; };
+    if (!same(M.linesAt(O, k), O.lines.filter(l => inside(l.from) || inside(l.to)))) say("unfolds", `${at}: pointing at ${k} shows ${M.linesAt(O, k).map(M.lineId)}`);
+  }
+  for (const [side, end] of [["rest:above", "from"], ["rest:below", "to"]]) if (!same(M.linesAt(O, side), O.lines.filter(l => l[end] === M.REST))) say("unfolds", `${at}: pointing at ${side} shows ${M.linesAt(O, side).map(M.lineId)}`);
 }
 
 // What the picture says in words is what its lines say
@@ -146,9 +174,9 @@ function standing(M, O, at) {
     };
     for (let most = 1; most <= widest; most++) held(M.rowsOf(F, most), F.held, most, `at most ${most} wide \`${F.key}\``);
     // in windows of any shape: what has a line stands in the rows, what has none in the grid, and neither beyond the window's shape
-    const tied = new Set(F.uses.flat());
-    for (const room of [{w: 1380, h: 620}, {w: 580, h: 540}, {w: 400, h: 1200}, {w: 2400, h: 300}]) for (const beside of [false, true]) {
-      const cell = {w: 392, h: 154}, {rows, grid} = M.frameStands(F, tied, cell, room, beside), where = `in ${room.w} by ${room.h} \`${F.key}\``;
+    const tied = new Set(F.lines.flatMap(l => [l.from, l.to])), beside = F.lines.some(l => l.to === M.REST);
+    for (const room of [{w: 1380, h: 620}, {w: 580, h: 540}, {w: 400, h: 1200}, {w: 2400, h: 300}]) {
+      const cell = {w: 392, h: 154}, {rows, grid} = M.frameStands(F, cell, room), where = `in ${room.w} by ${room.h} \`${F.key}\``;
       held(rows, F.held.filter(k => tied.has(k)), Infinity, where);
       if (!same((grid?.rows || []).flat(), F.held.filter(k => !tied.has(k)))) say("rows", `${at}: ${where} has a grid of ${JSON.stringify(grid)}`);
       if (grid && beside && !grid.beside && rows.length) say("rows", `${at}: ${where} has its grid in the way of what leaves it`);
