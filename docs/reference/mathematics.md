@@ -2208,7 +2208,6 @@ has blocks, and its width is that of a card and of its lanes, and of nothing els
 between two neighbours runs straight from the one to the other, and every other runs above the columns in the lane of the block it
 ends in.
 
-
 *Weight.* The width of a line grows with the square root of its uses, on one scale for a place, set by the thickest line between
 the blocks of its own frame, which stays what it is whatever is open. Weights add under the quotient, so the lines a line stands for are none of them thicker than it.
 
