@@ -11,8 +11,7 @@ use ruff_db::system::{System, SystemPathBuf};
 use ty_module_resolver::{resolve_module, ImportingFile, ModuleName, SearchPathSettings};
 use ty_python_semantic::Db;
 
-use super::disk::ROOT;
-use super::{keyed_as, program, resolved, standard, Setup, TyDb, Whose, MARKS, SOURCES};
+use super::{keyed_as, program, resolved, standard, Setup, TyDb, Whose, SOURCES};
 use crate::python::imports::{Folders, Import, Named, SearchPath};
 use crate::repo::Repo;
 
@@ -159,7 +158,7 @@ impl<'d> Paths<'d> {
         let library = |name: &str| libraries.contains_key(name);
         let each = |places: &[SystemPathBuf]| places.iter().map(|p| path_clean::clean(p.as_std_path())).collect();
         let (added, roots) = (each(&setup.search.extra_paths), each(&setup.search.src_roots));
-        let path = SearchPath { added, roots, installed: each(&setup.editable) };
+        let path = SearchPath { added, roots, installed: each(&setup.editable), environment: setup.environment };
         let (mut read, mut imports) = (vec![], vec![]);
         for (file, path) in own.iter().filter_map(|p| Some((db.file(p)?, p.as_std_path().to_path_buf()))) {
             let parsed = parsed_module(db, db.program_file(file).python_file(db)).load(db);
@@ -171,9 +170,7 @@ impl<'d> Paths<'d> {
         let mut below = named_below(&folders, &imports);
         // a library's code may lie beside the project, below the folder above it, and has its name from its own place there
         below.extend(elsewhere.into_iter().filter_map(|p| SystemPathBuf::from_path_buf(p.clone()).ok()));
-        // a package that holds a wrapper is one to ty, also where a script in it takes a module beside it by its short name
-        let packages = folders.beside_a_wrapper().filter_map(|d| SystemPathBuf::from_path_buf(d.clone()).ok());
-        let _ = db.system.shown.set(below.into_iter().map(|d| (d, ROOT)).chain(packages.map(|d| (d, MARKS[0]))).collect());
+        let _ = db.system.roots.set(below);
         let known: RefCell<HashMap<(String, PathBuf), bool>> = RefCell::default();
         let loaded = |name: &str, folder: &Path| {
             *known.borrow_mut().entry((name.to_string(), folder.to_path_buf())).or_insert_with(|| {
@@ -338,7 +335,7 @@ fn named_below(folders: &Folders, imports: &[(PathBuf, Vec<Import>)]) -> HashSet
         let beside = absolute.into_iter().filter_map(named).filter(|n| !relative.contains(&n.file)).map(|n| n.from);
         below.extend(beside.filter(|d| folders.is_marked(d)));
     }
-    below.into_iter().filter_map(|d| SystemPathBuf::from_path_buf(d).ok()).collect()
+    below.into_iter().filter(|d| folders.is_asked(d)).filter_map(|d| SystemPathBuf::from_path_buf(d).ok()).collect()
 }
 
 #[cfg(test)]
@@ -388,7 +385,7 @@ mod tests {
         installed: bool,
         /// Whether the root holds a module of the name each folder has.
         root: bool,
-        /// Whether the folders hold an `__init__.py`.
+        /// Whether the folders hold an `__init__.py`, in a project with an environment.
         marked: bool,
         /// Whether what stands beside a file is imported relatively, and by its short name where that fails.
         either: bool,
@@ -419,8 +416,9 @@ mod tests {
             files.extend(self.root.then(|| ("utils.py".to_string(), String::new())));
             let site = if cfg!(windows) { "Lib/site-packages" } else { "lib/python3.13/site-packages" };
             let home = "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n";
-            for (path, text) in [("pyvenv.cfg", home), (&format!("{site}/_course.pth"), "ROOT\nROOT/libs/kit\n")] {
-                files.extend(self.installed.then(|| (format!(".venv/{path}"), text.to_string())));
+            let installed = if self.installed { "ROOT\nROOT/libs/kit\n" } else { "" };
+            for (path, text) in [("pyvenv.cfg", home), (&format!("{site}/_course.pth"), installed)] {
+                files.extend((self.installed || self.marked).then(|| (format!(".venv/{path}"), text.to_string())));
             }
             files.extend(self.installed.then(|| ("libs/kit/thing.py".to_string(), String::new())));
             let either = |relative: &str, short: &str| match self.either {
@@ -455,28 +453,9 @@ mod tests {
         }
     }
 
-    /// A module that wraps the library of its name, one of the standard library or another, asks for no search path more: not for
-    /// itself, nor for a file beside it that imports the library, nor for a script in a folder with a module of its own by that name.
-    #[test]
-    fn a_wrapper_is_read_with_the_search_path_of_the_others() {
-        let own = |marked: bool| {
-            let mut files =
-                vec![("pyproject.toml", "[project]\nname = \"course\"\nversion = \"0.1.0\"\n"), ("main.py", "import app.redis, app.tasks")];
-            files.extend([
-                ("app/redis.py", "import redis"),
-                ("app/tasks.py", "import redis"),
-                ("app/queue.py", "import queue"),
-                ("one/redis.py", ""),
-                ("one/run.py", "import redis"),
-            ]);
-            files.extend(marked.then_some(("app/__init__.py", "")));
-            read("course", &files.into_iter().map(|(path, text)| (path.to_string(), text.to_string())).collect::<Vec<_>>())
-        };
-        assert_eq!([own(false), own(true)].map(|r| (r.apart, r.untyped)), [(0, 0); 2]);
-    }
-
     /// Folders that name nothing of one another are read with one search path, whatever each and the root are called, and one
-    /// more of them asks for no search path more: each is a program of ty that reads the libraries again.
+    /// more of them asks for no search path more: each is a program of ty that reads the libraries again. Without an environment
+    /// a folder that is not configured may need one of its own, and every file still has its types.
     #[test]
     fn folders_that_name_nothing_of_one_another_are_read_with_one_search_path() {
         let forms = Form::every();
@@ -488,6 +467,10 @@ mod tests {
                         let [two, three] = [2, 3].map(|n| read(form.project, &form.files(&form.names[..n])));
                         assert_eq!((three.apart, three.untyped), (0, 0), "{form:?}");
                         assert_eq!(two, three, "{form:?}");
+                        let mut bare = form.files(&form.names);
+                        bare.retain(|(path, _)| !path.starts_with(".venv/"));
+                        let bare = read(form.project, &bare);
+                        assert_eq!((bare.untyped, form.configured && bare.apart > 0), (0, false), "{form:?} without an environment");
                     }
                 });
             }

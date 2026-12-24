@@ -135,6 +135,10 @@ impl Form {
         if self.root {
             out.push(("windowing.py".to_string(), WINDOWING.to_string()));
         }
+        // a script in a folder with an `__init__.py` takes what stands beside it where the project has an environment
+        if self.marked {
+            out.extend(environment(""));
+        }
         for d in present {
             let mut add = |path: &str, text: &str| out.push((format!("{d}/{path}"), text.to_string()));
             let imports = IMPORTS.replace("WEEK", self.week());
@@ -581,6 +585,7 @@ fn a_script_in_a_package_changes_nothing_of_the_package() {
                 file(&format!("{d}/run.py"), "from exercises.study import study\n\nstudy().twice(1)\n"),
             ];
             files.extend(marked.then(|| file(&format!("{d}/__init__.py"), "")));
+            files.extend(environment(""));
             let own = "from harness import harness\n\nharness().fit(1)\n";
             files.extend(script.then(|| file(&format!("{d}/exercises/own.py"), own)));
             said(&read(&files))
@@ -686,14 +691,22 @@ fn a_module_is_read_by_the_stub_that_describes_it() {
 fn with_kit(code: &str, files: Vec<(String, String)>) -> Graph {
     let things = "class Thing:\n    def size(self) -> int:\n        return 1\n\n\ndef thing() -> Thing:\n    return Thing()\n";
     let up = "../".repeat(SITE.split('/').count());
-    let environment = vec![
+    let kit = vec![
         file("app/pyproject.toml", "[project]\nname = \"app\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n"),
-        file("app/.venv/pyvenv.cfg", "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n"),
         file(&format!("{SITE}/_kit.pth"), &if code == SITE { String::new() } else { format!("{up}{code}\n") }),
         file(&format!("{code}/kit/__init__.py"), "from .things import thing\n"),
         file(&format!("{code}/kit/things.py"), things),
     ];
-    read_at("app", &[environment, files].concat())
+    read_at("app", &[environment("app/").to_vec(), kit, files].concat())
+}
+
+/// The environment of the project in the folder `at` (`app/`, or none), without a library.
+fn environment(at: &str) -> [(String, String); 2] {
+    let site = SITE.trim_start_matches("app/");
+    [
+        file(&format!("{at}.venv/pyvenv.cfg"), "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n"),
+        file(&format!("{at}{site}/README.txt"), ""),
+    ]
 }
 
 /// Where the environment of `app` keeps its libraries.
@@ -745,72 +758,92 @@ fn a_name_is_a_librarys_before_it_is_one_of_a_folder_above() {
     }
 }
 
-/// A module or a package that wraps a library of its own name, in a package a file marks or one it is by its use: the names go to
-/// the same files of the project whether the environment is there to say that the library has the name or not, inside the
-/// wrapper, in a file that only imports the library, and in a script that takes a module beside them by its short name.
+/// What a program says without its environment is among what it says with it: a module or a package named after a library, in a
+/// folder with an `__init__.py`, is not taken for the library where nothing says that there is one. Neither by itself, which
+/// imports the library, a part of it or nothing, nor by a file beside it that imports the library.
 #[test]
-fn a_wrapper_of_a_library_is_not_the_library_it_wraps() {
-    for (import, thing) in [
-        ("import kit", "kit.thing"),
-        ("import kit.things", "kit.things.thing"),
-        ("from kit import thing", "thing"),
-        ("from kit.things import thing", "thing"),
-    ] {
-        let uses = |more: &str| format!("{import}\n\n\nclass Box:\n    def open(self) -> int:\n        return {thing}().size()\n{more}");
-        let wraps = uses("\n\ndef box() -> Box:\n    return Box()\n");
-        for (wrapper, marked) in [("kit.py", false), ("kit.py", true), ("kit/box.py", false), ("kit/box.py", true)] {
-            let mut files = vec![
-                file(&format!("app/clients/{wrapper}"), &wraps),
-                file("app/clients/weather.py", &uses("")),
-                file("app/clients/windowing.py", WINDOWING),
-                file("app/clients/run.py", "from windowing import window\n\nwindow(1).width()\n"),
-                file("app/main.py", "from clients.kit import box\nfrom clients.weather import Box\n\nbox().open()\nBox().open()\n"),
-            ];
-            files.extend((wrapper != "kit.py").then(|| file("app/clients/kit/__init__.py", "from .box import box\n")));
-            files.extend(marked.then(|| file("app/clients/__init__.py", "")));
-            let manifest = file("app/pyproject.toml", "[project]\nname = \"app\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n");
-            let without = said(&read_at("app", &[vec![manifest], files.clone()].concat()));
-            let mut with = said(&with_kit(SITE, files));
-            assert!(with.contains("clients.weather.Box.open -Calls-> kit.things.thing"), "{import} {wrapper} {marked}: {with:#?}");
-            with.retain(|s| !s.split(' ').any(|id| id.starts_with("kit.")));
-            for used in ["_root.main -Calls-> clients.weather.Box.open", "clients.run -Calls-> clients.windowing.Window.width"] {
-                assert!(with.contains(used), "{import} {wrapper} {marked}: {with:#?}");
+fn a_program_says_no_more_without_its_environment() {
+    for (import, thing) in [("import kit", "kit.thing"), ("import kit.things", "kit.things.thing"), ("from kit import thing", "thing")] {
+        let uses = |import: &str, gives: &str| format!("{import}\n\n\nclass Box:\n    def open(self) -> int:\n        return {gives}\n");
+        let box_of = "\n\ndef box() -> Box:\n    return Box()\n";
+        for own in [uses(import, &format!("{thing}().size()")), uses("", "1")] {
+            for module in ["kit.py", "kit/box.py"] {
+                let mut files = vec![
+                    file("app/clients/__init__.py", ""),
+                    file(&format!("app/clients/{module}"), &(own.clone() + box_of)),
+                    file("app/clients/weather.py", &uses(import, &format!("{thing}().size()"))),
+                    file("app/main.py", "from clients.kit import box\nfrom clients.weather import Box\n\nbox().open()\nBox().open()\n"),
+                ];
+                files.extend((module != "kit.py").then(|| file("app/clients/kit/__init__.py", "from .box import box\n")));
+                let manifest = file("app/pyproject.toml", "[project]\nname = \"app\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n");
+                let without = said(&read_at("app", &[vec![manifest], files.clone()].concat()));
+                let with = said(&with_kit(SITE, files));
+                assert!(with.contains("clients.weather.Box.open -Calls-> kit.things.thing"), "{import} {module}: {with:#?}");
+                assert!(without.contains("_root.main -Calls-> clients.weather.Box.open"), "{import} {module}: {without:#?}");
+                let more: Vec<&String> = without.difference(&with).collect();
+                assert!(more.is_empty(), "{import} {module}: {more:#?}\n{own}");
             }
-            assert_eq!(without, with, "{import} {wrapper} {marked}");
         }
     }
 }
 
-/// A package that imports itself by its own name, as one does that is run or installed from the folder it lies in, says nothing
-/// of that name to the project's other files: they find what they find where it names itself relatively.
+/// Where no library has the name of a script's neighbour, in a folder with an `__init__.py`, the environment brings it, and so
+/// does a configuration that names the folder. With neither, the script says all but what it does with the neighbour.
 #[test]
-fn a_package_that_names_itself_is_no_library() {
-    let run = "import thing\nfrom thing import harness\n\nharness().fit(1)\nthing.harness().fit(1)\n";
-    let site = SITE.trim_start_matches("app/");
-    let added = format!("{}libs\n", "../".repeat(site.split('/').count()));
-    // in a folder above the file, one the project configures, and one that its environment names, which may be a package as well
-    for (paths, installed, marked) in [(vec![], false, false), (vec!["libs"], false, false), (vec![], true, false), (vec![], true, true)] {
-        let with = |own: &str| {
+fn a_script_in_a_package_has_its_neighbour_by_the_environment_or_the_configuration() {
+    let run = "from windowing import window\n\n\nclass Own:\n    def go(self) -> int:\n        return 1\n\n\n\
+               def own() -> Own:\n    return Own()\n\n\nown().go()\nwindow(1).width()\n";
+    for d in ["one", "1_one"] {
+        let with = |paths: &[&str], installed: bool| {
             let mut files = vec![
-                manifest(&paths),
-                file("libs/thing/__init__.py", HARNESS),
-                file("libs/thing/own.py", &format!("{own}\n\ndef own() -> None:\n    harness().fit(1)\n")),
-                file("libs/deep/run.py", run),
-                file("one/run.py", run),
+                manifest(paths),
+                file(&format!("{d}/__init__.py"), ""),
+                file(&format!("{d}/windowing.py"), WINDOWING),
+                file(&format!("{d}/run.py"), run),
+                file(&format!("{d}/exercises/__init__.py"), ""),
+                file(&format!("{d}/exercises/harness.py"), HARNESS),
+                file(&format!("{d}/exercises/study.py"), &STUDY.replace("HARNESS", ".harness")),
             ];
-            files.extend(marked.then(|| file("libs/__init__.py", "")));
-            if installed {
-                let home = "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n";
-                files.extend([file(".venv/pyvenv.cfg", home), file(&format!("{site}/_libs.pth"), &added)]);
-            }
-            said(&read(&files)).into_iter().filter(|s| s.contains("run")).collect::<BTreeSet<String>>()
+            files.extend(installed.then(|| environment("")).into_iter().flatten());
+            said(&read(&files))
         };
-        let relatively = with("from . import harness");
-        let found = |d: &str| relatively.iter().any(|s| s.starts_with(d) && s.ends_with("Harness.fit"));
-        assert!(found("libs.deep.run") && found("one.run") == (installed || !paths.is_empty()), "{paths:?} {installed}: {relatively:#?}");
-        for own in ["from thing import harness", "import thing\nfrom thing import harness"] {
-            assert_eq!(with(own), relatively, "{paths:?} {installed} {marked} {own}");
-        }
+        let installed = with(&[], true);
+        assert!(installed.contains(&format!("{d}.run -Calls-> {d}.windowing.Window.width")), "{installed:#?}");
+        assert_eq!(with(&[d], false), installed, "{d}");
+        let (neighbour, others): (BTreeSet<String>, BTreeSet<String>) =
+            installed.into_iter().partition(|s| s.starts_with(&format!("{d}.run -")) && s.contains(&format!("> {d}.windowing")));
+        assert!(!neighbour.is_empty() && others.contains(&format!("{d}.run -Calls-> {d}.run.Own.go")), "{others:#?}");
+        assert_eq!(with(&[], false), others, "{d}");
+    }
+}
+
+/// A folder of tests that mirrors a package, with a folder of the package's name in it, changes nothing of what the project's
+/// other files say, whether there is an environment or not.
+#[test]
+fn a_folder_of_tests_that_mirrors_a_package_changes_nothing_of_the_others() {
+    let uses = |name: &str| format!("from {name} import window\n\n\ndef use() -> int:\n    return window(1).width()\n");
+    for installed in [true, false] {
+        let with = |mirrored: bool| {
+            let mut files = vec![
+                manifest(&[]),
+                file("server/shop/__init__.py", WINDOWING),
+                file("server/shop/models.py", WINDOWING),
+                file("server/scripts/seed.py", &uses("shop")),
+                file("server/checks/models.py", &uses("shop.models")),
+            ];
+            files.extend(installed.then(|| environment("")).into_iter().flatten());
+            if mirrored {
+                files.extend([
+                    file("tests/__init__.py", ""),
+                    file("tests/shop/__init__.py", ""),
+                    file("tests/shop/test_cart.py", &uses("shop")),
+                ]);
+            }
+            said(&read(&files)).into_iter().filter(|s| !s.starts_with("tests")).collect::<BTreeSet<String>>()
+        };
+        let alone = with(false);
+        assert!(alone.iter().any(|s| s.starts_with("server.scripts.seed.use -Calls-> ") && s.ends_with("Window.width")), "{alone:#?}");
+        assert_eq!(with(true), alone, "{installed}");
     }
 }
 

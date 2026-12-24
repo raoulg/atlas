@@ -1368,7 +1368,7 @@ impl TyDb {
         // ty finds the project's modules on disk by itself: what it may find there are the files
         // Python imports under the project
         repo.rests_on(at, SOURCES);
-        let system = Disk { os: OsSystem::new(root), shown: Arc::default(), above: None, editable: vec![] };
+        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![] };
         let vendored = ty_vendored::file_system().clone();
         let mut db = TyDb {
             storage: salsa::Storage::new(None),

@@ -1,8 +1,8 @@
 //! Which file an import of a Python file names: a function of the file and the name
 //! (`docs/reference/mathematics.md`, "An import names a file"). A relative import is settled by the folder the file stands in.
-//! Any other is asked first of the file's home, the nearest folder above it that is no package. A name a library has is then
-//! asked of the project's search path, and is the library's before a folder above the file is asked; for a name no library has
-//! those folders are asked too, and what no folder of the project holds is a library's.
+//! Any other is asked first of the file's home, the nearest folder above it that is no package. A name a library has is asked of
+//! the project's search path besides, and then of the library; any other of the folders above the file too, and what no folder of
+//! the project holds is a library's.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -84,6 +84,8 @@ pub(crate) struct SearchPath {
     /// Its folders that the environment names, as for a package of it that is installed to be edited: they are on the path of
     /// every file, after the libraries.
     pub(crate) installed: Vec<PathBuf>,
+    /// Whether the project has an environment, which says what names a library has.
+    pub(crate) environment: bool,
 }
 
 /// Whether `file` is a notebook, which runs and which no file imports.
@@ -99,8 +101,6 @@ pub(crate) struct Folders {
     folders: HashSet<PathBuf>,
     /// The folders that are a package.
     packages: HashSet<PathBuf>,
-    /// The names of libraries that the code says it wraps (`Folders::wrapped`), where no environment says who has them.
-    libraries: HashSet<String>,
     path: SearchPath,
 }
 
@@ -124,7 +124,7 @@ impl Folders {
     ) -> Folders {
         let files: HashSet<PathBuf> = files.into_iter().collect();
         let folders = files.iter().flat_map(|f| f.ancestors().skip(1)).map(Path::to_path_buf).collect();
-        let mut out = Folders { root, files, folders, packages: HashSet::new(), libraries: HashSet::new(), path };
+        let mut out = Folders { root, files, folders, packages: HashSet::new(), path };
         out.packages = out.folders.iter().filter(|d| out.is_marked(d)).cloned().collect();
         for (file, imports) in read.iter().filter(|(file, _)| !is_notebook(file)) {
             let past = imports.iter().map(|i| i.level as usize).max().unwrap_or(0);
@@ -139,24 +139,7 @@ impl Folders {
             .flat_map(|n| n.file.ancestors().skip(1).take_while(|d| *d != n.from).map(Path::to_path_buf).collect::<Vec<_>>())
             .collect();
         out.packages.extend(through);
-        out.libraries = read.iter().flat_map(|(file, imports)| out.wrapped(file, imports, library)).collect();
         out
-    }
-
-    /// The names of libraries that `file` wraps, by its `imports`: the first part of each that leads the file back to itself, or to
-    /// a package it is in, and to no other file, though it is not counted from where the file's own name is. By that name the
-    /// file would ask for itself under a second one.
-    fn wrapped(&self, file: &Path, imports: &[Import], library: &dyn Fn(&str) -> bool) -> HashSet<String> {
-        let home = self.home(file);
-        let leads_back = |n: &Named| {
-            let place = if MARKS.iter().any(|m| n.file.ends_with(m)) { n.file.parent() } else { Some(n.file.as_path()) };
-            n.from != home
-                && !self.path.installed.contains(&n.from)
-                && file.ancestors().take_while(|d| *d != home).any(|d| Some(d) == place)
-        };
-        let named = |i: &Import| Some((parts(&i.name).first()?.to_string(), self.named(file, i, library, &|_, _| false)?));
-        let (back, others): (Vec<_>, Vec<_>) = imports.iter().filter(|i| i.level == 0).filter_map(named).partition(|(_, n)| leads_back(n));
-        back.into_iter().map(|(top, _)| top).filter(|top| others.iter().all(|(other, _)| other != top)).collect()
     }
 
     /// Whether `file` is one of the project's.
@@ -169,9 +152,10 @@ impl Folders {
         self.package(folder).is_some()
     }
 
-    /// The packages that hold a module by a name the code says is a library's: no file asks there for that name.
-    pub(crate) fn beside_a_wrapper(&self) -> impl Iterator<Item = &PathBuf> {
-        self.packages.iter().filter(|d| self.libraries.iter().any(|name| self.module(d, name).is_some()))
+    /// Whether a file below `folder` asks it for a name that is not known to be a library's. Where no environment says what names a
+    /// library has, one with an `__init__.py` is asked only where it is on the project's search path.
+    pub(crate) fn is_asked(&self, folder: &Path) -> bool {
+        self.path.environment || !self.is_marked(folder) || self.path.added.iter().chain(&self.path.roots).any(|d| d == folder)
     }
 
     /// The folders above `file`, from its own up to and with the project's root.
@@ -231,7 +215,7 @@ impl Folders {
         let mut added = self.path.added.clone();
         added.sort_by_key(|d| Reverse(file.starts_with(d).then(|| d.components().count())));
         let (top, _) = parts.split_first()?;
-        if library(top) || self.libraries.contains(*top) {
+        if library(top) {
             let asked: Vec<PathBuf> = std::iter::once(home).chain(added).chain(self.path.roots.iter().cloned()).collect();
             // the library's module goes before a folder that only shares its name, and before a file where the interpreter has it already
             let held = asked.iter().find(|d| self.module(d, top).is_some()).is_some_and(|d| !loaded(top, d));
@@ -242,7 +226,7 @@ impl Folders {
         let above: Vec<PathBuf> = self.above(file).map(Path::to_path_buf).collect();
         let own: Vec<PathBuf> = self.path.roots.iter().filter(|d| !above.contains(d)).chain(&self.path.installed).cloned().collect();
         let paths = [std::iter::once(home).chain(own.iter().cloned()).collect(), own].into_iter();
-        let paths = paths.chain(above.into_iter().map(|d| vec![d])).chain([added]);
+        let paths = paths.chain(above.into_iter().filter(|d| self.is_asked(d)).map(|d| vec![d])).chain([added]);
         paths.into_iter().find_map(|path| self.on_path(path, parts))
     }
 
@@ -301,7 +285,12 @@ mod tests {
     /// own roots, itself and `src`, and `read` for the files that import.
     fn folders(files: &[&str], added: &[&str], read: &[(&str, &[&str])]) -> Folders {
         let at = |p: &str| if p.is_empty() { PathBuf::from("/p") } else { Path::new("/p").join(p) };
-        let path = SearchPath { added: added.iter().map(|d| at(d)).collect(), roots: vec![at(""), at("src")], installed: vec![at("kit")] };
+        let path = SearchPath {
+            added: added.iter().map(|d| at(d)).collect(),
+            roots: vec![at(""), at("src")],
+            installed: vec![at("kit")],
+            environment: true,
+        };
         let read: Vec<(PathBuf, Vec<Import>)> =
             read.iter().map(|(f, imports)| (at(f), imports.iter().map(|i| import(i)).collect())).collect();
         Folders::new(at(""), files.iter().map(|f| at(f)).chain(read.iter().map(|(f, _)| f.clone())), path, &read, &library)
@@ -320,7 +309,7 @@ mod tests {
     /// The rule in its order: of whichever of the places hold a module of a name, the first in the order is the one it names.
     #[test]
     fn the_first_place_in_the_order_that_holds_a_name_is_what_it_names() {
-        for (file, name, order) in [
+        for ((file, name, order), environment) in [
             // a file in a package: its home, the project's own roots beside it, its own folder, the root, what is configured
             ("src/pkg/run.py", "m", vec!["src", "kit", "src/pkg", "", "extra", "one", "one/deep"]),
             ("one/pkg/run.py", "m", vec!["one", "src", "kit", "one/pkg", "", "extra", "one/deep"]),
@@ -341,7 +330,14 @@ mod tests {
             ("kit/deep/er/run.py", "random", vec!["kit/deep/er", "extra", "one", "one/deep", "", "src"]),
             // the interpreter has it before any folder is asked
             ("one/pkg/run.py", "sys", vec![]),
-        ] {
+        ]
+        .into_iter()
+        .flat_map(|row| [(row.clone(), true), (row, false)])
+        {
+            // where no environment says what a library has, a folder that holds the file of a package is asked where it is the
+            // home or on the project's search path
+            let order: Vec<&str> =
+                order.iter().copied().filter(|d| environment || *d == order[0] || !["one/pkg", "src/pkg"].contains(d)).collect();
             let places = ["", "one", "one/pkg", "one/deep", "one/deep/er", "src", "src/pkg", "kit", "kit/deep", "kit/deep/er", "extra"];
             for present in 0..1 << places.len() {
                 let held: Vec<String> = (0..places.len())
@@ -349,8 +345,9 @@ mod tests {
                     .map(|i| if places[i].is_empty() { format!("{name}.py") } else { format!("{}/{name}.py", places[i]) })
                     .collect();
                 let mut files: Vec<&str> = held.iter().map(String::as_str).collect();
-                files.extend([file, "one/pkg/__init__.py", "src/pkg/__init__.py"]);
-                let f = folders(&files, &["extra", "one", "one/deep"], &[]);
+                files.extend([file, "__init__.py", "one/pkg/__init__.py", "src/pkg/__init__.py"]);
+                let mut f = folders(&files, &["extra", "one", "one/deep"], &[]);
+                f.path.environment = environment;
                 let first = order.iter().map(|d| Path::new(d).join(format!("{name}.py"))).find(|m| files.iter().any(|f| Path::new(f) == m));
                 assert_eq!(named(&f, file, name), first, "{name} in {file}, with {held:?}");
             }
@@ -434,28 +431,6 @@ mod tests {
             let found = f.named(Path::new("/p/one/tests/run.py"), &import, &library, &|_, _| false).map(|n| n.file);
             assert_eq!(found, expected.map(|e| Path::new("/p").join(e)), "{import:?}");
         }
-    }
-
-    /// A name that leads a file back to itself, or to a package it is in, is a library's to every file, unless it is counted from
-    /// where the file's own name is, or leads to another file too.
-    #[test]
-    fn a_name_that_leads_a_file_back_to_itself_is_a_librarys() {
-        let files = ["one/__init__.py", "one/shop/__init__.py", "one/shop/cart.py", "one/shop/pay.py", "one/main.py"];
-        for (file, imports, leads_back) in [
-            ("one/shop/cart.py", &["shop"][..], true),
-            ("one/shop/__init__.py", &["shop"], true),
-            ("one/shop/cart.py", &["shop", "shop.pay"], false),
-            ("one/shop/cart.py", &["one.shop"], false),
-            ("one/main.py", &["shop"], false),
-            // a notebook, or a script in a folder that is no package, is no module of the package around it
-            ("one/shop/book.ipynb", &["shop"], false),
-            ("one/shop/scripts/run.py", &["shop"], false),
-        ] {
-            let f = folders(&files, &[], &[(file, imports)]);
-            assert_eq!(named(&f, "one/main.py", "shop").is_none(), leads_back, "{imports:?} in {file}");
-        }
-        let f = folders(&files, &[], &[("one/shop/cart.py", &["cart"])]);
-        assert_eq!(named(&f, "one/shop/pay.py", "cart"), None);
     }
 
     /// On one path, a folder without an `__init__.py` is a portion of a package, beside those of its name in the other folders,
