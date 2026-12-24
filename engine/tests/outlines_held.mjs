@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, viewData, drawnData, takeView, blockNames, blockCalled, blockFrom, short};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, short};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -55,6 +55,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
   }
   if (views.length) saying(M, name, views, data);
   for (const view of besides) if (view.beside) keeping(M, name, view);
+  naming(M, name);
   for (const view of views) named(M, name, () => start(view));
   start({});
   called(M, name, data);
@@ -242,15 +243,16 @@ function saying(M, name, views, data) {
 }
 
 // Blocks beside one another are said by the view: an address that says so is read back as it, the flowchart of the place keeps it for
-// the outline, and it is gone where fewer than two blocks are left in focus. The same names without it are the same blocks with the
-// same lines, which only stand otherwise
-function keeping({V, viewData, drawnData, takeView, viewSaid, addressed, outlineOf, outlinePlace, letGo}, name, view) {
+// the outline, and it is gone where fewer than two names are left in focus, and not where the code of one is gone for a while. The same
+// names without it are the same blocks with the same lines, which only stand otherwise, where both read the test code a name brings
+function keeping({V, CUT, blockAsked, viewData, drawnData, takeView, viewSaid, addressed, outlineOf, outlinePlace, letGo}, name, view) {
   const at = `${name} ${JSON.stringify(view)}`, asked = {outline: true, ...view}, plain = o => JSON.stringify(Object.entries(o).sort());
   takeView(asked);
   if (plain(viewData()) !== plain(asked) || plain(drawnData()) !== plain(asked)) say("beside", `${at}: the page writes ${plain(viewData())} and tells of ${plain(drawnData())}`);
   if (plain(addressed(`#p=${name}${viewSaid(viewData(), {})}`, {})) !== plain(asked)) say("beside", `${at}: its address is read back as ${plain(addressed(`#p=${name}${viewSaid(viewData(), {})}`, {}))}`);
   if (!outlinePlace().beside) say("beside", `${at}: the blocks do not stand beside one another`);
-  const of = O => [[...O.blocks.values()], O.lines, [...O.frames.values()].map(F => [F.held, F.layers, F.cycles, F.lines])], row = outlineOf(), {beside, ...one} = asked;
+  const of = O => [[...O.blocks.values()], O.lines, [...O.frames.values()].map(F => [F.held, F.layers, F.cycles, F.lines])], row = outlineOf(), {beside, ...rest} = asked, one = {...rest, ...(row.tests ? {tests: true} : {})};
+  if (view.focus.some(n => CUT.tests.has(blockAsked(n))) && !row.tests) say("beside", `${at}: a block of test code is asked for, and the outline is without it`);
   takeView(one);
   if (outlinePlace().beside || plain(viewData()) !== plain(one)) say("beside", `${at}: without it the page writes ${plain(viewData())}`);
   if (!same(of(outlineOf()), of(row))) say("beside", `${at}: without it the outline has other blocks or lines`);
@@ -259,8 +261,28 @@ function keeping({V, viewData, drawnData, takeView, viewSaid, addressed, outline
   if (drawnData().beside || !viewData().beside) say("beside", `${at}: the flowchart is told of ${plain(drawnData())} and keeps ${plain(viewData())}`);
   V.outline = true;
   if (plain(viewData()) !== plain(asked)) say("beside", `${at}: back from the flowchart it is ${plain(viewData())}`);
+  takeView({...asked, focus: [view.focus[0], "code.that.is.gone"]});
+  if (!viewData().beside || outlinePlace().beside) say("beside", `${at}: with the code of one name gone it writes ${plain(viewData())}`);
+  takeView(asked);
   for (const n of view.focus.slice(1)) letGo(n);
   if (viewData().beside || outlinePlace().beside) say("beside", `${at}: of one block left it writes ${plain(viewData())}`);
+}
+
+// A name asked for is one block: a part, a package, a module, a class, and a package the picture passes through, which is what stands in
+// it. So a view of as many names has at most as many columns, and as many where no two hold the same code
+function naming({V, CUT, UNITS, blockAsked, blockFrom, blockNames, askedAs, outlinePlace, codeOf, takeView}, name) {
+  const tops = UNITS.tops.flatMap(([, units]) => units), around = tops.flatMap(id => { const steps = id.replace(/\$$/, "").split("."); return steps.map((_, i) => steps.slice(0, i + 1).join(".")); });
+  const names = [...new Set([...around, ...(Object.keys(CUT.parts).length ? UNITS.tops.map(([part]) => part) : []), ...Object.keys(CUT.parts), ...blockNames().map(b => askedAs(b.id))])].sort();
+  const none = names.filter(n => !blockAsked(n) || !CUT.known.has(blockAsked(n)));
+  if (none.length) say("names", `${name}: ${none} name no block`);
+  const sets = [names.slice(0, 12), ...names.flatMap((n, i) => [[n, names[(i + 1) % names.length]], [n, names[(i * 7 + 3) % names.length], names[(i * 5 + 1) % names.length]]])];
+  for (const set of sets.map(ns => [...new Set(ns)].filter(n => !none.includes(n)))) {
+    if (set.length < 2) continue;
+    takeView({outline: true, focus: set, beside: true});
+    const {blocks, asked, beside} = outlinePlace(), codes = new Set(set.map(n => codeOf(blockFrom(blockAsked(n))).join()));
+    if (blocks.length > set.length && beside) say("names", `${name}: ${set} are ${set.length} names and ${blocks.length} columns`);
+    if (asked.length !== codes.size || (codes.size > 1 && !beside)) say("names", `${name}: ${set} are asked for beside one another, and the outline is of ${asked}`);
+  }
 }
 
 // The flowchart says what is in focus by names it has a box for, of the blocks it draws and no other; letting go of each of them
@@ -282,10 +304,11 @@ function named({V, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, id
 }
 
 // A name typed is a package, a module or a class, or a function, whose block is the one it is written in: the block it stands for holds
-// what goes by that name, and is a block one can ask for
-function called({CUT, blockNames, blockCalled, blockFrom, askedAs, outlinePlace, V, short, idStandsIn, codeOf}, name, data) {
+// what goes by that name, and is a block one can ask for. A whole name stands for one; a last name that several go by stands for none
+function called({CUT, blockNames, blocksCalled, blockFrom, askedAs, outlinePlace, V, short, idStandsIn, codeOf}, name, data) {
   const asks = (text, id) => {
-    const b = blockCalled(text);
+    const could = blocksCalled(text), b = could[0]?.id;
+    if (could.length !== 1) return say("called", `${name}: ${text} is typed and could be ${could.map(b => b.id)}`);
     if (!b || !CUT.known.has(b) || blockFrom(b) !== b) return say("called", `${name}: ${text} is typed and stands for ${b}`);
     V.focus = new Set([askedAs(b)]);
     // the one block of a package is the package
@@ -293,11 +316,17 @@ function called({CUT, blockNames, blockCalled, blockFrom, askedAs, outlinePlace,
     if (asked?.length !== 1 || !(asked[0] === b || idStandsIn(b, asked[0]))) say("called", `${name}: ${b} is asked for and the outline is of ${asked}`);
     if (id && !codeOf(b).some(h => idStandsIn(id, h) || idStandsIn(id, h.replace(/\$$/, "")))) say("called", `${name}: ${text} is typed and ${id} does not stand in ${b}`);
   };
-  for (const {name: said, id} of blockNames()) asks(said, id.startsWith("part:") ? null : id);
+  for (const {id} of blockNames()) asks(id, id.startsWith("part:") ? null : id);
+  // by a last name: every block of the program that goes by it, or none where they are several
+  const last = id => id.replace(/^part:/, "").split(".").pop(), ids = blockNames().map(b => b.id), whole = new Set([...data.nodes.map(n => short(n.id)), ...blockNames().map(b => b.name)]);
+  for (const text of new Set(ids.map(last))) if (!whole.has(text)) {
+    const all = ids.filter(id => last(id) === text), own = all.filter(id => !CUT.tests.has(id)), could = [...new Set((own.length ? own : all).map(blockFrom))];
+    if (!same(blocksCalled(text).map(b => b.id).sort(), could.sort())) say("called", `${name}: ${text} is typed, ${could} go by it, and it could be ${blocksCalled(text).map(b => b.id)}`);
+  }
   // by its whole name, which is its own, and where no block is called so
-  const own = data.nodes.filter(n => !n.library && n.kind === "function" && CUT.known.has(n.module) && !CUT.bare.has(n.module)), twice = new Set(data.nodes.map(n => short(n.id)).filter((id, i, all) => all.indexOf(id) !== i));
-  for (const n of own.slice(0, 20)) if (!twice.has(short(n.id)) && !blockNames().some(b => b.name === short(n.id))) asks(short(n.id), n.id);
-  if (blockCalled("a name no program has") !== null) say("called", `${name}: a name it does not have stands for ${blockCalled("a name no program has")}`);
+  const own = data.nodes.filter(n => !n.library && (n.kind === "function" || n.kind === "method") && CUT.known.has(n.module) && !CUT.bare.has(n.module)), twice = new Set(data.nodes.map(n => short(n.id)).filter((id, i, all) => all.indexOf(id) !== i));
+  for (const n of [...own.filter(n => n.kind === "function").slice(0, 20), ...own.filter(n => n.kind === "method").slice(0, 20)]) for (const text of [n.id, short(n.id)]) if (!twice.has(short(n.id)) && !blockNames().some(b => b.name === text || b.id === text)) asks(text, n.id);
+  if (blocksCalled("a name no program has").length) say("called", `${name}: a name it does not have stands for ${blocksCalled("a name no program has").map(b => b.id)}`);
 }
 
 // Of numbers alone: what is drawn thicker, where a card stands, and where the page does

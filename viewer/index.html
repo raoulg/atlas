@@ -81,7 +81,6 @@ header .brand img{width:22px;height:22px;align-self:center}
 .stats{font-family:var(--mono);font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #search{font:inherit;font-family:var(--mono);font-size:12px;padding:5px 9px;border:1px solid var(--line);border-radius:0;background:var(--panel-2);color:var(--ink);width:240px}
 #search:focus{outline:2px solid var(--focus);outline-offset:1px}
-#search.asked{border-color:var(--focus);flex-shrink:0;min-width:200px}
 #histlink,.histlink{font-family:var(--mono);font-size:12px;padding:5px 9px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);text-decoration:none;white-space:nowrap;cursor:pointer}
 #histlink:hover,.histlink:hover{border-color:var(--ink-3)}
 #fresh{color:var(--focus);border-color:var(--focus)}
@@ -137,6 +136,7 @@ main{container:picture / inline-size}
 #crumbs button.fold{border-radius:11px;color:var(--ink-3);background:none}
 #crumbs button.fold::before{content:"○ ";font-size:9px}
 #crumbs button.fold.on{background:var(--panel);color:var(--ink)}
+#crumbs button.fold:disabled{cursor:default}
 #crumbs button.fold.on::before{content:"● ";color:var(--ink-2)}
 #crumbs button.count{border-style:dashed}
 #crumbs .lbl{letter-spacing:.06em;text-transform:uppercase;font-size:10px;padding-left:8px}
@@ -400,6 +400,12 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 #chosen button.go:disabled{opacity:.4;cursor:default}
 #chosen button.none{font-family:var(--sans);border-color:transparent;color:var(--ink-2)}
 #crumbs .path button.add{font-size:13px;padding:2px 9px;margin-left:8px;border-color:var(--ink-2);color:var(--ink)}
+/* the name of a block typed where one more is asked for, and what is wrong with it */
+.byname{display:inline-flex;flex-wrap:wrap;gap:4px 8px;align-items:center}
+.byname input{font:inherit;font-family:var(--mono);font-size:12.5px;border:1px solid var(--focus);background:var(--panel);color:var(--ink);padding:4px 8px;width:26ch;border-radius:0}
+.byname input:focus{outline:1px solid var(--focus)}
+.byname .says{font-family:var(--sans);font-size:12px;color:var(--alert);background:var(--bg)}
+#crumbs .path .byname{margin-left:8px}
 #crumbs .path button.add:hover{border-color:var(--focus);color:var(--focus)}
 /* the link that runs against the order is seen whatever is pointed at */
 .outline .sedge.against,.scene.focus .sedge.against:not(.on){stroke:var(--alert);opacity:1}
@@ -428,12 +434,13 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <div class="spacer"></div>
     <div class="stats" id="stats"></div>
     <input id="search" list="symbols" placeholder="jump to symbol…" autocomplete="off">
-    <datalist id="symbols"></datalist><datalist id="blocknames"></datalist>
+    <datalist id="symbols"></datalist>
   </header>
   <main>
     <svg id="canvas"><g id="scene" class="scene"></g></svg>
     <div id="crumbs" aria-label="what this picture shows"></div>
     <div id="chosen" role="group" aria-label="the blocks that are chosen" hidden></div>
+    <datalist id="blocknames"></datalist>
     <div id="fault" role="alert" hidden></div>
     <div id="readstate" role="status" hidden></div>
     <div id="laying" role="status" hidden></div>
@@ -2156,6 +2163,32 @@ function pickMark(grp, id) {
   m.addEventListener("click", ev => { ev.stopPropagation(); choose(id); });
   m.addEventListener("dblclick", ev => ev.stopPropagation());
 }
+// The button in `parent` that asks for one more block by its name. Pressed it is a field in its own place, with the names there are:
+// Enter hands the block to `take`, Esc or going elsewhere gives the button back, and a name that no block goes by, or several, is said
+// beside it and taken by none
+function oneMore(parent, title, take) {
+  const b = parent.appendChild(html("button", "add", "+ one more, by name"));
+  b.type = "button"; b.title = title;
+  b.onclick = () => {
+    const names = document.getElementById("blocknames"), at = html("span", "byname"), field = at.appendChild(html("input")), says = at.appendChild(html("span", "says"));
+    if (!names.children.length) for (const name of new Set([...blockNames().map(b => b.name).sort(byText), ...[...dl.children].map(o => o.value)])) names.appendChild(html("option")).value = name;
+    field.setAttribute("list", names.id); field.setAttribute("aria-label", title); field.placeholder = "type a name…"; field.autocomplete = "off"; says.setAttribute("role", "status");
+    let open = true;
+    const close = () => { if (!open) return; open = false; at.replaceWith(b); };
+    field.onblur = close;
+    field.oninput = () => { says.textContent = ""; };
+    field.onkeydown = ev => {
+      if (ev.key === "Escape") { ev.stopPropagation(); close(); b.focus(); }
+      const text = field.value.trim();
+      if (ev.key !== "Enter" || !text) return;
+      const could = blocksCalled(text), more = could.length - 3;
+      if (could.length === 1) { close(); return take(could[0].id); }
+      says.textContent = could.length ? `${text} could be ${could.slice(0, 3).map(c => c.name).join(", ")}${more > 0 ? ` or ${more} more` : ""}` : `no block goes by ${text}`;
+    };
+    b.replaceWith(at);
+    field.focus();
+  };
+}
 // what is chosen, on the blocks and in the bar with what can be done with it
 function showChosen() {
   const on = view === "outline" && chosen.size > 0;
@@ -2166,7 +2199,7 @@ function showChosen() {
   if (!on) return;
   const button = (cls, text, title, act) => { const b = chosenEl.appendChild(html("button", cls, text)); b.type = "button"; b.title = title; b.onclick = act; return b; };
   for (const [id, name] of namedApart([...chosen])) button("who", `${name} ✕`, "let go of it", () => choose(id));
-  button("add", "+ one more, by name", "type the name of a package, a module or a class", () => askName(id => { chosen.add(id); showChosen(); }));
+  oneMore(chosenEl, "type the name of a package, a module or a class", id => { chosen.add(id); showChosen(); });
   const go = button("go", "beside one another", chosen.size < 2 ? "choose one more" : "these blocks as columns, with the rest of the program around them", () => besides([...chosen]));
   go.disabled = chosen.size < 2;
   button("none", "none", "let go of them all (Esc)", () => { chosen.clear(); showChosen(); });
@@ -2176,7 +2209,7 @@ function besides(ids) {
   V.route = null; V.kind = null; V.part = null; V.focus = new Set(ids.map(askedAs)); V.beside = true; entrySel.value = "";
   chosen.clear(); hideAsks(); plaatFit = true; render();
 }
-listen(document, "keydown", ev => { if (ev.key !== "Escape") return; leaveName(); if (view === "outline" && chosen.size) { chosen.clear(); showChosen(); } });
+listen(document, "keydown", ev => { if (ev.key === "Escape" && view === "outline" && chosen.size) { chosen.clear(); showChosen(); } });
 // the way to the place of the outline: the blocks it stands in, the place, and the blocks passed through on the way in, each the
 // only one of its level
 const outlineSteps = () => {
@@ -2187,14 +2220,14 @@ const outlineSteps = () => {
     walk(outlineTops(), []);
     for (const u of above) steps.push([lastBlock(u), `the outline of ${lastBlock(u)}`, go(u)]);
     steps.push([lastBlock(asked[0]), "the blocks in it", go(asked[0])]);
-  } else if (asked?.length > 1 && V.focus.size === 1) steps.push([lastName([...V.focus][0]), "all that stands in it", () => {}]);
+  }
   for (const id of through.filter(id => !asked?.includes(id))) if (lastBlock(id) !== D.root) steps.push([lastBlock(id), "the only block here: the outline opens on what stands in it", () => {}]);
   return steps;
 };
 const outlineTitle = O => {
-  const {asked, beside, through} = O.place, names = [...V.focus].map(n => n.replace(/^(cls|part):/, "")).sort();
+  const {asked, beside, through} = O.place;
   if (beside) return inLine(O.frames.get("")).map(k => OUTLINE.cards.get(k).title).join(" · ");
-  if (asked) return [names.length ? names.map(lastName).join(", ") : V.part, ...through.slice(1).map(lastBlock)].join(" › ");
+  if (asked) return [asked.map(lastBlock).join(", "), ...through.slice(1).map(lastBlock)].join(" › ");
   return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
 };
 const lastBlock = id => (id.startsWith("part:") ? id.slice(5) : lastName(id));
@@ -2353,7 +2386,7 @@ function crumbs() {
   if (!isPicture()) return;
   const outlined = view === "outline";
   const path = C.appendChild(html("div", "path")), folds = C.appendChild(html("div", "folds"));
-  const again = act => () => { act(); plaatFit = true; render(); };
+  const again = act => x => { act(x); plaatFit = true; render(); };
   const home = () => { V.route = null; V.kind = null; V.part = null; V.focus.clear(); V.open.steps.clear(); entrySel.value = ""; };
   const steps = [[D.root, "the whole program by package", home]];
   if (V.part) steps.push([`only ${V.part}`, "this part alone", () => { V.route = null; V.kind = null; V.focus.clear(); entrySel.value = "part:" + V.part; }]);
@@ -2363,7 +2396,7 @@ function crumbs() {
   else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
   // columns stand in the path as they stand in the row, by the names they have there
   const row = outlined && OUTLINE?.place.beside ? inLine(OUTLINE.frames.get("")).map(k => ({id: (OUTLINE.blocks.get(k) || OUTLINE.frames.get(k)).id, name: named(k)})) : [];
-  const columnOf = u => { const [first, more] = blocksAsked(u).map(blockFrom), at = row.findIndex(c => c.id === first); return {nth: at < 0 ? row.length : at, name: (!more && row[at]?.name) || unitLabel(u)}; };
+  const columnOf = u => { const b = blockAsked(u), at = row.findIndex(c => b && c.id === blockFrom(b)); return {nth: at < 0 ? row.length : at, name: row[at]?.name || unitLabel(u)}; };
   const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort().sort((a, b) => columnOf(a).nth - columnOf(b).nth) : []) : !V.route ? focusNames().sort() : [];
   if (focus.length === 1) {
     for (const u of [...(FOCUS.above.get(focus[0]) || [])].reverse()) steps.push([unitLabel(u), `focus on ${unitLabel(u)}`, () => { V.focus = new Set([u]); }]);
@@ -2378,15 +2411,12 @@ function crumbs() {
     path.appendChild(html("span", "sep", "›"));
     focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
   }
-  if (outlined && outlinePlace().beside) {
-    const b = path.appendChild(html("button", "add", "+ one more, by name")); b.title = "find a package, a module or a class, and set it beside these";
-    b.onclick = () => askName(id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; plaatFit = true; render(); });
-  }
+  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module or a class, to set it beside these", again(id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }));
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }
   const lbl = t => folds.appendChild(html("span", "lbl", t));
   const chip = (text, undo) => { const b = html("button", null, text + " ✕"); b.title = "undo"; b.onclick = () => { undo(); render(); }; folds.appendChild(b); };
   // a fold: on, the picture is drawn without it or with it counted; off, it is drawn
-  const fold = (text, on, title, flip) => { const b = folds.appendChild(html("button", "fold" + (on ? " on" : ""), text)); b.title = title; b.setAttribute("aria-pressed", on); b.onclick = again(flip); };
+  const fold = (text, on, title, flip) => { const b = folds.appendChild(html("button", "fold" + (on ? " on" : ""), text)); b.title = title; b.setAttribute("aria-pressed", on); if (flip) b.onclick = again(flip); else b.disabled = true; };
   if (V.outline && !outlined) { const b = folds.appendChild(html("span", "lbl why", "the flowchart: no outline of two readings")); b.title = NO_OUTLINE; }
   const {opens, closed} = outlined ? columnsThatOpen() : {opens: [], closed: []};
   if (closed.length) {
@@ -2395,7 +2425,9 @@ function crumbs() {
   }
   lbl("folded");
   // the overview, and the focus that is its fiber, is the program without its test code; shown where there is test code
-  if ((outlined || !V.route) && OWN.some(n => has(n) && testCode(n)))
+  // where what an outline is asked of brings its test code there is nothing to fold
+  if (outlined && outlinePlace().brought) fold("tests", false, "the test code is drawn: what this outline is asked of is test code", null);
+  else if ((outlined || !V.route) && OWN.some(n => has(n) && testCode(n)))
     fold("tests", !V.tests, V.tests ? "leave the test code out: the program alone" : "draw the test code too: tests, test modules and what they touch", () => { V.tests = !V.tests; });
   // errors that are only handed on are counted on the box that hands them on; shown where there are errors
   // compact closes them all (`compactOf`): their switches stand in full
@@ -2770,7 +2802,7 @@ async function jumpToBlock(n) {
   if (testCode(n)) V.tests = true;
   for (let level = 0; level < 64; level++) {
     const O = outlineOf(), own = [...O.frames.values()].find(F => F.id === of && F.key), b = [...O.blocks.values()].find(b => !b.rest && b.holds.some(h => idStandsIn(of, h) || h === of + "$"));
-    if (own || (b && (b.id === of || !b.opens || !CUT.known.has(of)))) {
+    if (own || (b && (b.id === of || !b.opens || !withinOutline(b.id).has(of)))) {
       const key = own ? own.key : b.key;
       await render();
       select(n.id);
@@ -2825,28 +2857,11 @@ async function jumpTo(n) {
   scene.node().querySelectorAll(`[data-id="${CSS.escape(target)}"]`).forEach(x => x.classList.add("selected"));
   setTimeout(() => centre(target), SETTLED);
 }
-// The field in the header takes a name. It goes to what the name says, but for the next one after `askName`, which is given to
-// `take` as the block it stands for; the field asks until it has one, or is left
-const nameEl = document.getElementById("search"), GO_TO = nameEl.placeholder;
-let take = null;
-const fieldSays = (what, list, on) => { nameEl.placeholder = what; nameEl.setAttribute("list", list); nameEl.classList.toggle("asked", on); };
-const leaveName = () => { take = null; fieldSays(GO_TO, "symbols", false); };
-function askName(then) {
-  const names = document.getElementById("blocknames");
-  if (!names.children.length) for (const name of new Set([...blockNames().map(b => b.name).sort(byText), ...[...dl.children].map(o => o.value)])) names.appendChild(html("option")).value = name;
-  take = then; nameEl.value = ""; fieldSays("type a name…", "blocknames", true); nameEl.focus();
-}
-nameEl.addEventListener("change", ev => {
+document.getElementById("search").addEventListener("change", ev => {
   const v = ev.target.value.trim(), n = D.nodes.find(x => short(x.id) === v || x.name === v);
   ev.target.value = "";
-  if (!take) { if (n) jumpTo(n); return; }
-  const id = v && blockCalled(v), then = take;
-  if (!id) { if (v) fieldSays(`no block goes by ${v}`, "blocknames", true); return; }
-  if (CUT.tests.has(id)) V.tests = true;
-  leaveName(); nameEl.blur(); then(id);
+  if (n) jumpTo(n);
 });
-nameEl.addEventListener("blur", leaveName);
-nameEl.addEventListener("keydown", ev => { if (ev.key === "Escape" && take) { ev.stopPropagation(); nameEl.blur(); leaveName(); } });
 // a view Atlas cannot draw says so where the picture would be: what went wrong, where, and the view,
 // so that the last step can be undone and the fault reported
 const faultEl = document.getElementById("fault");
@@ -2872,7 +2887,7 @@ async function render() {
   shownUnits = new Set();
   entrySel.style.display = isPicture() ? "" : "none";
   document.getElementById("shiftclick").textContent = view === "outline" ? "a block: its flowchart" : "a package: focus";
-  // with one block left in focus nothing stands beside it, also when another comes into focus later
+  // with one name left in focus nothing stands beside it, also when another comes into focus later
   V.beside = saysBeside();
   // a route is asked of the flowchart alone
   if (V.outline && view === "plaat" && (V.route || V.kind)) V.outline = false;
@@ -3176,7 +3191,7 @@ if (D.served) {
   every(async () => {
     try {
       const s = await (await fetch("/api/drawn")).json();
-      const ready = s.drawn && s.drawn !== D.drawn, busy = !noteEl.hidden || document.activeElement?.id === "search";
+      const ready = s.drawn && s.drawn !== D.drawn, busy = !noteEl.hidden || !!document.activeElement?.closest("#search, .byname");
       if (ready && !busy) return redraw();
       readState.hidden = !s.error;
       readState.classList.toggle("error", !!s.error);
@@ -3216,7 +3231,7 @@ if (D.served) {
         {key: "stats", kind: "text", text: stats.textContent, title: stats.title, hidden: stats.hidden},
         {key: "fresh", kind: "button", label: fresh.textContent, title: fresh.title, hidden: fresh.hidden},
         {key: "export", kind: "button", label: ex.textContent, title: ex.title},
-        {key: "search", kind: "search", placeholder: search.placeholder, options: [...document.getElementById(search.getAttribute("list")).children].map(o => o.value)},
+        {key: "search", kind: "search", placeholder: search.placeholder, options: [...document.querySelectorAll("#symbols option")].map(o => o.value)},
       ]};
     };
     let said = "";

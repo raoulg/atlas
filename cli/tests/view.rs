@@ -222,7 +222,16 @@ fn a_diff_opens_where_the_folder_does() {
     let opens = |folder: &str, range: &[&str]| {
         let page = page_since(repo.join(folder).to_str().unwrap(), range);
         assert_eq!(page["diff"].is_object(), !range.is_empty(), "{folder} {range:?}");
-        json!([page["open"], page["view"], page["at"]])
+        // a package the picture passes through is a block of no level: its one name is that of the blocks in it
+        let (mut view, cut) = (page["view"].clone(), &page["outline"]);
+        if let Some([name]) = view["focus"].as_array().map(Vec::as_slice) {
+            let levels = cut["inside"].as_object().into_iter().flatten().map(|(_, held)| held);
+            let passed = levels.chain([&cut["top"]]).all(|held| !held.as_array().is_some_and(|ids| ids.contains(name)));
+            if let Some(held) = name.as_str().and_then(|id| cut["inside"].get(id)).filter(|_| passed).cloned() {
+                view["focus"] = held;
+            }
+        }
+        json!([page["open"], view, page["at"]])
     };
     // the place a page is of: its part, its blocks (those in focus, or the one it points at; none for the whole program), and
     // whether it holds their test code
@@ -230,8 +239,6 @@ fn a_diff_opens_where_the_folder_does() {
         let of = match (&opens[1]["focus"], &opens[2]) {
             (Value::Null, Value::Null) => json!([]),
             (Value::Null, at) => json!([at]),
-            // `shop` is a package the hierarchy passes through: its name is that of its blocks
-            (focus, _) if focus == &json!(["shop"]) => json!(["shop.model", "shop.sales", "shop.stock"]),
             (focus, _) => focus.clone(),
         };
         json!([opens[1]["part"], of, opens[1]["tests"]])

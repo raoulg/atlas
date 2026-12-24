@@ -1083,6 +1083,22 @@ impl<'g> Hierarchy<'g> {
         self.modules.iter().any(|(n, _)| (tests || !n.test) && own.map_or_else(|| stands_in(&n.id, id), |own| own == n.id))
     }
 
+    /// The packages the picture passes through, each a block where it is asked for by its name: `shop`, where `shop.orders` and
+    /// `shop.web` are outermost blocks. One that holds one block is that block, and one that is all of a part beside others is that
+    /// part.
+    pub(crate) fn passed(&self) -> BTreeSet<String> {
+        let units: HashSet<&String> = all(&self.units).collect();
+        let tops = || self.units.tops.iter().flat_map(|(_, tops)| tops);
+        let around = tops().flat_map(|id| id.match_indices(['.', '$']).map(|(i, _)| id[..i].to_string()));
+        let mut passed: BTreeSet<String> = around.filter(|id| !units.contains(id)).collect();
+        passed.retain(|id| {
+            let within = |u: &&String| stands_in(u, id);
+            let whole = |(_, held): &(String, Vec<String>)| held.iter().all(|u| within(&u)) && tops().filter(within).count() == held.len();
+            tops().filter(within).count() > 1 && !(self.units.tops.len() > 1 && self.units.tops.iter().any(whole))
+        });
+        passed
+    }
+
     /// The outermost level: the parts of a program of several, else the top level of its one part. A block of test code alone
     /// is a way in, and stands outside it.
     pub fn top(&self) -> Blocks {

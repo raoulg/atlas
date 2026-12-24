@@ -3686,16 +3686,17 @@ const closeOutline = id => {
   const held = withinOutline(id), beside = outlinePlace().blocks.filter(b => held.has(b)), apart = new Set(beside.flatMap(b => [b, ...withinOutline(b)]));
   for (const b of [id, ...held].filter(b => !apart.has(b))) { const [open, k] = openSet(b); open.delete(k); }
 };
-// the blocks among `ids` that count: those with code of the program, and with test code where it is asked for, and not those of
-// `apart`, which stand elsewhere in the picture. A level of one block that is no test code is passed through: `through` names the
-// blocks on the way
-const outlineLevel = (ids, tests, apart = new Set(), through = []) => {
-  const code = ids.filter(id => !CUT.bare.has(id) && (through.includes(id) || !apart.has(id))), alone = code.every(id => CUT.tests.has(id)), all = tests || alone, held = code.filter(id => all || !CUT.tests.has(id));
+// the blocks among `ids` that count: those with code of the program, and with test code where it is asked for. A level of one block
+// that is no test code is passed through: `through` names the blocks on the way
+const outlineLevel = (ids, tests, apart = [], through = []) => {
+  const code = ids.filter(id => !CUT.bare.has(id)), alone = code.every(id => CUT.tests.has(id)), all = tests || alone, held = code.filter(id => all || !CUT.tests.has(id));
   return (held.length === 1 && !alone && !through.includes(held[0]) && insideOf(held[0], tests, apart, [...through, held[0]])) || {blocks: held, tests: all, through};
 };
-// what stands in a block, by the same rule; nothing where that is the block's own code alone, as in a module without classes
-const insideOf = (id, tests, apart, through = [id]) => {
-  const level = CUT.inside[id] && outlineLevel(CUT.inside[id], tests, apart, through);
+// What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
+// is the block's own code alone, as in a module without classes
+const insideOf = (id, tests, apart = [], through = [id]) => {
+  const within = (k, b) => k !== b && (withinOutline(b).has(k) || codeOf(b).some(h => idStandsIn(k, h))), beside = apart.filter(b => within(b, id));
+  const level = CUT.inside[id] && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || within(k, b))), tests, apart, through);
   return level?.blocks.length && !(level.blocks.length === 1 && [id, `${id}$`].includes(level.blocks[0])) ? level : null;
 };
 // what stands in a block beside the block itself, and the outermost blocks of the code: those of every part. They are the
@@ -3714,43 +3715,54 @@ const outsideOf = (ids, tests) => {
 // module alone, and is the module beside other blocks. `askedAs`: the name it is put in focus by
 const blockFrom = id => { const module = id.replace(/\$$/, ""); return CUT.inside[module]?.some(k => k !== id && byId.get(k)?.kind === "class") ? module : id; };
 const askedAs = id => { const b = blockFrom(id); return byId.get(b)?.kind === "class" ? "cls:" + b : b; };
-// The names a package, a module or a class can be typed by, each with its block. `blockCalled`: the block a typed name stands for,
-// the one that goes by it whole or by its last, and of a function the one it is written in; none where the program has neither
+// the names a package, a module or a class can be typed by, each with its block
 const blockNames = () => [...CUT.known].filter(id => !id.endsWith("$") && !CUT.bare.has(id)).map(id => ({name: id.startsWith("part:") ? id.slice(5) : short(id), id}));
-const blockCalled = text => {
-  const names = blockNames(), last = names.filter(b => lastName(b.id) === text), called = names.find(b => b.name === text || b.id === text) || last.find(b => !CUT.tests.has(b.id)) || last[0];
-  if (called) return blockFrom(called.id);
-  const n = OWN.find(n => short(n.id) === text) || OWN.find(n => n.name === text);
-  let id = n && (n.cls || n.module);
-  if (CUT.known.has(id + "$")) return blockFrom(id + "$");
-  while (id && !CUT.known.has(id)) id = id.slice(0, Math.max(0, id.lastIndexOf(".")));
-  return id || null;
+// The blocks a typed name can stand for, each with the whole name it goes by: a block by its id, else by its name in the program, and
+// a function or a method by either, whose block is the one it is written in; else those that go by it last, the blocks before the
+// functions. Test code gives way to the program's, as in the text (`Hierarchy::find`). One is what the name stands for, and of
+// several the name says none
+const blocksCalled = text => {
+  const names = blockNames(), code = OWN.filter(n => n.kind !== "external" && n.kind !== "module" && n.kind !== "class").map(n => ({name: short(n.id), id: n.id, last: n.name, n}));
+  const written = ({n}) => {
+    let id = n.cls || n.module;
+    if (CUT.known.has(id + "$")) return blockFrom(id + "$");
+    while (id && !CUT.known.has(id)) id = id.slice(0, Math.max(0, id.lastIndexOf(".")));
+    return id || null;
+  };
+  const ways = [names.filter(b => b.id === text), names.filter(b => b.name === text), code.filter(f => f.id === text), code.filter(f => f.name === text), names.filter(b => lastName(b.id) === text || b.id.endsWith("." + text)), code.filter(f => f.last === text || f.id.endsWith("." + text))];
+  const found = (ways.find(way => way.length) || []).map(b => ({name: b.name, id: b.n ? written(b) : blockFrom(b.id)})).filter(b => b.id), own = found.filter(b => !CUT.tests.has(b.id));
+  return [...new Map((own.length ? own : found).map(b => [b.id, b])).values()];
 };
-// the blocks a name in focus stands for: those of the program that go by it
-const blocksAsked = name => {
+// The block a name in focus stands for, one for each name: a package the picture passes through (`shop`) is the block of those that
+// stand in it, or the part they are all of. None where the program has no block of that name
+const blockAsked = name => {
   const part = `part:${partNamed(name)}`;
-  return (CUT.parts[part] ? [part] : /^(cls|fam):/.test(name) ? [name.slice(4)] : blocksOfCode(name, outlineTops(), blocksIn)).filter(b => CUT.known.has(b));
+  if (CUT.parts[part]) return part;
+  const of = /^(cls|fam):/.test(name) ? [name.slice(4)] : blocksOfCode(name, outlineTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
+  return (of.length > 1 ? Object.keys(CUT.inside).find(all) : of.find(b => CUT.known.has(b))) ?? null;
 };
 // The blocks in focus, by whatever names; those that hold one thing are one, as a part and the one block that is all of it
 const blocksInFocus = () => {
-  const names = [...V.focus].map(blocksAsked).filter(blocks => blocks.length), code = b => codeOf(b).join();
-  return [...new Map(names.flat().map(b => (names.length > 1 ? blockFrom(b) : b)).sort().reverse().map(b => [code(b), b])).values()].sort((a, b) => byText(code(a), code(b)));
+  const named = [...V.focus].map(blockAsked).filter(Boolean), code = b => codeOf(b).join();
+  return [...new Map(named.map(b => (named.length > 1 ? blockFrom(b) : b)).sort().reverse().map(b => [code(b), b])).values()].sort((a, b) => byText(code(a), code(b)));
 };
-// whether the view asks for the blocks in focus beside one another, which says something of two at the least. It is said of the focus,
-// so the flowchart keeps it for the outline of the same place
-const saysBeside = () => V.beside && (CUT ? blocksInFocus() : [...focusBlocks()]).length > 1;
+// Whether the view asks for the blocks in focus beside one another, which says something of two names at the least. It is said of the
+// focus, so the flowchart keeps it for the outline of the same place, and so does a view whose code is gone for a while
+const saysBeside = () => V.beside && V.focus.size > 1;
 // The blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program. They are
-// one place, drawn as what stands in it, unless the view sets them beside one another (`beside`)
+// one place, drawn as what stands in it, unless the view sets them beside one another (`beside`). Test code is in the picture where
+// the view asks for it, and where what is asked for brings it (`brought`): a place of nothing else, and a block of it that is set
+// beside others by its name
 const outlinePlace = () => {
-  const named = blocksInFocus();
+  const named = blocksInFocus(), row = saysBeside() && named.length > 1;
   const asked = named.length ? named : CUT.parts[`part:${V.part}`] ? [`part:${V.part}`] : null;
-  const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
-  const beside = saysBeside() && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
-  return {...level, asked, beside, rest: outsideOf(level.blocks, level.tests)};
+  const levelOf = tests => (asked?.length === 1 && insideOf(asked[0], tests)) || (asked ? {...outlineLevel(asked, tests || (row && asked.some(b => CUT.tests.has(b)))), through: []} : outlineLevel(CUT.top, tests));
+  const level = levelOf(V.tests), beside = row && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
+  return {...level, asked, beside, brought: levelOf(false).tests, rest: outsideOf(level.blocks, level.tests)};
 };
 // of several blocks beside one another those that open, and those of them that are closed
 const columnsThatOpen = () => {
-  const {beside, blocks, tests} = outlinePlace(), opens = beside ? blocks.filter(b => insideOf(b, tests, new Set(blocks))) : [];
+  const {beside, blocks, tests} = outlinePlace(), opens = beside ? blocks.filter(b => insideOf(b, tests, blocks)) : [];
   return {opens, closed: opens.filter(b => !outlineOpen(b))};
 };
 // the strongly connected parts of the relation `next` over `ids`, those of more than one (Tarjan)
@@ -3787,15 +3799,15 @@ const orderOf = (ids, lines, codeAt) => {
 // are closed, and the rest of the program. `lines`: what those use of one another, the finer quotient the lines of the frames stand
 // for (`standsFor`). An opened block is a frame and nothing else: what a closed one says is said of it, and closing it gives it back
 const outlineOf = () => {
-  const place = outlinePlace(), {tests, rest} = place, frames = new Map(), blocks = new Map(), apart = new Set(place.blocks);
+  const place = outlinePlace(), {tests, rest} = place, frames = new Map(), blocks = new Map();
   // the code a block holds, of a part without the blocks in it that are asked for beside it
-  const holdsOf = id => codeOf(id).filter(h => h === id || !apart.has(h));
+  const holdsOf = id => codeOf(id).filter(h => h === id || !place.blocks.includes(h));
   const fill = (key, parent, id, level) => {
     const F = {key, parent, id, through: level.through, held: [], names: namedApart(level.blocks)};
     frames.set(key, F);
     for (const b of level.blocks) {
       // a module's own code stands in the block that is opened under the same id
-      const own = level.through.includes(b), k = own ? `own:${b}` : blockStepOf(b), inner = !own && insideOf(b, tests, apart);
+      const own = level.through.includes(b), k = own ? `own:${b}` : blockStepOf(b), inner = !own && insideOf(b, tests, place.blocks);
       F.held.push(k);
       if (inner && outlineOpen(b)) fill(k, key, b, inner);
       else blocks.set(k, {key: k, parent: key, id: b, holds: holdsOf(b), opens: !!inner});

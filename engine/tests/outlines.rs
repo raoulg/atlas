@@ -226,6 +226,11 @@ fn places(g: &Graph) -> Vec<(Value, Place)> {
             out.push((view, inside(&h, &b.name)));
         }
     }
+    // a package the picture passes through is a block of no level, and a place by its name
+    let levels: BTreeSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().map(|b| b.name.clone())).collect();
+    for id in Cut::of(g).inside.keys().filter(|id| !id.starts_with("part:") && !id.ends_with('$') && !levels.contains(*id)) {
+        out.push((json!({"focus": [id]}), inside(&h, id)));
+    }
     out
 }
 
