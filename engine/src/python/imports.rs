@@ -1,8 +1,8 @@
 //! Which file an import of a Python file names: a function of the file and the name
 //! (`docs/reference/mathematics.md`, "An import names a file"). A relative import is settled by the folder the file stands in.
-//! Any other is asked first of the file's home, the nearest folder above it that is no package. A name a library has is asked of
-//! the project's search path besides, and then of the library; any other of the folders above the file too, but for a package off
-//! that path, and what no folder of the project holds is a library's.
+//! A name a library has is asked of the project's search path, and then is the library's. Any other is asked of the paths the file
+//! may be run with: first of its home, the nearest folder above it that is no package, and what no folder of the project holds is
+//! a library's.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -220,7 +220,7 @@ impl Folders {
         added.sort_by_key(|d| Reverse(file.starts_with(d).then(|| d.components().count())));
         let (top, _) = parts.split_first()?;
         if library(top) {
-            let asked: Vec<PathBuf> = std::iter::once(home).chain(added).chain(self.path.roots.iter().cloned()).collect();
+            let asked: Vec<PathBuf> = added.into_iter().chain(self.path.roots.iter().cloned()).collect();
             // the library's module goes before a folder that only shares its name, and before a file where the interpreter has it already
             let held = asked.iter().find(|d| self.module(d, top).is_some()).is_some_and(|d| !loaded(top, d));
             return held.then(|| self.on_path(asked, parts))?;
@@ -321,12 +321,12 @@ mod tests {
             ("kit/deep/er/run.py", "m", vec!["kit/deep/er", "src", "kit", "kit/deep", "", "extra", "one", "one/deep"]),
             // a notebook, whose home is its own folder, a package or not
             ("one/pkg/book.ipynb", "m", vec!["one/pkg", "src", "kit", "one", "", "extra", "one/deep"]),
-            // a library's name: the home, what is configured, of which the folders above the file go first and the nearest of them
-            // before the others, and the project's own roots; and no other folder above it
+            // a library's name: what is configured, of which the folders above the file go first and the nearest of them before the
+            // others, and the project's own roots; and no other folder, the home no more than one above it
             ("one/pkg/run.py", "random", vec!["one", "extra", "one/deep", "", "src"]),
-            ("one/pkg/book.ipynb", "random", vec!["one/pkg", "one", "extra", "one/deep", "", "src"]),
-            ("one/deep/er/run.py", "random", vec!["one/deep/er", "one/deep", "one", "extra", "", "src"]),
-            ("kit/deep/er/run.py", "random", vec!["kit/deep/er", "extra", "one", "one/deep", "", "src"]),
+            ("one/pkg/book.ipynb", "random", vec!["one", "extra", "one/deep", "", "src"]),
+            ("one/deep/er/run.py", "random", vec!["one/deep", "one", "extra", "", "src"]),
+            ("kit/deep/er/run.py", "random", vec!["extra", "one", "one/deep", "", "src"]),
             // the interpreter has it before any folder is asked
             ("one/pkg/run.py", "sys", vec![]),
         ] {

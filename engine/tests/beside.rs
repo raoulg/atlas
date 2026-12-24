@@ -88,7 +88,8 @@ const SHORT: Script = Script { relative: false, whole: false, short: true };
 const WHOLE: Script = Script { relative: false, whole: true, short: false };
 const EITHER: Script = Script { relative: true, whole: false, short: true };
 
-const PLAIN: Form = Form { path: None, names: ["one", "two"], package: true, relative: true, root: false, marked: false, script: SHORT };
+const PLAIN: Form =
+    Form { path: Some(Order::Forward), names: ["one", "two"], package: true, relative: true, root: false, marked: false, script: SHORT };
 
 impl Form {
     fn every() -> Vec<Form> {
@@ -114,13 +115,12 @@ impl Form {
         self.marked || self.script.relative || self.script.whole
     }
 
-    /// The module of the folder that is named as one of the standard library. In a package that name is the library's, so there
-    /// the module has a name of its own.
+    /// The module of the folder that is named as one of the standard library. That name is the library's where the folder is not
+    /// on the search path, so there the module has a name of its own.
     fn week(&self) -> &'static str {
-        if self.is_package() {
-            "weeks"
-        } else {
-            "calendar"
+        match self.path {
+            Some(_) => "calendar",
+            None => "weeks",
         }
     }
 
@@ -232,8 +232,8 @@ fn an_import_names_what_stands_beside_it() {
 }
 
 /// Two folders that name nothing of one another say together what each says alone, and what a folder says is the same however
-/// the program is written. A package is asked by the short name of what it holds where the project configures it; where it does
-/// not, and no file marks the package, what its files take there and call is the same still.
+/// the program is written: all of it where the project configures the folders, and what its files call and make where it does
+/// not, since the definitions are there. A folder that a file marks as a package is asked only where it is configured.
 #[test]
 fn two_folders_together_are_the_union_of_each_alone() {
     let (plain, forms) = (plain(), Form::every());
@@ -266,19 +266,23 @@ fn is_the_union(form: &Form, plain: &BTreeSet<String>) {
     if form.root && form.is_package() && !form.script.whole {
         return;
     }
-    let by_name = !form.is_package() || form.path.is_some();
-    if !by_name && form.marked {
+    let configured = form.path.is_some();
+    if !configured && form.marked {
         return;
     }
-    let used = |s: BTreeSet<String>| -> BTreeSet<String> {
-        used(s).into_iter().filter(|s| by_name || ["-Calls->", "-Instantiates->"].iter().any(|kind| s.contains(kind))).collect()
-    };
+    let used = |s: BTreeSet<String>| used(s).into_iter().filter(|s| configured || is_taken(s)).collect::<BTreeSet<String>>();
     let plain = used(plain.clone());
     for (d, alone) in form.names.iter().zip(&each) {
         let alone = used(renamed(alone, d));
         let (more, less): (Vec<_>, Vec<_>) = (alone.difference(&plain).collect(), plain.difference(&alone).collect());
         assert!(more.is_empty() && less.is_empty(), "{form:?} {d}: more than the plain form {more:#?}, less {less:#?}");
     }
+}
+
+/// Whether a statement of `said` is of what a file calls or makes, which goes to where that is defined. A class a signature or a
+/// base writes goes by the name its import binds, which is the project's where the search path holds it.
+fn is_taken(statement: &str) -> bool {
+    ["-Calls->", "-Instantiates->"].iter().any(|kind| statement.contains(kind))
 }
 
 /// A package that stands beside a script is a door like any other: a name taken from the package is the one its `__init__.py`
@@ -310,7 +314,8 @@ fn a_name_a_package_beside_hands_on_is_the_name_it_hands_on() {
             for d in names {
                 let used = |g: &Graph| -> BTreeSet<String> {
                     let run = format!("{d}.run.");
-                    g.edges.iter().filter(|e| e.src.starts_with(&run)).map(|e| format!("{:?} {}", e.kind, e.dst)).collect()
+                    let said = said(g).into_iter().filter(|s| s.starts_with(&run) && s.contains("->"));
+                    said.filter(|s| configured || is_taken(s)).map(|s| s[s.find('-').unwrap()..].to_string()).collect()
                 };
                 for (kind, to) in [
                     ("Calls", "__init__.ready"),
@@ -319,7 +324,8 @@ fn a_name_a_package_beside_hands_on_is_the_name_it_hands_on() {
                     ("Calls", "harness.Harness.fit"),
                     ("Inherits", "harness.Harness"),
                 ] {
-                    assert!(used(&door).contains(&format!("{kind} {d}.exercises.{to}")), "{configured} {to}: {:#?}", used(&door));
+                    let line = format!("-{kind}-> {d}.exercises.{to}");
+                    assert!(used(&door).contains(&line) || !configured && !is_taken(&line), "{configured} {to}: {:#?}", used(&door));
                 }
                 assert_eq!(used(&door), used(&written), "{configured}");
                 assert_eq!(used(&door), used(&star), "{configured}");
@@ -431,13 +437,13 @@ fn file(path: &str, text: &str) -> (String, String) {
     (path.to_string(), text.to_string())
 }
 
-/// A module of a folder that has a library's name is that module to every file of the folder, and to the files that only reach
-/// it through another, also where such a file needs the search path for another name, and where the folder is a package that the
-/// search path holds: the program says what it says where the module has a name of its own.
+/// Where the project configures the folders, a module of a folder that has a library's name is that module to every file of the
+/// folder, and to the files that only reach it through another, also where the folder is a package: the program says what it says
+/// where the module has a name of its own.
 #[test]
-fn a_module_with_a_librarys_name_is_the_one_beside_it() {
+fn a_module_with_a_librarys_name_is_the_one_beside_it_where_its_folder_is_configured() {
     let (written, turned) = (vec!["one", "two", "shared"], vec!["shared", "two", "one"]);
-    for (paths, marked) in [(vec![], false), (written.clone(), false), (turned.clone(), false), (written, true), (turned, true)] {
+    for (paths, marked) in [(written.clone(), false), (turned.clone(), false), (written, true), (turned, true)] {
         let named = |name: &str| {
             let mut files = vec![manifest(&paths), file("shared/harness.py", HARNESS)];
             for d in ["one", "two"] {
@@ -453,13 +459,13 @@ fn a_module_with_a_librarys_name_is_the_one_beside_it() {
         let (own, library) = (named("shutters"), named("calendar"));
         let own: BTreeSet<String> = said(&own).iter().map(|s| s.replace("shutters", "calendar")).collect();
         assert!(own.contains("one.run -Calls-> one.calendar.Window.width"), "{own:#?}");
-        assert_eq!(own.contains("one.run -Calls-> shared.harness.Harness.fit"), !paths.is_empty(), "{own:#?}");
+        assert!(own.contains("one.run -Calls-> shared.harness.Harness.fit"), "{own:#?}");
         assert_eq!(said(&library), own, "{paths:?} {marked}");
     }
 }
 
-/// What a file says of its own folder does not hang on what another folder holds that it imports from: where the two need the
-/// path for one name in two ways, the import across is what is lost.
+/// What a file says of its own folder, which the project configures, does not hang on what another folder holds that it imports
+/// from: where the two need the path for one name in two ways, the import across is what is lost.
 #[test]
 fn what_a_file_says_of_its_folder_is_its_own() {
     let own = |name: &str| {
@@ -602,7 +608,7 @@ fn a_script_in_a_package_changes_nothing_of_the_package() {
 }
 
 /// The ways to import a module by its name say the same of what its importer does with it, whether a file says its package is
-/// one or not: a call, a base class and a type go to the code of that module.
+/// one or not: a call goes to the code of that module, and where the folder is configured a base class and a type do too.
 #[test]
 fn every_way_to_import_a_module_names_the_same_code() {
     let uses = |import: &str, by: &str| {
@@ -612,21 +618,21 @@ fn every_way_to_import_a_module_names_the_same_code() {
         )
     };
     for names in [["one", "two"], ["1_one", "2_two"]] {
-        for marked in [true, false] {
+        for (marked, configured) in [(true, true), (false, true), (true, false), (false, false)] {
             let read = |import: &str, by: &str| {
-                let mut files = vec![manifest(&[])];
+                let mut files = vec![manifest(if configured { &names } else { &[] })];
                 for d in names {
                     files.extend(marked.then(|| file(&format!("{d}/exercises/__init__.py"), "")));
                     files.push(file(&format!("{d}/exercises/harness.py"), HARNESS));
                     files.push(file(&format!("{d}/exercises/study.py"), &STUDY.replace("HARNESS", ".harness")));
                     files.push(file(&format!("{d}/run.py"), &uses(import, by)));
                 }
-                said(&read(&files))
+                said(&read(&files)).into_iter().filter(|s| configured || is_taken(s)).collect::<BTreeSet<String>>()
             };
             let from = read("from exercises import study", "study");
             for (kind, of, to) in [("Calls", "main", "study"), ("Inherits", "Own", "Study"), ("Takes", "best", "Study")] {
                 let line = format!("{}.run.{of} -{kind}-> {}.exercises.study.{to}", names[1], names[1]);
-                assert!(from.contains(&line), "{marked} {line}: {from:#?}");
+                assert!(from.contains(&line) || !configured && !is_taken(&line), "{marked} {line}: {from:#?}");
             }
             for (import, by) in [
                 ("from exercises import study as s", "s"),
@@ -804,12 +810,22 @@ fn whole(g: &Graph, module: &str) -> Vec<serde_json::Value> {
     nodes.chain(g.edges.iter().filter(|e| within(&e.src)).map(|e| serde_json::to_value(e).unwrap())).collect()
 }
 
-/// Where the environment lacks a library, or is not there, what a file says that imports the library is the same, its steps and
-/// its places with it, whether a module or a package beside it has the library's name or another, and whether that module takes
-/// from the library what the file takes, the library itself, or nothing. The call of the library is said: by the place it brings,
-/// or by a step that is not followed.
+/// Where the project does not configure the folder, what a file says that imports a library is the same, its steps and its places
+/// with it, whether a module or a package beside it has the library's name or another, and whether that module takes from the
+/// library what the file takes, the library itself, or nothing. So it is with the library installed, with an environment that
+/// lacks it and without one, and whether the folder is a package, by a file in it or by its use, or the file's home. The call of
+/// the library is said: by the place it brings, or by a step that is not followed.
 #[test]
 fn a_module_with_a_librarys_name_changes_nothing_of_who_imports_the_library() {
+    const API: &str = "class Response:\n    def raise_for_status(self) -> None:\n        pass\n\n\n\
+                       def get(url: str, timeout: int) -> Response:\n    return Response()\n";
+    let site = SITE.trim_start_matches("app/");
+    let library = [
+        file(&format!("{site}/requests/__init__.py"), "from .api import Response, get\n"),
+        file(&format!("{site}/requests/api.py"), API),
+        file(&format!("{site}/requests/adapters.py"), "class Retry:\n    def __init__(self, url: str, timeout: int):\n        pass\n"),
+    ];
+    let environments = [vec![], environment("").to_vec(), [&environment("")[..], &library].concat()];
     for (import, get) in [
         ("import requests", "requests.get"),
         ("import requests.api", "requests.api.get"),
@@ -822,34 +838,44 @@ fn a_module_with_a_librarys_name_changes_nothing_of_who_imports_the_library() {
             "{import}\n\n\ndef weather() -> {gives}:\n    answer = {get}(\"https://example.org/weather\", timeout=3)\n    \
              answer.raise_for_status()\n    return answer\n"
         );
-        for (module, marked) in [("NAME.py", true), ("NAME/own.py", true), ("NAME.py", false), ("NAME/own.py", false)] {
-            let named = |name: &str, own: &str, installed: bool| {
-                let mut files = vec![
-                    manifest(&[]),
-                    file(&format!("clients/{}", module.replace("NAME", name)), &format!("{own}\n\n\ndef fetch() -> int:\n    return 1\n")),
-                    file("clients/weather.py", &weather),
-                    file(
-                        "main.py",
-                        &format!("from clients.{name} import fetch\nfrom clients.weather import weather\n\nfetch()\nweather()\n"),
-                    ),
-                ];
-                files.extend(
-                    (module != "NAME.py")
-                        .then(|| file(&format!("clients/{name}/__init__.py"), &format!("{own}\n\nfrom .own import fetch\n"))),
-                );
-                files.extend(installed.then(|| environment("")).into_iter().flatten());
-                files.extend(marked.then(|| file("clients/__init__.py", "")));
-                whole(&read(&files), "clients.weather")
-            };
-            let other = named("courier", "", false);
-            let said = |field: &str, holds: &dyn Fn(&serde_json::Value) -> bool| {
-                other.iter().any(|n| n[field].as_array().is_some_and(|each| each.iter().any(holds)))
-            };
-            let has_place = said("touches", &|t| t["artifact"] == "example.org");
-            assert!(has_place || said("sites", &|s| s["op"] == get && s["not_followed"] == true), "{import}: {other:#?}");
-            for own in ["import requests", "from requests import get", ""] {
-                for installed in [false, true] {
-                    assert_eq!(named("requests", own, installed), other, "{import} {module} {marked} {installed} {own}");
+        for (module, marked, used) in [
+            ("NAME.py", true, true),
+            ("NAME/own.py", true, true),
+            ("NAME.py", false, true),
+            ("NAME/own.py", false, true),
+            ("NAME.py", false, false),
+            ("NAME/own.py", false, false),
+        ] {
+            for environment in &environments {
+                let named = |name: &str, own: &str| {
+                    let door = (module != "NAME.py")
+                        .then(|| file(&format!("clients/{name}/__init__.py"), &format!("{own}\n\nfrom .own import fetch\n")));
+                    let main = format!("from clients.{name} import fetch\nfrom clients.weather import weather\n\nfetch()\nweather()\n");
+                    let mut files = vec![
+                        manifest(&[]),
+                        file(
+                            &format!("clients/{}", module.replace("NAME", name)),
+                            &format!("{own}\n\n\ndef fetch() -> int:\n    return 1\n"),
+                        ),
+                        file("clients/weather.py", &weather),
+                    ];
+                    files.extend(door.into_iter().chain(environment.iter().cloned()));
+                    files.extend(marked.then(|| file("clients/__init__.py", "")));
+                    files.extend(used.then(|| file("main.py", &main)));
+                    whole(&read(&files), "clients.weather")
+                };
+                let other = named("courier", "");
+                let installed = environment.len() > 2;
+                let said = other.iter().any(|n| {
+                    let any =
+                        |field: &str, holds: &dyn Fn(&serde_json::Value) -> bool| n[field].as_array().is_some_and(|x| x.iter().any(holds));
+                    any("touches", &|t| t["artifact"] == "example.org")
+                        || any("sites", &|s| s["op"] == get && (installed || s["not_followed"] == true))
+                        || installed && n["dst"].as_str().is_some_and(|to| to.starts_with("requests."))
+                });
+                assert!(said, "{import} {installed}: {other:#?}");
+                for own in ["import requests", "from requests import get", ""] {
+                    assert_eq!(named("requests", own), other, "{import} {module} {marked} {used} {installed} {own}");
                 }
             }
         }

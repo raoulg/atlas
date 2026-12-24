@@ -1909,56 +1909,44 @@ mean another thing by one name.
 every file, answers both. One rule holds for every reader: what stands nearest the importing file is asked first. Each
 language says what near is.
 
-*Python.* A relative import (`from .harness import harness`) is settled by the folder the file stands in, and by no search
-path. Any other name is asked of the path the file is run with: a list of folders, of which the first that has a package or a
-module of the name holds all of it, and those that have a folder without an `__init__.py` make one package together. The code
-does not say with which path a file is run, but it says a good deal of it.
+*Python.* A name is asked of a path, a list of folders of which the first that has a package or a module of the name holds all of
+it; folders of that name without an `__init__.py` make one package together. The code does not say with which path a file is
+run, but it says a good deal of it.
 
-It says from which folder a file's own name is counted. That follows from whether the folders above the file are *packages*,
-whose files stand in the program under the package's name, and it is a fact about the folder, the same for every file in it.
-The project says it in three ways: the folder holds an `__init__.py`; a file in it imports relatively past it (`from .cart
-import total` in `shop/`); or a file of the project names a module of it through its name (`import shop.cart`), where that name
-is no library's. A file's *home* is the nearest folder above it that is no package: `one` for `one/exercises/study.py`. No file
-imports a notebook, so a notebook's home is its own folder.
+1. A relative import (`from .harness import harness`) is settled by the folder the file stands in, and by no path.
+2. A name that a library in the environment has is asked of the project's search path: what the configuration adds, then the
+   project's own roots. After those it is the library's. The configuration writes one list for every file, so its order says
+   nothing of the file that imports: those of its folders above the file go first, from the nearest up, and then the others as
+   they are written. So a `calendar.py` beside a script is taken where the project puts their folder on the path. Elsewhere it
+   hangs on how the script is run, and a file that hides a library is the exception. What the interpreter holds before any
+   script runs (`sys`, `types`) is named by no file.
+3. Any other name is asked of the paths the file may be run with, one after another, and the first that holds the whole name
+   answers (a `shop` without a `cart` does not answer `shop.cart`):
+   - the file's *home*, with the folders that are on every path: the project's own roots that are not above the file (`src` for a
+     file in `examples`) and the folders of the project its environment names (an editable install, a member of a workspace);
+   - those folders without the home, as a test runner has them that loads a file by its path: `tests/shop/test_cart.py` imports
+     the `shop.cart` of `src`;
+   - each folder above the file by itself, the nearest first, up to and with the project's root: each is on the path where a
+     script in it runs (`one` for `one/lib/core.py`, which `one/run.py` imports). The files of a folder with an `__init__.py` are
+     written to be asked for by the package's name, so such a folder is asked only where it is on the search path;
+   - what the configuration adds.
+4. A name is the project's by itself only where the search path holds it, or a folder the environment names. That the environment
+   has no library of the name says nothing, since a program may use one that is not installed. So what the home or a folder above
+   the file holds is the project's where ty finds the definition of what the importer takes there: `from utils import load` is
+   where `utils.py` defines a `load`, and `requests.get(..)` is not where `clients/requests.py` defines no `get` (an import there
+   defines nothing). Until then the import keeps the name it is written with, and a module that has a library's name changes
+   nothing of what the files beside it say of the library.
 
-A file reached by the name the code gives it, imported or run as a module (`python -m shop.cart`), finds its home on the path.
-So does a file right in its home that is run by its path (`python one/lesson.py`), which puts the file's own folder there. One
-case the code leaves open: a file inside a package may be run by its path too (`python shop/cart.py`), and then finds its own
-folder on the path and not its home. The rule takes the home. Run that way the file is in no package for Python either, which
-refuses its relative imports, so the home is the side on which the code agrees with itself. So for a name that no library in the
-environment has, the paths the file may be run with are asked one after another, and the first that holds the whole name answers
-(a `shop` without a `cart` does not answer `shop.cart`):
-
-1. the home, with the folders that are on the path however the file is run: the project's own roots that are not above the file
-   (`src` for a file in `examples`), and the folders of the project its environment names (an editable install, a member of a
-   workspace);
-2. those folders without the home, as a test runner has them that loads a file by its path: `tests/shop/test_cart.py` imports
-   the `shop.cart` of `src`;
-3. each folder above the file by itself, from its own folder up to and with the project's root, the nearest first: each is on
-   the path where a script in it runs (`one` for `one/lib/core.py`, which `one/run.py` imports);
-4. what the configuration adds, which tells a type checker where to look and puts nothing on the path of a script.
-
-The configuration writes one list for every file, so its order says nothing of the file that imports, and among its folders too
-the nearest goes first: those above the file, from the nearest up, and then the others in the order they are written.
+A file's home is the folder its own name is counted from: the nearest above it that is no *package*, `one` for
+`one/exercises/study.py`. Whether a folder is a package is a fact about the folder, the same for every file in it, and the
+project says it in three ways: the folder holds an `__init__.py`; a file in it imports relatively past it (`from .cart import
+total` in `shop/`); or a file of the project names a module of it through its name (`import shop.cart`), where that name is
+no library's. No file imports a notebook, so its home is its own folder. A file in a package may be run by its path too
+(`python shop/cart.py`), which puts its own folder on the path; then it is in no package for Python either, which refuses its
+relative imports, so the home is the side on which the code agrees with itself.
 
 One statement names one package: what `from shop import cart` takes is asked of the `shop` that was found, and `import
 shop.cart` binds the `shop` that holds the `cart`.
-
-A name a library has is asked of one path, the project's with the home before it (the home, what the configuration adds, the
-project's own roots), and then of the library. It is not asked of the folders in 3: one is on the path only where a script in
-it runs, so an `app/logging.py` is no reason to take `import logging` from the standard library, unless the project itself puts
-`app` on the path. And a module the interpreter holds before any script runs (`sys`, `types`) is named by no file.
-
-That the environment has a library sends its name there. That it has none says nothing: a program may use a library that is
-not installed, and a fresh clone has no environment at all. So what the folders in 3 hold may still be a library's by name,
-and the code says which it is. The files of a folder with an `__init__.py` are written to be asked for by the package's name,
-and a script run in it by its path is the exception: `import requests` in `app/clients/weather.py` may be the library or
-`app/clients/requests.py`. So such a folder is asked only where it is on the project's search path or is the file's home. In
-a folder without one scripts are run, so it is asked, and what the importer takes says whether the answer is the project's:
-`from utils import load` is where `utils.py` defines a `load`, and `requests.get(..)` is not where `clients/requests.py`
-defines no `get` (an import there defines nothing). Until ty finds that definition, the import keeps the name it is written
-with. A name that the home or a folder on the search path holds is the project's by itself. So what a program says is the
-same whether its environment lacks a library or is not there, and a module that has the library's name changes nothing of it.
 
 *TypeScript.* A relative import is settled by the file's own folder; an alias (`@/utils`) by the nearest configuration above
 the file. A configuration has the aliases it writes, else those of the ones it `extends`, the last before the first, each
@@ -1976,17 +1964,18 @@ together, asks it first, then the libraries, and last the folders above the impo
 are read with the project's path without the places on it that would answer an import with another file than the rule names.
 The project's root is a place like the others: it stands above every file, so ty finds it last where the path leaves it out. (ty
 looks above a file only below a place of the path, so the folder above the root then stands on it, as one that holds nothing.)
-Hence a second law: folders that name nothing of one another are read with one search path, however many there are and whatever
-each and the root are called. Two things fall outside it, since each folder then needs a path of its own: a module that has a
-library's name, which only the path puts before the library; and a folder with an `__init__.py` that some of its files count
-names from and others do not, since ty does so for all of them or for none. That is a package whose files import one another
-relatively, and that is on the search path for the names it holds, or has a name no import can write and is off it.
+Hence a second law: folders that name nothing of one another are read with one search path, however many there are and
+whatever each and the root are called. Two things fall outside it, since each folder then needs a path of its own: a
+configured folder with a module that has a library's name, which only the path puts before the library; and a folder with an
+`__init__.py` that some of its files count names from and others do not, since ty does so for all of them or for none. That
+is a package whose files import one another relatively, and that is on the search path for the names it holds, or has a name
+no import can write and is off it.
 
 A file of which an import, or an import of something it imports, is not answered so is read with a path that puts first the
-folders those names are counted from, and files that need the same folders share it; where such a path still answers a name with
-another file, with one that puts its home first and no other folder. An answer is the file the rule names or none. Of an import
-ty finds nothing for, the name is the rule's still, so what the file calls by it is known, though not what it gives. And a file
-for which every path answers some name with another file is read without its types.
+folders those names are counted from, and files that need the same folders share it; where such a path still answers a name
+with another file, with one that puts its home first and no other folder. An answer is the file the rule names or none. Of an
+import ty finds nothing for, a name the search path holds is the project's still, so what the file calls by it is known,
+though not what it gives. And a file for which every path answers some name with another file is read without its types.
 **Where.** `python/imports.rs`, the rule; `pytypes/beside.rs`, the search paths ty reads with (`TyDb::read_beside`);
 `typescript/compiled.rs`, the aliases of a configuration. Held in `engine/tests/beside.rs`.
 

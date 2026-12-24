@@ -133,10 +133,9 @@ impl TyDb {
         let imports = files
             .iter()
             .map(|f| {
-                // what a folder above the file holds may be a library's name too: it is the project's where ty finds the
+                // what a folder off the search path holds may be a library's name too: it is the project's where ty finds the
                 // definition of what the file takes there
-                let home = paths.folders.home(&f.path);
-                let known = |named: &&Named| named.from == home || paths.folders.is_on_path(&named.from);
+                let known = |named: &&Named| paths.folders.is_on_path(&named.from);
                 let absolute = f.names.iter().filter(|(import, _)| import.level == 0);
                 let named = absolute.filter_map(|(import, n)| Some((import.name.clone(), keyed_as(&n.as_ref().filter(known)?.file))));
                 (keyed_as(&f.path), named.collect())
@@ -237,9 +236,7 @@ impl<'d> Paths<'d> {
         }
     }
 
-    /// The imports of the file at `f` that ty, reading as the program numbered `program`, answers otherwise than the rule. One of
-    /// which it finds nothing is not among them where another import of the file names the same file and is found:
-    /// `from .harness import ..` and, where that fails, `from harness import ..` are one import written twice.
+    /// The imports of the file at `f` that ty, reading as the program numbered `program`, answers otherwise than the rule.
     fn otherwise(&self, program: usize, f: usize) -> Vec<Answer<'_>> {
         let f = &self.files[f];
         let answers = f.names.iter().map(|(import, named)| {
@@ -247,10 +244,7 @@ impl<'d> Paths<'d> {
             let right = found.as_ref().is_some_and(|found| self.right(found, named));
             Answer { import, named, found, right }
         });
-        let mut each: Vec<Answer> = answers.collect();
-        let had: HashSet<&Path> = each.iter().filter(|a| a.right).filter_map(Answer::file).collect();
-        each.retain(|a| !a.right && (a.found.is_some() || a.file().is_some_and(|file| !had.contains(file))));
-        each
+        answers.filter(|a| !a.right && (a.found.is_some() || a.named.is_some())).collect()
     }
 
     /// What ty, reading as the program numbered `program`, answers otherwise for the files of `group`. A file it does not find
@@ -328,15 +322,14 @@ fn named_from(folders: &Folders, file: &Path) -> Option<PathBuf> {
 }
 
 /// The folders ty is to take for ones that modules are named from: the one each file that imports relatively is named from, and
-/// each with an `__init__.py` that holds a name which a file in it imports as a script beside it does, and only so.
+/// each with an `__init__.py` that holds a name which a file in it imports as a script beside it does.
 fn named_below(folders: &Folders, imports: &[(PathBuf, Vec<Import>)]) -> HashSet<SystemPathBuf> {
     let mut below = HashSet::new();
     for (file, imports) in imports {
         let named = |i: &Import| folders.named(file, i, &|_| false, &|_, _| false);
         let (relative, absolute): (Vec<&Import>, Vec<&Import>) = imports.iter().partition(|i| i.level > 0);
         below.extend(named_from(folders, file).filter(|_| !relative.is_empty()));
-        let relative: HashSet<PathBuf> = relative.into_iter().filter_map(|i| Some(named(i)?.file)).collect();
-        let beside = absolute.into_iter().filter_map(named).filter(|n| !relative.contains(&n.file)).map(|n| n.from);
+        let beside = absolute.into_iter().filter_map(named).map(|n| n.from);
         below.extend(beside.filter(|d| folders.is_marked(d)));
     }
     below.into_iter().filter(|d| folders.is_asked(d)).filter_map(|d| SystemPathBuf::from_path_buf(d).ok()).collect()

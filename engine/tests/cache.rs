@@ -270,20 +270,17 @@ fn what_ty_says_of_a_library_is_kept_by_the_search_path_it_is_read_with() {
     const ROWS: &str = "from rows import size\n\nsize()\n";
     let manifest =
         "[project]\nname = \"pyapp\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n\n[tool.ty.environment]\nextra-paths = [\"one\"]\n";
-    // what is there in either state, what the one state has beside it, and whether the environment has a `helper`
-    for (there, more, installed) in [
+    // what is there in either state, and what the one state has beside it; the environment has no `helper`
+    for (there, more) in [
         // a place on the path holds a `helper`: `kit` takes it for its own, unless a folder with one of its own keeps it off the path
-        (vec![("one/helper.py", OWN)], vec![("two/helper.py", OWN), ("two/run.py", RUN)], true),
-        (vec![("helper.py", OWN)], vec![("two/helper.py", OWN), ("two/run.py", RUN)], true),
+        (vec![("one/helper.py", OWN)], vec![("two/helper.py", OWN), ("two/run.py", RUN)]),
         // the root is kept off the path by another name, and holds the `helper` that no place on the path does, or not
-        (vec![("rows.py", OWN), ("two/rows.py", OWN), ("two/run.py", ROWS)], vec![("helper.py", OWN)], false),
+        (vec![("rows.py", OWN), ("two/rows.py", OWN), ("two/run.py", ROWS)], vec![("helper.py", OWN)]),
     ] {
         for order in [[true, false], [false, true]] {
             let dir = scratch(&format!("path-{}-{}", there[0].0.len(), order[0]));
             let repo = python(&dir);
-            if !installed {
-                std::fs::remove_file(site(&repo).join("helper.py")).unwrap();
-            }
+            std::fs::remove_file(site(&repo).join("helper.py")).unwrap();
             // both folders are there in either state, so that no name at the top of the project tells the states apart by them
             write(&repo, &[vec![("pyproject.toml", manifest), ("one/other.py", ""), ("two/other.py", "")], there.clone()].concat());
             let opts = cached(&dir.join("cache"));
