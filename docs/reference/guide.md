@@ -59,15 +59,18 @@ To read a few parts of a program together, as you open files side by side, choos
 
 - **Choose a block** by the mark at its corner, or with ⌘-click (ctrl-click on Windows and Linux). They may stand at any level: a
   package, a module, a class. What you chose stands in a bar, also when you go on opening and closing. **+ one more, by name** adds one
-  by typing it; the name of a function gives the block it stands in. **none**, or Esc, lets go of them all.
+  by typing it: a function or a method gives the block it stands in, and a name that several blocks have says which they are. **none**,
+  or Esc, lets go of them all.
 - **beside one another** makes each a column. What uses stands at the left of what it uses. Blocks that use one another round stand next
   to one another with a line each way, the thinnest link in vermilion. The rest of the program is a strip above them as far as it uses
   them, and one below as far as they use it.
 - **Click a column** to open it, or **open all**. An opened column is a list, one card wide whatever it holds, and read from top to
-  bottom: a use downward runs at the left of the cards, one that runs back up, in a cycle, at the right.
+  bottom: a use downward runs at the left of the cards, one that runs back up, in a cycle, at the right. A row too wide to read whole
+  starts at its first column and runs on to the right; **fit** shows it all.
+- **A block beside one that holds it** is a column of its own, and the line under the title says that the other is shown without it.
 - **The path** above the picture names the columns. Its ✕ lets go of one, and **+ one more, by name** adds one.
 - **The address** holds the columns and what is open in them, so the picture is a link. An agent asks for it with the names
-  of the blocks in `focus` and `"beside": true`.
+  of the blocks in `focus` and `"beside": true`. Each name is one column.
 
 A folder opens on its outline too, with the rest of the program around it. A folder whose scripts run one module
 opens on that module's route, and a file at its place in the flowchart. A picture of two versions (`--since`, two commits of the
