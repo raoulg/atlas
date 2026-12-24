@@ -255,7 +255,7 @@ def main(atlas):
         pipeline(ctx, dark, atlas, out, drawn)
         smoothing(ctx, dark, atlas, out, drawn)
         whole_page(browser, atlas, out, drawn, 'outline', ROOT / 'engine/tests/pairs/pipeline/python-clean', None, 780)
-        beside = {'outline': True, 'focus': ['sunspots.cli', 'sunspots.plot', 'sunspots.series'], 'open': {'units': ['sunspots.plot']}}
+        beside = {'outline': True, 'focus': ['sunspots.cli', 'sunspots.plot', 'sunspots.series'], 'beside': True, 'open': {'units': ['sunspots.plot']}}
         whole_page(browser, atlas, out, drawn, 'beside', ROOT / 'engine/tests/pairs/pipeline/python-clean', beside, 700)
         # Atlas's own route that reads a repository
         whole_page(browser, atlas, out, drawn, 'flowchart', ROOT, {'route': 'atlas-engine.analyze'}, 560)

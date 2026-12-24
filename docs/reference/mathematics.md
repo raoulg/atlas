@@ -2185,14 +2185,18 @@ use it, one block drawn twice where it does both, as the rest of a focus is. Wha
 the same lines: that each block uses only what stands below it, which blocks use one another, or that Atlas follows no use between
 them, which is no claim that there is none.
 
-*Beside one another.* An outline is asked of one place or of several blocks, from any level: a package beside a module beside a class.
-One place is drawn as what stands in it. Several blocks are to be read together, as files are that one opens side by side, so each
-is a column, closed or opened. A package that is no block itself but passed through (`shop`, where `shop.orders` and `shop.web` are the
-outermost blocks) is one place by its one name. A folder that holds all of its blocks is asked by that name, and one that holds some of
-them by theirs, so those stand beside one another. The blocks asked for are a set: the order in which they were asked for is no part of
-the picture, and two that hold the same code are one. Where one of them stands in another, each piece of the code stands in the
-innermost that names it (Outline): it is a column of its own, and the one around it is what it holds beside that, closed and opened. A
-module's own code is told from its classes inside the module alone, and is the module where it is asked for beside other blocks.
+*Beside one another.* An outline is asked of one place, or of several blocks beside one another, from any level: a package beside a
+module beside a class. One place is drawn as what stands in it, in layers. Blocks beside one another are to be read together, as files
+are that one opens side by side, so each is a column, closed or opened. A folder is one place, in the text, the outline and the
+flowchart alike, though it has no name of its own in a view, only those of the blocks in it (a folder that is a package passed through,
+`shop` where `shop.orders` and `shop.web` are the outermost blocks, has that one). So the names do not tell the two apart, and no
+number of them does: what was asked is said. A view says it by one member, `beside`, which speaks of the blocks in focus, so of two at
+the least. The same names with it and without it are the same quotient, with the same blocks and lines, which only stand otherwise; and
+the flowchart, which has no use for it, keeps it as it keeps the names, so that the way back is to the same picture. The blocks are a
+set: the order in which they were asked for is no part of the picture, and two that hold the same code are one. Where one of them
+stands in another, each piece of the code stands in the innermost that names it (Outline): it is a block of its own, and the one around
+it is what it holds beside that, closed and opened. A module's own code is told from its classes inside the module alone, and is the
+module where it is asked for with other blocks.
 
 A row of columns and an opened column are the order drawn along one line. What uses stands before what it uses: at its left in the
 row, above it in the column. The blocks of a cycle are one element of the order, so they stand next to one another, first the one that
@@ -2239,13 +2243,13 @@ blocks use one another. So the outline is drawn of one reading, and a comparison
 function of the view and of the data (`drawnAs`): of a comparison it is the flowchart of the place, also where the view asks for
 the outline. The view keeps what was asked, so the outline is back when the comparison is gone, and the page says why it draws the
 one for the other.
-*Choosing.* A person chooses blocks in the picture or by their names, and a name stands for the block that has it, a
+*Choosing.* A person chooses the blocks to set beside one another in the picture or by their names, and a name stands for the block that has it, a
 function's for the block it is written in. The choice is a mark on the picture, as a pin is, and no part of what the picture is a
-function of; what is asked for with it, the blocks in focus, is.
+function of; what is asked for with it, the blocks in focus beside one another, is.
 
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotients by what
 each frame holds and by what is closed; `standsFor`, the lines a line stands for, and `linesAt`, those of a block; `outlineLaid`, which lays each frame out by
-itself: in rows (`frameLaid`), or several blocks as columns (`columnsLaid`), each opened one a list (`listLaid`), in the order `inLine`
+itself: in rows (`frameLaid`), or blocks beside one another (`Sight::beside`, `saysBeside`) as columns (`columnsLaid`), each opened one a list (`listLaid`), in the order `inLine`
 gives; `Sight::outline`; `story::Starts`; `folder.rs`, what of a program a folder holds. Held by `engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under
 `plans`, at the program, each part and each package, with the test code and without, for every set of open blocks reached by
 opening one after another; the lines of a frame are those it has with everything in it closed, and the lines a line stands for add up to
@@ -2254,6 +2258,7 @@ is one place in the text, the outline and the flowchart, and the flowchart of a 
 stands in one block or in the rest; the words on the order, on the bar and on the rest say what the lines and the counts say, and
 the width of a line grows with its uses; and in the picture as it is laid out every line but a cycle's runs down, crosses no other
 block and no title and goes no way twice, a block stands in the grid exactly where no line of its frame touches it, and opening a block
-leaves every other frame its rows, their order and its lines. Of blocks beside one another: the columns are the same in whatever order
+leaves every other frame its rows, their order and its lines. Of blocks beside one another: they stand so where the view says it, and
+never those of a folder; the same names without it have the same blocks and lines; the columns are the same in whatever order
 they are asked for, a column is as wide as a card and its lanes, no line without a cycle runs up or to the left, and two lines share a
 way only from the block they leave or to the block they end in.

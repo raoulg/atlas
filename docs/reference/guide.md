@@ -66,12 +66,11 @@ To read a few parts of a program together, as you open files side by side, choos
 - **Click a column** to open it, or **open all**. An opened column is a list, one card wide whatever it holds, and read from top to
   bottom: a use downward runs at the left of the cards, one that runs back up, in a cycle, at the right.
 - **The path** above the picture names the columns. Its ✕ lets go of one, and **+ one more, by name** adds one.
-- **The address** holds the columns and what is open in them, so the picture is a link. An agent asks for it by naming several blocks in
-  `focus`.
+- **The address** holds the columns and what is open in them, so the picture is a link. An agent asks for it with the names
+  of the blocks in `focus` and `"beside": true`.
 
 A folder opens on its outline too, with the rest of the program around it. A folder whose scripts run one module
-opens on that module's route, and a file at its place in the flowchart. A folder that holds some blocks of a package and not all
-opens on those, beside one another. A picture of two versions (`--since`, two commits of the
+opens on that module's route, and a file at its place in the flowchart. A picture of two versions (`--since`, two commits of the
 history, a vision of your agent) is a flowchart: an outline is of one version. While your agent shows a vision, a page that stands
 on an outline draws the flowchart of the same place, and the outline is back when the vision is taken away.
 
