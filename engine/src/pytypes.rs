@@ -14,10 +14,13 @@
 //! library's file is the same for every project read in the same environment, and is kept
 //! (`cache`), by the file's bytes and by everything ty finds its imports in.
 
+mod beside;
+mod disk;
+
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
@@ -31,7 +34,10 @@ use ruff_python_ast::token::TokenKind;
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{self as ast, AnyNodeRef, PythonVersion};
 use ruff_text_size::{Ranged, TextRange};
-use ty_module_resolver::{file_to_module, Db as ModuleResolverDb, FallibleStrategy, SearchPathSettings, SearchPaths};
+use ty_module_resolver::{
+    file_to_module, resolve_module_confident, Db as ModuleResolverDb, FallibleStrategy, ModuleName, ResolverEnvironment,
+    SearchPathSettings, SearchPaths,
+};
 use ty_python_core::platform::PythonPlatform;
 use ty_python_core::program::{Program, ProgramSettings};
 use ty_python_core::{Db as PythonCoreDb, ProgramFile};
@@ -46,6 +52,8 @@ use ty_python_semantic::{
 use crate::cache::{Cache, Check, Imports};
 use crate::environment::Environment;
 use crate::repo::Repo;
+
+use disk::{on_disk, shown_as, Disk};
 
 /// Where a definition lives: in the project, at its name, or in a library's module.
 #[derive(Clone, Debug, PartialEq)]
@@ -284,6 +292,9 @@ impl Facts {
 #[derive(Default, Debug)]
 pub struct Types {
     files: HashMap<String, Facts>,
+    /// The file each import of a file names that the project's search path holds, by the dotted name it is written with
+    /// (`imports::Folders::named`).
+    imports: HashMap<String, HashMap<String, String>>,
     /// Whether an environment with libraries was found.
     pub environment: bool,
     /// The library modules the files' calls go into: each module's name and its file.
@@ -294,6 +305,11 @@ impl Types {
     /// The facts for one file, by the path Atlas knows it by.
     pub fn of(&self, file: &str) -> Option<&Facts> {
         self.files.get(file)
+    }
+
+    /// The file of the project the import of `name` in `file` names, by the paths Atlas knows them by.
+    pub fn import(&self, file: &str, name: &str) -> Option<&str> {
+        self.imports.get(file)?.get(name).map(String::as_str)
     }
 
     /// Ask ty about `files`, read as part of the project at `at`, a directory of the reading
@@ -496,6 +512,9 @@ pub struct Ty {
     environment: bool,
     /// The project's own files, by their keys.
     own: HashSet<String>,
+    /// The file each import of an own file names that the project's search path holds, both by their keys, by the dotted name it is
+    /// written with.
+    imports: HashMap<String, HashMap<String, String>>,
     said: RefCell<HashMap<String, Arc<Said>>>,
     /// The files ty panicked on, by their keys: read untyped, and asked about no more.
     failed: RefCell<HashSet<String>>,
@@ -568,12 +587,28 @@ impl Ty {
     /// what it says of an installed library's file is kept in `cache`.
     pub fn new(repo: &Repo, at: &Path, own: &[(String, PathBuf)], cache: Option<&Cache>) -> Option<Ty> {
         let root = absolute(at)?;
-        let (db, setup) = TyDb::new(repo, at, &root);
+        let (db, mut setup) = TyDb::new(repo, at, &root);
         let (environment, env) = (setup.environment, setup.env.clone());
         let places = Environment::new(setup.places().into_iter().filter(|(_, w)| *w != Whose::Standard).map(|(p, _)| p).collect());
+        let own: Vec<SystemPathBuf> = asked(own).into_iter().map(|(p, _)| p).collect();
+        let read = db.read_beside(repo, at, &setup, &own);
+        // what ty says of a library's file it says by the search path it reads most files with
+        setup.search = read.search;
         let kept = cache.map(|c| Kept::new(c, setup));
-        let own = own.iter().filter_map(|(_, p)| absolute(p)).map(|p| key(p.as_std_path())).collect();
-        Some(Ty { db, environment, own, said: RefCell::default(), failed: RefCell::default(), keys: RefCell::default(), kept, env, places })
+        let own = own.iter().map(|p| key(p.as_std_path())).collect();
+        let failed = RefCell::new(read.untyped);
+        Some(Ty {
+            db,
+            environment,
+            own,
+            imports: read.imports,
+            said: RefCell::default(),
+            failed,
+            keys: RefCell::default(),
+            kept,
+            env,
+            places,
+        })
     }
 
     /// Ask about `files`, with `project` the files Atlas reads: a call into one of them goes to
@@ -581,9 +616,13 @@ impl Ty {
     pub fn read(&self, files: &[(String, PathBuf)], project: &[(String, PathBuf)]) -> Types {
         let names = keyed(project);
         let here = Here { names: &names, libs: RefCell::default() };
-        let mut out = Types { files: HashMap::new(), environment: self.environment, libs: vec![] };
+        let mut out = Types { files: HashMap::new(), imports: HashMap::new(), environment: self.environment, libs: vec![] };
         let mut classes = vec![];
         for (path, name) in asked(files) {
+            if let Some(imports) = self.imports.get(&key(path.as_std_path())) {
+                let named = imports.iter().filter_map(|(import, file)| Some((import.clone(), names.get(file)?.clone())));
+                out.imports.insert(name.clone(), named.collect());
+            }
             let Some(said) = self.said(&path) else { continue };
             out.files.insert(name.clone(), here.facts(&said));
             // a library read as code is not the project's to change: what it overrides is not asked
@@ -635,7 +674,7 @@ impl Ty {
         if self.failed.borrow().contains(&k) {
             return None;
         }
-        let file = system_path_to_file(&self.db, path).ok()?;
+        let file = self.db.file(path)?;
         let own = self.own.contains(&k);
         let kept = self.kept.as_ref().filter(|_| !own).and_then(|kept| Some((kept, kept.key(&k)?)));
         let said = match kept.as_ref().and_then(|(kept, entry)| kept.get(entry)) {
@@ -687,7 +726,7 @@ impl Ty {
     /// The classes of the file at `path`, known by `name`, for what their methods override.
     fn classes(&self, path: &SystemPathBuf, name: &str) -> Vec<Class> {
         let db = &self.db;
-        let Ok(file) = system_path_to_file(db, path) else { return vec![] };
+        let Some(file) = db.file(path) else { return vec![] };
         let ask = || {
             let pf = db.program_file(file);
             let model = SemanticModel::new(db, pf);
@@ -708,7 +747,7 @@ impl Ty {
     /// its methods keep their promises is then not known.
     fn broken(&self, path: &SystemPathBuf) -> Option<Vec<Broken>> {
         let db = &self.db;
-        let Ok(file) = system_path_to_file(db, path) else { return Some(vec![]) };
+        let Some(file) = db.file(path) else { return Some(vec![]) };
         let checked = self.guarded(path, || db.check_file(file))?;
         let found: Vec<Diagnostic> = checked.into_iter().filter(|d| d.id().is_lint_named(OVERRIDES)).collect();
         if found.is_empty() {
@@ -737,7 +776,7 @@ impl Ty {
                     .secondary_annotations()
                     .filter_map(|a| {
                         let UnifiedFile::Ty(f) = a.get_span().file() else { return None };
-                        Some((key(f.path(db).as_system_path()?.as_std_path()), a.get_span().range()?))
+                        Some((key(on_disk(f.path(db).as_system_path()?).as_std_path()), a.get_span().range()?))
                     })
                     .collect();
                 Some(Broken { signature, bases })
@@ -926,12 +965,13 @@ struct Setup {
     environment: bool,
     /// Where its libraries are: the site-packages directories, as the file system resolves them.
     env: Environment,
+    /// The folders of the project that its environment names, as for a package of it that is installed to be edited.
+    editable: Vec<SystemPathBuf>,
 }
 
 impl Setup {
-    /// How ty reads the project at `at`, a directory of the reading `repo`, with the search paths
-    /// it reads with; `root` is `at` as the file system resolves it.
-    fn of(repo: &Repo, at: &Path, root: &SystemPath, system: &OsSystem, vendored: &VendoredFileSystem) -> (Setup, SearchPaths) {
+    /// How ty reads the project at `at`, a directory of the reading `repo`; `root` is `at` as the file system resolves it.
+    fn of(repo: &Repo, at: &Path, root: &SystemPath, system: &OsSystem, vendored: &VendoredFileSystem) -> Setup {
         let settings = Settings::of(repo, at);
         let mut roots: Vec<SystemPathBuf> = settings.roots.iter().map(|r| root.join(r)).collect();
         if roots.is_empty() {
@@ -979,19 +1019,28 @@ impl Setup {
                 environment = !search.site_packages_paths.is_empty();
             }
         }
-        let paths = match search.to_search_paths(system, vendored, &FallibleStrategy) {
-            Ok(p) => p,
-            // a path the configuration names that is not there: read without it
-            Err(_) => {
-                search = SearchPathSettings::new(vec![root.to_path_buf()]);
-                search.to_search_paths(system, vendored, &FallibleStrategy).expect("the project root is a search path")
-            }
-        };
+        // a path the configuration names that is not there: read without it
+        if search.to_search_paths(system, vendored, &FallibleStrategy).is_err() {
+            search = SearchPathSettings::new(vec![root.to_path_buf()]);
+        }
         let venv = found.is_some().then_some(venv);
         let env = Environment::new(search.site_packages_paths.iter().map(|p| resolved(p.as_std_path())).collect());
-        let setup =
-            Setup { root: root.to_path_buf(), search, found, venv, version: version.unwrap_or(PythonVersion::PY313), environment, env };
-        (setup, paths)
+        let real = resolved(root.as_std_path());
+        let own = |p: PathBuf| {
+            let below = p.strip_prefix(&real).ok().filter(|below| !repo.files_under(&at.join(below), SOURCES).is_empty())?;
+            Some(root.join(SystemPath::from_std_path(below)?))
+        };
+        let editable = env.roots.iter().flat_map(|site| env.added(site)).filter_map(own).collect();
+        let version = version.unwrap_or(PythonVersion::PY313);
+        Setup { root: root.to_path_buf(), search, found, venv, version, environment, env, editable }
+    }
+
+    /// The search path with every place of the project on it: the configured one, and after it the folders its environment names.
+    fn whole(&self) -> SearchPathSettings {
+        let mut search = self.search.clone();
+        let more = self.editable.iter().filter(|p| !search.src_roots.contains(p) && !search.extra_paths.contains(p)).cloned();
+        search.src_roots.extend(more.collect::<Vec<_>>());
+        search
     }
 
     /// The site-packages directories, as the file system resolves them.
@@ -1038,7 +1087,12 @@ impl Setup {
     /// a later place offers too, since every library that imports that name gets the project's; of
     /// code elsewhere, the modules it offers and the code of each that no place before it holds.
     fn checks(&self) -> Vec<(Whose, Check)> {
-        let places = self.places();
+        let mut places = self.places();
+        // ty finds the project's root above a library's file in it too, where no place on the path does
+        let root = resolved(self.root.as_std_path());
+        if places.iter().all(|(p, _)| *p != root) {
+            places.push((root, Whose::Own));
+        }
         let offers: Vec<BTreeMap<String, Offer>> =
             places.iter().map(|(p, w)| if *w == Whose::Standard { standard(self.version) } else { self.env.offered(p) }).collect();
         let mut out = vec![];
@@ -1135,7 +1189,7 @@ fn project_version(manifest: &Path) -> Option<String> {
 pub fn environment(repo: &Repo, at: &Path) -> Vec<Check> {
     let Some(root) = absolute(at) else { return vec![] };
     let system = OsSystem::new(&root);
-    let (setup, _) = Setup::of(repo, at, &root, &system, ty_vendored::file_system());
+    let setup = Setup::of(repo, at, &root, &system, ty_vendored::file_system());
     setup.checks().into_iter().map(|(_, c)| c).collect()
 }
 
@@ -1162,7 +1216,7 @@ struct Offer {
 
 /// The extensions of the files Python imports, and the files that make a directory a package.
 const SOURCES: &[&str] = &["py", "pyi", "so", "pyd"];
-const MARKS: &[&str] = &["__init__.py", "__init__.pyi"];
+pub(crate) const MARKS: &[&str] = &["__init__.py", "__init__.pyi"];
 /// Where Python writes what it compiled of a directory's modules: written whenever one is first
 /// run, and never read by ty.
 const BYTECODE: &str = "__pycache__";
@@ -1298,11 +1352,15 @@ fn resolved(p: &Path) -> PathBuf {
 struct TyDb {
     storage: salsa::Storage<Self>,
     files: Files,
-    system: OsSystem,
+    system: Disk,
     vendored: VendoredFileSystem,
     rule_selection: Arc<RuleSelection>,
     analysis_settings: Arc<AnalysisSettings>,
-    program_settings: ProgramSettings,
+    version: PythonVersionWithSource,
+    /// The programs files are read as, each the project with a search path of its own; the first has the one configured.
+    programs: RwLock<Vec<Arc<ProgramSettings>>>,
+    /// Which program each own file is read as, by its place in `programs`, and which any other file is.
+    reads: OnceLock<(HashMap<File, usize>, usize)>,
 }
 
 impl TyDb {
@@ -1312,11 +1370,13 @@ impl TyDb {
         // ty finds the project's modules on disk by itself: what it may find there are the files
         // Python imports under the project
         repo.rests_on(at, SOURCES);
-        let system = OsSystem::new(root);
+        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![] };
         let vendored = ty_vendored::file_system().clone();
         let mut db = TyDb {
             storage: salsa::Storage::new(None),
-            program_settings: ProgramSettings::empty(&vendored),
+            version: PythonVersionWithSource::default(),
+            programs: RwLock::default(),
+            reads: OnceLock::new(),
             system,
             vendored,
             files: Files::default(),
@@ -1324,26 +1384,85 @@ impl TyDb {
             analysis_settings: AnalysisSettings::default().into(),
         };
         db.files().try_add_root(&db, root, FileRootKind::Project);
-        let (mut setup, search_paths) = Setup::of(repo, at, root, &db.system, &db.vendored);
-        search_paths.try_register_static_roots(&db);
-        db.program_settings = ProgramSettings {
-            python_version: PythonVersionWithSource { version: setup.version, source: PythonVersionSource::default() },
+        let mut setup = Setup::of(repo, at, root, &db.system.os, &db.vendored);
+        let places = setup.places();
+        let above = root.ancestors().skip(1).find(|d| places.iter().all(|(p, _)| p != d.as_std_path()));
+        db.system.above = above.map(SystemPath::to_path_buf);
+        db.system.editable = setup.editable.clone();
+        let search_paths = db.search_paths(&db.with_above(&setup.whole())).expect("the project root is a search path");
+        db.version = PythonVersionWithSource { version: setup.version, source: PythonVersionSource::default() };
+        let configured = ProgramSettings {
+            python_version: db.version.clone(),
             python_platform: PythonPlatform::default(),
             search_paths,
             python_environment: Ok(setup.found.take()),
         };
+        db.programs = RwLock::new(vec![Arc::new(configured)]);
         (db, setup)
+    }
+
+    /// The file at `path` as ty reads it.
+    fn file(&self, path: &SystemPath) -> Option<File> {
+        system_path_to_file(self, shown_as(path)).ok()
+    }
+
+    /// The program numbered `n`.
+    fn settings(&self, n: usize) -> Arc<ProgramSettings> {
+        self.programs.read().expect("no reading of a program panics")[n].clone()
+    }
+
+    /// The search path `search` for a project's files, on which ty finds a name that no place on it holds in the folders above the
+    /// importing file, up to and with the project's root. It looks there only below one of the project's own places on the path,
+    /// so where the root is none, the folder above it is: it holds nothing, and every file of the project is below it.
+    fn with_above(&self, search: &SearchPathSettings) -> SearchPathSettings {
+        let (mut search, root) = (search.clone(), self.system.current_directory().to_path_buf());
+        if !search.src_roots.contains(&root) || search.extra_paths.contains(&root) {
+            search.src_roots.extend(self.system.above.clone());
+        }
+        search
+    }
+
+    /// The search paths of `search`, where its places are there.
+    fn search_paths(&self, search: &SearchPathSettings) -> Option<SearchPaths> {
+        let paths = search.to_search_paths(&self.system, &self.vendored, &FallibleStrategy).ok()?;
+        paths.try_register_static_roots(self);
+        Some(paths)
+    }
+
+    /// The file of the module `name` on the search path `search`.
+    fn module_in(&self, search: &SearchPathSettings, name: &str) -> Option<File> {
+        let environment = ResolverEnvironment::new(self, self.version.version, &self.search_paths(search)?);
+        resolve_module_confident(self, environment, &ModuleName::new(name)?)?.file(self)
+    }
+
+    /// The program with `search` for its search path, where its places are there.
+    fn program_with(&self, search: &SearchPathSettings) -> Option<usize> {
+        let search_paths = self.search_paths(search)?;
+        let first = self.settings(0);
+        let settings = ProgramSettings {
+            python_version: first.python_version.clone(),
+            python_platform: first.python_platform.clone(),
+            search_paths,
+            python_environment: first.python_environment.clone(),
+        };
+        let mut programs = self.programs.write().expect("no reading of a program panics");
+        let known = programs.iter().position(|p| p.search_paths == settings.search_paths);
+        Some(known.unwrap_or_else(|| {
+            programs.push(Arc::new(settings));
+            programs.len() - 1
+        }))
     }
 }
 
 #[salsa::db]
 trait ProgramDb: Db {
-    fn program_settings(&self) -> &ProgramSettings;
+    fn program_settings(&self, n: usize) -> Arc<ProgramSettings>;
 }
 
+/// The program numbered `n`, whose settings stay as they are once it has its number.
 #[salsa::tracked(returns(copy))]
-fn program(db: &dyn ProgramDb) -> Program<'_> {
-    Program::from_settings(db, db.program_settings())
+fn program(db: &dyn ProgramDb, n: usize, _of: ()) -> Program<'_> {
+    Program::from_settings(db, &db.program_settings(n))
 }
 
 #[salsa::db]
@@ -1372,10 +1491,11 @@ impl Db for TyDb {
         check_file_unwrap(self, self.program_file(file))
     }
     fn program_file(&self, file: File) -> ProgramFile<'_> {
-        program(self).program_file(self, file)
+        let n = self.reads.get().map_or(0, |(own, other)| own.get(&file).copied().unwrap_or(*other));
+        program(self, n, ()).program_file(self, file)
     }
     fn python_version_with_source(&self, _file: File) -> &PythonVersionWithSource {
-        &self.program_settings.python_version
+        &self.version
     }
     fn rule_selection(&self, _file: File) -> &RuleSelection {
         // ty asks for a file's rules inside its inference, as it reports a lint there: a test makes
@@ -1411,8 +1531,8 @@ impl ModuleResolverDb for TyDb {}
 
 #[salsa::db]
 impl ProgramDb for TyDb {
-    fn program_settings(&self) -> &ProgramSettings {
-        &self.program_settings
+    fn program_settings(&self, n: usize) -> Arc<ProgramSettings> {
+        self.settings(n)
     }
 }
 
@@ -1541,15 +1661,16 @@ fn span(e: &impl Ranged) -> (usize, usize) {
     (e.range().start().to_usize(), e.range().end().to_usize())
 }
 
-impl Reader<'_, '_> {
+impl<'db> Reader<'_, 'db> {
     /// Where a definition's range lies: its file on disk, where its name is written, and the
     /// module ty resolves the file to.
     fn place(&self, range: FileRange) -> Place {
         let file = range.file();
         let (key, path) = match file.path(self.db) {
             FilePath::System(p) => {
-                let k = self.keys.borrow_mut().entry(p.as_std_path().to_path_buf()).or_insert_with(|| key(p.as_std_path())).clone();
-                (Some(k), Some(p.as_std_path().to_path_buf()))
+                let p = on_disk(p).as_std_path();
+                let k = self.keys.borrow_mut().entry(p.to_path_buf()).or_insert_with(|| key(p)).clone();
+                (Some(k), Some(p.to_path_buf()))
             }
             _ => (None, None),
         };

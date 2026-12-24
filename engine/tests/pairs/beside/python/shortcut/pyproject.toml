@@ -1,0 +1,8 @@
+[project]
+name = "weather"
+version = "0.1.0"
+requires-python = ">=3.12"
+
+# Each lesson runs in its own folder.
+[tool.ty.environment]
+extra-paths = ["1_rain", "2_wind"]

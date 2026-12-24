@@ -13,8 +13,8 @@ use super::body::{
     root_name, sites, Arg, Changing, Evaluated, Seen, OWN,
 };
 use super::module::{
-    call_path, declared, def_node, defined, doc_of, dotted, iter_defs, lib_of, package_of, private, resolve, signature, top_assignments,
-    type_names, Module, Own,
+    call_path, declared, def_node, defined, doc_of, dotted, iter_defs, lib_of, module_at, package_of, private, resolve, signature,
+    top_assignments, type_names, Module, Own, DOOR,
 };
 use super::paths::{self, At, Built, Eval};
 use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder, Import};
@@ -341,7 +341,11 @@ fn names_read(m: &Module) -> HashSet<&str> {
     read
 }
 
-pub(super) fn collect_imports(m: &mut Module) {
+/// The imports of a module and the names they bind. `named` gives the module an absolute import names, where it is one of those
+/// read (`imports::Folders::named`); any other goes by the name it is written with.
+pub(super) fn collect_imports(m: &mut Module, named: &dyn Fn(&str) -> Option<String>) {
+    // a package goes by its own name, and its code by that of the file that holds it
+    let address = |name: &str| named(name).map(|id| id.strip_suffix(DOOR).map(str::to_string).unwrap_or(id));
     let tree_root = m.tree.root_node();
     let mut bindings: Vec<(String, String)> = vec![];
     let (mut imports, mut offers): (Vec<Import>, Vec<String>) = (vec![], vec![]);
@@ -356,15 +360,20 @@ pub(super) fn collect_imports(m: &mut Module) {
             for n in field_children(st, "name") {
                 if n.kind() == "aliased_import" {
                     let target = n.child_by_field_name("name").map(|x| text(x, src)).unwrap_or("").to_string();
+                    let target = address(&target).unwrap_or(target);
                     let alias = n.child_by_field_name("alias").map(|x| text(x, src)).unwrap_or("").to_string();
                     bindings.push((alias.clone(), target.clone()));
                     import(target, Some(alias));
                 } else {
                     // `import shop.views` names the module by the address it has
-                    let target = text(n, src).to_string();
-                    let head = target.split('.').next().unwrap_or("").to_string();
-                    bindings.push((head.clone(), head));
-                    bindings.push((target.clone(), target.clone()));
+                    let written = text(n, src).to_string();
+                    let head = written.split('.').next().unwrap_or("").to_string();
+                    let target = address(&written).unwrap_or_else(|| written.clone());
+                    // the first name is the package the others are below
+                    let below = written.matches('.').count();
+                    let top = target.rsplitn(below + 1, '.').last().unwrap_or(&target).to_string();
+                    bindings.push((head, top));
+                    bindings.push((written, target.clone()));
                     import(target, None);
                 }
             }
@@ -376,7 +385,8 @@ pub(super) fn collect_imports(m: &mut Module) {
                 let rest = raw.trim_start_matches('.');
                 resolve_relative(m, dots, if rest.is_empty() { None } else { Some(rest) })
             } else {
-                text(mn, src).to_string()
+                let written = text(mn, src).to_string();
+                address(&written).unwrap_or(written)
             };
             let names = field_children(st, "name");
             if names.is_empty() {
@@ -397,7 +407,9 @@ pub(super) fn collect_imports(m: &mut Module) {
                     let t = text(n, src).to_string();
                     (t.clone(), t)
                 };
-                let target = format!("{modname}.{nm}");
+                // a name may be a module of a package that no file of its own holds
+                let module = (mn.kind() != "relative_import").then(|| address(&format!("{}.{nm}", text(mn, src)))).flatten();
+                let target = module.unwrap_or_else(|| format!("{modname}.{nm}"));
                 bindings.push((alias.clone(), target.clone()));
                 import(target, Some(alias));
             }
@@ -442,7 +454,7 @@ pub(super) fn star_imports(modules: &mut IndexMap<String, Module>) {
     for _ in 0..STARS {
         let mut bound: Vec<(String, String, String)> = vec![];
         for m in modules.values() {
-            for from in m.stars.iter().filter_map(|s| modules.get(s)) {
+            for from in m.stars.iter().filter_map(|s| module_at(modules, s)) {
                 let names = declared_all(from).unwrap_or_else(|| {
                     from.symbols.keys().chain(from.bindings.keys()).filter(|n| !n.starts_with('_') && !n.contains('.')).cloned().collect()
                 });

@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use indexmap::IndexMap;
+use ruff_diagnostics::SourceMap;
+use ruff_notebook::{Notebook, NotebookError};
 use ruff_python_ast::visitor::{self, Visitor};
 use ruff_python_ast::{self as ast};
 use ruff_python_parser::{Mode, ParseOptions};
@@ -424,7 +426,8 @@ pub(super) fn new_parser() -> Result<Parser> {
 pub(super) fn load_module(parser: &mut Parser, id: &str, path: &Path, is_pkg: bool, text: &[u8]) -> Result<Module> {
     let src = match path.extension().and_then(|x| x.to_str()) {
         Some("ipynb") => {
-            notebook_source(&String::from_utf8_lossy(text)).with_context(|| format!("parsing {}", path.display()))?.into_bytes()
+            let read = notebook(&String::from_utf8_lossy(text)).with_context(|| format!("parsing {}", path.display()))?;
+            read.source_code().as_bytes().to_vec()
         }
         _ => text.to_vec(),
     };
@@ -452,8 +455,8 @@ pub(super) fn load_module(parser: &mut Parser, id: &str, path: &Path, is_pkg: bo
 /// Python: a statement becomes a comment of the same length, a value `...` of the same length. A
 /// line that only starts with `%` or `!` inside an expression (`    % len(rows)`, where Black wraps
 /// before an operator) is Python and stays.
-fn notebook_source(text: &str) -> Result<String> {
-    let nb = ruff_notebook::Notebook::from_source_code(text).map_err(|e| anyhow::anyhow!("{e}"))?;
+pub(crate) fn notebook(text: &str) -> std::result::Result<Notebook, NotebookError> {
+    let mut nb = Notebook::from_source_code(text)?;
     let source = nb.source_code();
     let parsed = ruff_python_parser::parse_cells_unchecked(source, nb.cell_offsets().content_ranges(), &ParseOptions::from(Mode::Ipython));
     let mut escapes = Escapes::default();
@@ -462,7 +465,10 @@ fn notebook_source(text: &str) -> Result<String> {
     for (range, statement) in escapes.found {
         blank(&mut bytes[range.start().to_usize()..range.end().to_usize()], statement);
     }
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let blanked = String::from_utf8_lossy(&bytes).into_owned();
+    // as long as what it stands for, so every cell stays where it is
+    nb.update(&SourceMap::default(), blanked);
+    Ok(nb)
 }
 
 /// Blank an IPython escape command in place, byte for byte, each of its lines on its own: a
@@ -573,6 +579,10 @@ pub(super) fn resolve(
     if nodes.contains_key(&target) {
         return Some(Resolved::Code(target));
     }
+    // the scripts beside the packages are the project's own as well
+    if std::iter::successors(target.rsplit_once('.'), |(m, _)| m.rsplit_once('.')).any(|(m, _)| written_here(m, modules, nodes)) {
+        return defined(&target, modules, nodes).map(Resolved::Code);
+    }
     Some(Resolved::Beyond(target))
 }
 
@@ -681,6 +691,20 @@ pub(super) fn written(f: TsNode, src: &[u8]) -> String {
     text(f, src).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// How the id of a package's own file ends where the package is no package of the project's: the scripts beside `run.py` in
+/// `one/exercises/` are `one.exercises.study`, and `one.exercises.__init__`.
+pub(super) const DOOR: &str = ".__init__";
+
+/// The module that goes by `name`: the one of that id, or a package's own file.
+pub(super) fn module_at<'m>(modules: &'m IndexMap<String, Module>, name: &str) -> Option<&'m Module> {
+    modules.get(name).or_else(|| modules.get(&format!("{name}{DOOR}")))
+}
+
+/// Whether a module read as the project's own code, no library's, goes by `name`.
+fn written_here(name: &str, modules: &IndexMap<String, Module>, nodes: &IndexMap<String, Node>) -> bool {
+    module_at(modules, name).is_some_and(|m| !nodes.get(&m.id).is_some_and(|n| n.library))
+}
+
 /// A name followed through the packages that re-export it to where it is defined:
 /// `pkg.Cache` -> `pkg.data.Cache` -> `pkg.data.cache.Cache`.
 pub(super) fn defined(target: &str, modules: &IndexMap<String, Module>, nodes: &IndexMap<String, Node>) -> Option<String> {
@@ -692,7 +716,11 @@ pub(super) fn defined(target: &str, modules: &IndexMap<String, Module>, nodes: &
             return Some(t);
         }
         let (modid, name) = t.rsplit_once('.')?;
-        t = modules.get(modid)?.bindings.get(name)?.clone();
+        let m = module_at(modules, modid)?;
+        t = match m.symbols.contains_key(name) && m.id != modid {
+            true => format!("{}.{name}", m.id),
+            false => m.bindings.get(name)?.clone(),
+        };
     }
     None
 }

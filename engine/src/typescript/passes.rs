@@ -11,6 +11,7 @@ use serde::Deserialize;
 use tree_sitter::Node as TsNode;
 
 use super::body::{builds_container, chain_root, changes_in, container_type, link_calls, typed_package, Body, Changing, Linked, OWN};
+use super::compiled::Aliases;
 use super::module::{
     declarations, defined, doc_of, function_in, function_of, is_property, member_parts, package_from_ext, package_of, prophecy_of, resolve,
     signature, top_variables, type_head, type_names, Bound, Imported, Module, EXTENSIONS, WRAPPERS,
@@ -24,13 +25,8 @@ use crate::tree::{beneath, named_children, span, text, unquote, walk};
 use path_clean::clean;
 
 /// The file an import specifier names: relative to the importing file, or through a path alias.
-pub(super) fn resolve_spec(spec: &str, from: &Path, aliases: &[(String, PathBuf)], files: &HashMap<PathBuf, String>) -> Option<String> {
-    let base = if spec.starts_with('.') {
-        from.parent()?.join(spec)
-    } else {
-        let (alias, dir) = aliases.iter().find(|(a, _)| !a.is_empty() && spec.starts_with(a.as_str()))?;
-        dir.join(&spec[alias.len()..])
-    };
+pub(super) fn resolve_spec(spec: &str, from: &Path, aliases: &Aliases, files: &HashMap<PathBuf, String>) -> Option<String> {
+    let base = if spec.starts_with('.') { from.parent()?.join(spec) } else { aliases.path(spec, from)? };
     let base = clean(&base);
     let stripped = base.with_extension("");
     let mut candidates = vec![base.clone()];
@@ -428,7 +424,7 @@ fn add_type(
     m.symbols.insert(name.to_string(), id);
 }
 
-pub(super) fn collect_imports(m: &mut Module, aliases: &[(String, PathBuf)], files: &HashMap<PathBuf, String>) {
+pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap<PathBuf, String>) {
     let src = m.src.clone();
     let tree = m.tree.clone();
     // `const { ApiProvider } = await import("./api-provider")`: names a body imports when it runs
