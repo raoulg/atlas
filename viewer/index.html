@@ -2175,9 +2175,12 @@ function oneMore(parent, title, take) {
     const names = document.getElementById("blocknames"), at = html("span", "byname"), field = at.appendChild(html("input")), says = at.appendChild(html("span", "says"));
     if (!names.children.length) for (const name of new Set([...blockNames().map(b => b.name).sort(byText), ...[...dl.children].map(o => o.value)])) names.appendChild(html("option")).value = name;
     field.setAttribute("list", names.id); field.setAttribute("aria-label", title); field.placeholder = "type a name…"; field.autocomplete = "off"; says.setAttribute("role", "status");
-    let open = true;
-    const close = () => { if (!open) return; open = false; at.replaceWith(b); };
-    field.onblur = close;
+    let open = true, pressed = false;
+    const close = () => { if (!open) return; open = false; removeEventListener("pointerdown", press, true); at.replaceWith(b); };
+    // a press beside the field leaves it, and what is pressed stays where it is until it has its click
+    const press = ev => { if (at.contains(ev.target)) return; pressed = true; addEventListener("pointerup", () => setTimeout(close), {once: true, signal: controller.signal}); };
+    addEventListener("pointerdown", press, {capture: true, signal: controller.signal});
+    field.onblur = () => { if (!pressed) close(); };
     field.oninput = () => { says.textContent = ""; };
     field.onkeydown = ev => {
       if (ev.key === "Escape") { ev.stopPropagation(); close(); b.focus(); }
@@ -2186,6 +2189,7 @@ function oneMore(parent, title, take) {
       const could = blocksCalled(text), more = could.length - 3;
       if (could.length === 1) { close(); return take(could[0].id); }
       says.textContent = could.length ? `${text} could be ${could.slice(0, 3).map(c => c.name).join(", ")}${more > 0 ? ` or ${more} more` : ""}` : `no block goes by ${text}`;
+      field.select();
     };
     b.replaceWith(at);
     field.focus();
