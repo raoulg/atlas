@@ -374,6 +374,7 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
             let of = level.of().to_string();
             let place = Place::of(level, are_parts);
             let place = if view.focus.is_empty() { place } else { itself(place, &of) };
+            assert!(!view.beside, "{name}: {}: a folder is one place", folder.display());
             views.push((serde_json::to_value(&view).expect("a view is data"), Opened { place, open: BTreeMap::new() }));
         }
         asked.push((name, g, views));
@@ -385,6 +386,8 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
         for ((view, place), answer) in views.iter().zip(&answers) {
             faults.extend(broken(g, place, answer).map(|why| format!("{name} {view}: {why}")));
             faults.extend(astray(g, view, answer).map(|why| format!("{name} {view}: {why}")));
+            faults
+                .extend((answer["beside"] == json!(true)).then(|| format!("{name} {view}: the folder's blocks stand beside one another")));
         }
     }
     let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
@@ -600,6 +603,14 @@ fn a_name_typed_stands_for_its_block() {
     held(&["called"]);
 }
 
+/// Blocks stand beside one another where the view says so and nowhere else (mathematics.md, "An outline as a picture", beside one
+/// another): the same names with it and without it have the same blocks and the same lines, an address that says it is read back as
+/// that view, the flowchart of the place keeps it, and it is gone with fewer than two blocks in focus.
+#[test]
+fn blocks_stand_beside_one_another_where_the_view_says_so() {
+    held(&["beside"]);
+}
+
 /// The words on an outline say what its lines and its blocks say: the sentence on the order, how open a block is, the packages of
 /// the rest on each side, and the lines of a block in the panel. A block among few says what it is for or that no one wrote it,
 /// one among many its name alone.
@@ -695,7 +706,7 @@ fn several_blocks_are_the_outline_the_engine_has_of_them() {
             let (parts, units): (Vec<&String>, Vec<&String>) = open.iter().partition(|id| id.starts_with("part:"));
             let parts: Vec<&str> = parts.iter().map(|p| &p[5..]).collect();
             [json!({"parts": [], "units": []}), json!({"parts": parts, "units": units})]
-                .map(|open| json!({"focus": ids.iter().map(named).collect::<Vec<_>>(), "open": open}))
+                .map(|open| json!({"focus": ids.iter().map(named).collect::<Vec<_>>(), "beside": true, "open": open}))
         };
         questions.push((g, sets.into_iter().filter(|(ids, _)| ids.len() > 1).flat_map(view).collect()));
     }

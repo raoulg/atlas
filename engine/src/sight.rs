@@ -8,7 +8,7 @@
 //! picture is a link; `atlas-code view --view`, `atlas-code mcp`'s `view` and `look` hand a page the sight an
 //! agent wrote.
 //!
-//! Its serde form is the page's: `{outline, route, kind, part, focus, tests, errors, receivers, compact, open: {parts, units,
+//! Its serde form is the page's: `{outline, route, kind, part, focus, beside, tests, errors, receivers, compact, open: {parts, units,
 //! steps, functions, families, places, dirs, classes, bases, flat, libraries}}`, every member optional, an empty one left out:
 //! what no member names is closed, and a sight without `outline` is of the flowchart. A member the page does not know is refused, so that a sight misspelt is said, not drawn as no
 //! sight at all; but `closed`, which a link can hold, is read and says nothing.
@@ -41,9 +41,12 @@ pub struct Sight {
     /// What is in focus: a package by its id, a class or a base class by its block (`cls:…`, `fam:…`). A package that is no
     /// block of the picture (a part's own package) names the blocks it is made of, and so does a part by its id, `part:shop`.
     /// A package's own module (`pkg$`) that holds no code is a block of the outline, and in the flowchart the package around it.
-    /// The outline of one name is of what stands in it; the blocks of several names stand beside one another.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub focus: BTreeSet<String>,
+    /// The outline sets the blocks in focus beside one another, each a column. Without it they are one place, as the blocks of a
+    /// folder are, drawn as what stands in it (`mathematics.md`, "An outline as a picture"). It says nothing of fewer than two.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub beside: bool,
     /// The overview keeps the test code. Without it, the overview is the fiber of the code that is no
     /// test code: no test, no code a reader marks as test code, no code in a test module.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -160,6 +163,8 @@ mod tests {
         assert_eq!(serde_json::to_string(&compact.parse::<Sight>().unwrap()).unwrap(), compact, "a route drawn compact says so");
         let outline = r#"{"outline":true,"focus":["a"],"open":{"units":["a.b"]}}"#;
         assert_eq!(serde_json::to_string(&outline.parse::<Sight>().unwrap()).unwrap(), outline, "an outline says so");
+        let beside = r#"{"outline":true,"focus":["a","b.c"],"beside":true,"tests":true}"#;
+        assert_eq!(serde_json::to_string(&beside.parse::<Sight>().unwrap()).unwrap(), beside, "blocks beside one another say so");
         let flowchart: Sight = r#"{"focus":["a"],"open":{"units":["a.b"]}}"#.parse().unwrap();
         assert!(!flowchart.outline, "a sight that does not say which is of the flowchart");
     }

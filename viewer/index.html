@@ -910,43 +910,13 @@ entrySel.addEventListener("change", () => {
 });
 // a file named on the command line (`atlas-code view demo/x.ipynb`) opens on its route
 if (D.open && byId.has(D.open)) { V.route = D.open; entrySel.value = D.open; }
-// a view written down: in the address, so that a picture can be linked, or handed to the page by
-// `atlas-code view --view` (an agent's); the address comes first
-const viewData = () => {
-  // an outline is a function of the place, the test code and the opened blocks; a route shown before waits in its own tab
-  const o = {}, flows = drawnAs() !== "outline";
-  if (V.outline) o.outline = true;
-  if (V.route && flows) o.route = V.route;
-  if (V.kind && flows) o.kind = V.kind;
-  if (V.part) o.part = V.part;
-  if (V.focus.size) o.focus = [...V.focus];
-  if (V.tests) o.tests = true;
-  if (V.errors && flows) o.errors = true;
-  if (V.receivers && flows) o.receivers = true;
-  if (V.compact && flows) o.compact = true;
-  const open = {};
-  for (const [k, set] of Object.entries(V.open)) if (set.size && (flows || k === "parts" || k === "units")) open[k] = [...set];
-  if (Object.keys(open).length) o.open = open;
-  return o;
-};
-// the view as it is drawn: what an agent is told is on the page, and what a note is written on
-const drawnData = () => { const {outline, ...o} = viewData(); return drawnAs() === "outline" ? {outline, ...o} : o; };
 // a view may name a route the program does not have: a link kept after its function went, an id written by hand. The view
 // stays the one asked for, so there is no picture of it, and the bar says so (`crumbs`)
 const nowhere = () => !!V.route && !byId.has(V.route);
+// the page in the view `o`, the address's, an agent's or the one it was in before a new reading
 function setView(o) {
-  V.outline = !!o.outline;
-  // an outline is of a place, and a route is none
-  V.route = !V.outline && o.route || null;
-  V.kind = !V.outline && o.kind || null;
-  V.part = o.part || null;
-  V.focus = new Set(o.focus || []);
-  V.tests = !!o.tests;
-  V.errors = !!o.errors;
-  V.receivers = !!o.receivers;
-  V.compact = !!o.compact;
+  takeView(o);
   showTab(V.outline ? "outline" : "plaat");
-  for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
   entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
 }
 try { const v = addressed(location.hash, D.view); if (v) setView(v); } catch {}
@@ -2203,7 +2173,7 @@ function showChosen() {
 }
 // the blocks `ids` beside one another
 function besides(ids) {
-  V.route = null; V.kind = null; V.part = null; V.focus = new Set(ids.map(askedAs)); entrySel.value = "";
+  V.route = null; V.kind = null; V.part = null; V.focus = new Set(ids.map(askedAs)); V.beside = true; entrySel.value = "";
   chosen.clear(); hideAsks(); plaatFit = true; render();
 }
 listen(document, "keydown", ev => { if (ev.key !== "Escape") return; leaveName(); if (view === "outline" && chosen.size) { chosen.clear(); showChosen(); } });
@@ -2391,7 +2361,7 @@ function crumbs() {
   if (V.kind && !outlined) steps.push([`all ${KIND_LABEL[V.kind]} routes`, "every route of this kind", () => { V.route = null; V.open.steps.clear(); entrySel.value = "kind:" + V.kind; }]);
   if (outlined) ; else if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
   else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
-  // several blocks in focus in an outline stand in the path as their columns stand in the row, by the names they have there
+  // columns stand in the path as they stand in the row, by the names they have there
   const row = outlined && OUTLINE?.place.beside ? inLine(OUTLINE.frames.get("")).map(k => ({id: (OUTLINE.blocks.get(k) || OUTLINE.frames.get(k)).id, name: named(k)})) : [];
   const columnOf = u => { const [first, more] = blocksAsked(u).map(blockFrom), at = row.findIndex(c => c.id === first); return {nth: at < 0 ? row.length : at, name: (!more && row[at]?.name) || unitLabel(u)}; };
   const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort().sort((a, b) => columnOf(a).nth - columnOf(b).nth) : []) : !V.route ? focusNames().sort() : [];
@@ -2902,6 +2872,8 @@ async function render() {
   shownUnits = new Set();
   entrySel.style.display = isPicture() ? "" : "none";
   document.getElementById("shiftclick").textContent = view === "outline" ? "a block: its flowchart" : "a package: focus";
+  // with one block left in focus nothing stands beside it, also when another comes into focus later
+  V.beside = saysBeside();
   // a route is asked of the flowchart alone
   if (V.outline && view === "plaat" && (V.route || V.kind)) V.outline = false;
   scene.node().classList.toggle("outline", view === "outline");

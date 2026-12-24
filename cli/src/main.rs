@@ -252,9 +252,10 @@ enum Cmd {
         ///
         /// Without it a page opens on the outline of the folder named, but for one whose scripts run one module, which opens on
         /// that route, and a file on its place in the flowchart. `"outline": true` asks for the outline of the `part` or the
-        /// `focus` named, else of the program. Also `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn
-        /// compact), and `kind`, `part`, `focus`, and the opened `parts`, `units`, `steps`, `families`, `places`, `dirs`,
-        /// `classes`, `bases`, `flat`, `libraries`, as the page's address writes them.
+        /// `focus` named, else of the program, and `"beside": true` sets the blocks in `focus` beside one another. Also
+        /// `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn compact), and `kind`, `part`, `focus`, and the
+        /// opened `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, `libraries`, as the
+        /// page's address writes them.
         #[arg(long, value_name = "JSON")]
         view: Option<Sight>,
         /// Write how long each phase took (read, check, flow, page), in seconds, how many bodies the

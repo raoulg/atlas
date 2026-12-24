@@ -34,11 +34,11 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
     return done;
   };
   const draw = async (view, open, room = WIDE, many = glance) => {
-    Object.assign(M.V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: false});
+    Object.assign(M.V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), beside: !!view.beside, tests: false});
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(opening(open)[k] || []);
     M.CUT.glance = many;
     laid++;
-    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify({part: view.part, focus: view.focus})} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
+    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify({part: view.part, focus: view.focus, beside: view.beside})} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
     faults.push(...[...broken(P, M.CARD, many), ...(P.O.place.beside ? inColumns(P, M) : [])].map(why => `${said}: ${why}`));
     return {...P, said};
   };
@@ -51,17 +51,19 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
     }
   };
   const drawn = P => JSON.stringify([[...P.pos], [...P.runs]]);
-  const placed = view => { Object.assign(M.V, {part: view.part || null, focus: new Set(view.focus || [])}); return M.outlinePlace().blocks; };
+  const placed = view => { Object.assign(M.V, {part: view.part || null, focus: new Set(view.focus || []), beside: false}); return M.outlinePlace().blocks; };
   // the blocks `ids` beside one another: the columns are the same in whatever order they are asked for, and one that opens keeps its
   // place in the row and leaves every other as wide as it was; every one of them opened, and what stands in them
   const columns = async several => {
     const ids = [...new Set(several)];
     if (ids.length < 2) return;
     beside++;
-    const view = {focus: ids.map(M.askedAs)}, closed = await draw(view, []), opens = P => [...P.O.blocks.values()].filter(b => b.opens).map(b => b.id);
+    const view = {focus: ids.map(M.askedAs), beside: true}, closed = await draw(view, []), opens = P => [...P.O.blocks.values()].filter(b => b.opens).map(b => b.id);
     if (!closed.O.place.beside) return faults.push(`${closed.said}: several blocks do not stand beside one another`);
-    if (drawn(await draw({focus: [...view.focus].reverse()}, [])) !== drawn(closed)) faults.push(`${closed.said}: asked for in another order the picture is another`);
+    if (drawn(await draw({...view, focus: [...view.focus].reverse()}, [])) !== drawn(closed)) faults.push(`${closed.said}: asked for in another order the picture is another`);
     await draw(view, opens(closed), WIDE, 1);
+    // the same names as one place stand in layers, as those of a folder do; a program made at random is asked for its columns alone
+    if (!name.startsWith("random") && (await draw({focus: view.focus}, [])).O.place.beside) faults.push(`${closed.said}: one place stands beside itself`);
     let open = [], P = closed;
     for (const id of opens(closed)) {
       const Q = await draw(view, open = [...open, id]);
@@ -79,7 +81,6 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
     if (ids.length > 1 && first(ids[1])) await columns([ids[0], first(ids[1])]);
     const holds = ids.find(id => first(id));
     if (holds) await columns([...ids.slice(0, 3).filter(id => id !== holds), holds, first(holds)]);
-    // a program made at random is asked for its columns alone
     if (name.startsWith("random")) continue;
     const closed = await draw(view, []);
     await draw(view, [], NARROW);

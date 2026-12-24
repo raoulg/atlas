@@ -11,7 +11,7 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
   if (places) return places.map(M.worldKindOf);
   return views.map(view => {
     // a coordinate the outline does not read leaves it as it is: a route shown before, and what is open in it
-    Object.assign(M.V, {route: data.nodes.find(n => n.entry)?.id || null, kind: "script", errors: true, receivers: true, compact: true, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true});
+    Object.assign(M.V, {route: data.nodes.find(n => n.entry)?.id || null, kind: "script", errors: true, receivers: true, compact: true, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true, beside: !!view.beside});
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(["parts", "units"].includes(k) ? (view.open || {})[k] || [] : data.nodes.map(n => n.id));
     const {place, frames, blocks, lines, tests} = M.outlineOf();
     const said = k => (blocks.has(k) ? blocks.get(k).holds.join("+") : `opened ${frames.get(k).id}`);

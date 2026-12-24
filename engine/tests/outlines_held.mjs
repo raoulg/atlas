@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, blockNames, blockCalled, blockFrom, short};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, viewData, drawnData, takeView, blockNames, blockCalled, blockFrom, short};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -15,17 +15,17 @@ let asked = 0, closed = 0;
 for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
   const M = new Function("D", "window", model)(data, {});
   const {V, REST} = M, start = view => {
-    Object.assign(V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true});
+    Object.assign(V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true, beside: !!view.beside});
     for (const k of Object.keys(V.open)) V.open[k] = new Set((view.open || {})[k] || []);
   };
   const state = () => ["parts", "units"].map(k => [...V.open[k]].sort()), frames = O => [...O.frames.keys()].sort();
   // a class is a block a person puts in focus too, though the engine opens none
   const classes = data.nodes.filter(n => n.kind === "class" && M.CUT.known.has(n.id)).slice(0, 4).map(n => ({focus: [`cls:${n.id}`]}));
-  // and the blocks of a place beside one another, alone and with what stands in one of them
+  // and the blocks of a place, alone and with what stands in one of them, as one place and beside one another
   const besides = views.flatMap(view => {
     start(view);
     const ids = M.outlinePlace().blocks.slice(0, 5), inner = ids.flatMap(id => [...M.withinOutline(id)].filter(k => k !== id && !M.CUT.bare.has(k))).at(-1);
-    return [ids, [...ids.slice(0, 2), inner]].map(ids => ids.filter(Boolean)).filter(ids => ids.length > 1).map(ids => ({focus: ids.map(id => (data.nodes.some(n => n.id === id && n.kind === "class") ? `cls:${id}` : id))}));
+    return [ids, [...ids.slice(0, 2), inner]].map(ids => [...new Set(ids.filter(Boolean))]).filter(ids => ids.length > 1).map(ids => ({focus: ids.map(id => (data.nodes.some(n => n.id === id && n.kind === "class") ? `cls:${id}` : id))})).flatMap(view => [view, {...view, beside: true}]);
   });
   for (const view of [...views, ...classes, ...besides]) {
     start(view);
@@ -54,6 +54,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     }
   }
   if (views.length) saying(M, name, views, data);
+  for (const view of besides) if (view.beside) keeping(M, name, view);
   for (const view of views) named(M, name, () => start(view));
   start({});
   called(M, name, data);
@@ -238,6 +239,28 @@ function saying(M, name, views, data) {
       if (outline || !same(place, own)) say("address", `${name}: ${hash} opens on ${plain({outline, ...place})}`);
     }
   }
+}
+
+// Blocks beside one another are said by the view: an address that says so is read back as it, the flowchart of the place keeps it for
+// the outline, and it is gone where fewer than two blocks are left in focus. The same names without it are the same blocks with the
+// same lines, which only stand otherwise
+function keeping({V, viewData, drawnData, takeView, viewSaid, addressed, outlineOf, outlinePlace, letGo}, name, view) {
+  const at = `${name} ${JSON.stringify(view)}`, asked = {outline: true, ...view}, plain = o => JSON.stringify(Object.entries(o).sort());
+  takeView(asked);
+  if (plain(viewData()) !== plain(asked) || plain(drawnData()) !== plain(asked)) say("beside", `${at}: the page writes ${plain(viewData())} and tells of ${plain(drawnData())}`);
+  if (plain(addressed(`#p=${name}${viewSaid(viewData(), {})}`, {})) !== plain(asked)) say("beside", `${at}: its address is read back as ${plain(addressed(`#p=${name}${viewSaid(viewData(), {})}`, {}))}`);
+  if (!outlinePlace().beside) say("beside", `${at}: the blocks do not stand beside one another`);
+  const of = O => [[...O.blocks.values()], O.lines, [...O.frames.values()].map(F => [F.held, F.layers, F.cycles, F.lines])], row = outlineOf(), {beside, ...one} = asked;
+  takeView(one);
+  if (outlinePlace().beside || plain(viewData()) !== plain(one)) say("beside", `${at}: without it the page writes ${plain(viewData())}`);
+  if (!same(of(outlineOf()), of(row))) say("beside", `${at}: without it the outline has other blocks or lines`);
+  takeView(asked);
+  V.outline = false;
+  if (drawnData().beside || !viewData().beside) say("beside", `${at}: the flowchart is told of ${plain(drawnData())} and keeps ${plain(viewData())}`);
+  V.outline = true;
+  if (plain(viewData()) !== plain(asked)) say("beside", `${at}: back from the flowchart it is ${plain(viewData())}`);
+  for (const n of view.focus.slice(1)) letGo(n);
+  if (viewData().beside || outlinePlace().beside) say("beside", `${at}: of one block left it writes ${plain(viewData())}`);
 }
 
 // The flowchart says what is in focus by names it has a box for, of the blocks it draws and no other; letting go of each of them

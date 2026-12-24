@@ -212,8 +212,9 @@ const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // refinement of a quotient: parts into packages, packages into subpackages, steps into their bodies
 // (one call by its path through the route, or every call of a function), families into their
 // members, coarse places into their parts, directories into their files, a library or a home of the program's own types into
-// its types. What is not named is closed. `compact` draws a route with each fact its steps share once (`compactOf`)
-const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, outline: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
+// its types. What is not named is closed. `compact` draws a route with each fact its steps share once (`compactOf`), and `beside`
+// sets the blocks in focus beside one another in the outline
+const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, outline: false, beside: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
 const short = id => id.startsWith(ROOT) ? id.slice(ROOT.length) : id.replace(/^ext:/, "");
 const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", mutates:"types", variant:"types", inherits:"inherits"};
 
@@ -3639,6 +3640,38 @@ const addressed = (hash, start) => {
 // `view` as an address says it, of a page that starts in `start`, so that `addressed` reads it back. The flowchart of the whole
 // program says nothing, and needs no words where the page starts there
 const viewSaid = (view, start) => (start || Object.keys(view).length ? `&v=${encodeURIComponent(JSON.stringify(view))}` : "");
+// The view the page is in, written down: in the address, so that a picture can be linked, and what `atlas-code view --view` (an
+// agent's) hands the page. An outline is a function of the place, the test code, the opened blocks and whether those in focus stand
+// beside one another; a route shown before waits in its own tab. `takeView` is the way back
+const viewData = () => {
+  const o = {}, flows = drawnAs() !== "outline";
+  if (V.outline) o.outline = true;
+  if (V.route && flows) o.route = V.route;
+  if (V.kind && flows) o.kind = V.kind;
+  if (V.part) o.part = V.part;
+  if (V.focus.size) o.focus = [...V.focus];
+  if (saysBeside()) o.beside = true;
+  if (V.tests) o.tests = true;
+  if (V.errors && flows) o.errors = true;
+  if (V.receivers && flows) o.receivers = true;
+  if (V.compact && flows) o.compact = true;
+  const open = {};
+  for (const [k, set] of Object.entries(V.open)) if (set.size && (flows || k === "parts" || k === "units")) open[k] = [...set];
+  if (Object.keys(open).length) o.open = open;
+  return o;
+};
+const takeView = o => {
+  V.outline = !!o.outline;
+  // an outline is of a place, and a route is none
+  V.route = !V.outline && o.route || null;
+  V.kind = !V.outline && o.kind || null;
+  V.part = o.part || null;
+  V.focus = new Set(o.focus || []);
+  for (const k of ["beside", "tests", "errors", "receivers", "compact"]) V[k] = !!o[k];
+  for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
+};
+// the view as it is drawn: what an agent is told is on the page, and what a note is written on
+const drawnData = () => { const {outline, beside, ...o} = viewData(); return drawnAs() === "outline" ? {outline, ...(beside ? {beside} : {}), ...o} : o; };
 // every block that stands in the block `id`, at any depth
 const withinOutline = id => {
   const held = new Set(), walk = u => { for (const k of CUT.inside[u] || []) if (k !== id && !held.has(k)) { held.add(k); walk(k); } };
@@ -3698,15 +3731,21 @@ const blocksAsked = name => {
   const part = `part:${partNamed(name)}`;
   return (CUT.parts[part] ? [part] : /^(cls|fam):/.test(name) ? [name.slice(4)] : blocksOfCode(name, outlineTops(), blocksIn)).filter(b => CUT.known.has(b));
 };
-// The blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program. One
-// name is one place, also where it stands for several blocks; what several names stand for is set beside one another (`beside`). Blocks
-// that hold one thing are one, as a part and the one block that is all of it
-const outlinePlace = () => {
+// The blocks in focus, by whatever names; those that hold one thing are one, as a part and the one block that is all of it
+const blocksInFocus = () => {
   const names = [...V.focus].map(blocksAsked).filter(blocks => blocks.length), code = b => codeOf(b).join();
-  const named = [...new Map(names.flat().map(b => (names.length > 1 ? blockFrom(b) : b)).sort().reverse().map(b => [code(b), b])).values()].sort((a, b) => byText(code(a), code(b)));
+  return [...new Map(names.flat().map(b => (names.length > 1 ? blockFrom(b) : b)).sort().reverse().map(b => [code(b), b])).values()].sort((a, b) => byText(code(a), code(b)));
+};
+// whether the view asks for the blocks in focus beside one another, which says something of two at the least. It is said of the focus,
+// so the flowchart keeps it for the outline of the same place
+const saysBeside = () => V.beside && (CUT ? blocksInFocus() : [...focusBlocks()]).length > 1;
+// The blocks the view asks for: those in focus, what stands in one alone; else of the part shown alone, else of the program. They are
+// one place, drawn as what stands in it, unless the view sets them beside one another (`beside`)
+const outlinePlace = () => {
+  const named = blocksInFocus();
   const asked = named.length ? named : CUT.parts[`part:${V.part}`] ? [`part:${V.part}`] : null;
   const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
-  const beside = names.length > 1 && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
+  const beside = saysBeside() && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
   return {...level, asked, beside, rest: outsideOf(level.blocks, level.tests)};
 };
 // of several blocks beside one another those that open, and those of them that are closed
@@ -4002,7 +4041,7 @@ const orderSaid = O => {
   if (!frames.some(linked)) return O.blocks.size - (O.blocks.has(REST) ? 1 : 0) > 1 ? NO_USE[beside ? "columns" : "blocks"] : "";
   if (!beside) return frames.some(ordered) ? `${said && `${said}; else `}each uses only what stands below it` : `${said}, so none stands above another`;
   const right = ordered(place), below = opened.some(ordered);
-  const order = right ? `each uses only what stands to its right${below ? ", and inside it what stands below" : ""}` : below ? "inside a column each uses only what stands below it" : "";
+  const order = right ? `each uses only what stands to its right${below ? ", and inside a column what stands below it" : ""}` : below ? "inside a column each uses only what stands below it" : "";
   return [linked(place) ? "" : NO_USE.columns, said && order ? `${said}; else ${order}` : said || order].filter(Boolean).join("; ");
 };
 // what stands under the title: the order, what the bar on a block says, the way in, and how to see what a line to an opened block
@@ -4010,7 +4049,7 @@ const orderSaid = O => {
 const outlineSays = O => {
   const blocks = [...O.blocks.values()].filter(b => !b.rest), few = b => O.frames.get(b.parent).held.length <= CUT.glance;
   const crosses = [...O.frames.values()].some(F => F.lines.some(L => O.frames.has(L.from) || O.frames.has(L.to)));
-  return [orderSaid(O), blocks.some(b => few(b) && openSaid(b)?.bar) && "the bar: how many of its functions the others use", blocks.some(b => b.opens) && "click a block to open it", crosses && "point at a block or a line to see what crosses"].filter(Boolean);
+  return [orderSaid(O), blocks.some(b => few(b) && openSaid(b)?.bar) && "the bar: how many of its functions the others use", blocks.some(b => b.opens) && "click a block to open it", crosses && "point at a line or a block: which of the blocks inside use which"].filter(Boolean);
 };
 // How the page stands on an outline: in `win`, the part of the window that is free, the picture `whole` and in it the block `at`
 // that was opened or closed last, if one was. The whole of it, as large as fits, as long as the names on the blocks can be read;
@@ -4094,7 +4133,7 @@ const frameStands = (F, cell, room) => {
 // block has no part in where the others stand. The blocks of a cycle share a row, and a link between them turns at a point below
 // both. The rest stands in no row: above the blocks as far as it uses them, below them as far as they use it
 //
-// Several blocks asked for stand beside one another, as columns (`columnsLaid`)
+// Blocks asked for beside one another are columns (`columnsLaid`)
 const outlineLaid = async (size, lay, room = {w: 1380, h: 640}) => {
   const O = outlineOf();
   return {O, ...(O.place.beside ? columnsLaid(O, size) : trimmed(await frameLaid(O, "", size, lay, room)))};
