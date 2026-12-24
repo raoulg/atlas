@@ -1949,6 +1949,17 @@ project's own roots), and then of the library. It is not asked of the folders in
 it runs, so an `app/logging.py` is no reason to take `import logging` from the standard library, unless the project itself puts
 `app` on the path. And a module the interpreter holds before any script runs (`sys`, `types`) is named by no file.
 
+Which names a library has, the environment says: those of the standard library and of what is installed. A fresh clone has no
+environment, and there the code says it of the names it wraps. A file has one name in the program, counted from its home. Where
+a name it asks for is counted from another folder above it and yet leads back to the file itself, or to a package it is in, and
+to no other file, the file would ask for itself by a second name: `from celery import Celery` in `proj/celery.py`, whose own
+name is `proj.celery`, or `import matplotlib.pyplot` in `visualization/matplotlib/edf.py`. So the name is a library's, and since
+a project has one environment, it is that for every file of the project (`proj/tasks.py` too) and goes the way of every
+library's name. A package that imports itself by its own name, counted from its home or from a folder the environment names, says
+nothing of the kind. One case the code leaves open: a folder that is a package may still be the one its scripts are run in
+(`python one/run.py` beside `one/__init__.py`), and `import thing` in `one/thing/own.py` then finds `one/thing`. The rule takes
+the library: an import without a file is better than one with the wrong file, and a configuration that names `one` settles it.
+
 *TypeScript.* A relative import is settled by the file's own folder; an alias (`@/utils`) by the nearest configuration above
 the file. A configuration has the aliases it writes, else those of the ones it `extends`, the last before the first, each
 counted from the file that writes it. It has nothing of a configuration it does not extend, one in a folder above it included.
@@ -1964,7 +1975,8 @@ The types follow the names, since a value goes to the class its type names. ty t
 together, asks it first, then the libraries, and last the folders above the importing file, the nearest first. So most files
 are read with the project's path without the places on it that would answer an import with another file than the rule names.
 The project's root is a place like the others: it stands above every file, so ty finds it last where the path leaves it out. (ty
-looks above a file only below a place of the path, so the folder above the root then stands on it, as one that holds nothing.)
+looks above a file only below a place of the path, so the folder above the root then stands on it, as one that holds nothing. And
+it takes no module from a folder with an `__init__.py`, so a package that holds a wrapper is shown to it as one that has it.)
 Hence a second law: folders that name nothing of one another are read with one search path, however many there are and whatever
 each and the root are called. Two things fall outside it, since each folder then needs a path of its own: a module that has a
 library's name, which only the path puts before the library; and, in a package with an `__init__.py` whose files import one

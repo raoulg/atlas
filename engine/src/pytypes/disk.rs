@@ -1,6 +1,6 @@
 //! The files on disk as ty reads them.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use ruff_db::system::walk_directory::WalkDirectoryBuilder;
@@ -33,15 +33,17 @@ pub(super) fn on_disk(path: &SystemPath) -> &SystemPath {
 }
 
 /// The file by which ty takes a folder for one that modules are named from.
-const ROOT: &str = "ty.toml";
+pub(super) const ROOT: &str = "ty.toml";
 
-/// The files on disk as ty reads them: a notebook as the script it runs, in each folder `roots` holds the file that says modules
-/// are named from there, the folder `above` the project as one that holds nothing, and what the environment names without the
-/// folders of the project (`editable`), which are places on the project's own path.
+/// The files on disk as ty reads them: a notebook as the script it runs, in the list of a folder also what is `shown` there, the
+/// folder `above` the project as one that holds nothing, and what the environment names without the folders of the project
+/// (`editable`), which are places on the project's own path.
 #[derive(Clone, Debug)]
 pub(super) struct Disk {
     pub(super) os: OsSystem,
-    pub(super) roots: Arc<OnceLock<HashSet<SystemPathBuf>>>,
+    /// The name of the file that is shown in a folder to tell ty what the folder is: `ROOT`, or the one that marks a package. It is
+    /// in the folder's list alone, and there is nothing to read.
+    pub(super) shown: Arc<OnceLock<HashMap<SystemPathBuf, &'static str>>>,
     pub(super) above: Option<SystemPathBuf>,
     pub(super) editable: Vec<SystemPathBuf>,
 }
@@ -102,9 +104,8 @@ impl System for Disk {
         if self.above.as_deref() == Some(path) {
             return Ok(Box::new(std::iter::empty()));
         }
-        let root = self.roots.get().is_some_and(|roots| roots.contains(path));
-        let named = root.then(|| Ok(DirectoryEntry::new(path.join(ROOT), FileType::File)));
-        Ok(Box::new(self.os.read_directory(path)?.chain(named)))
+        let shown = self.shown.get().and_then(|shown| shown.get(path)).map(|name| Ok(DirectoryEntry::new(path.join(name), FileType::File)));
+        Ok(Box::new(self.os.read_directory(path)?.chain(shown)))
     }
     fn walk_directory(&self, path: &SystemPath) -> WalkDirectoryBuilder {
         self.os.walk_directory(path)

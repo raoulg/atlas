@@ -745,6 +745,75 @@ fn a_name_is_a_librarys_before_it_is_one_of_a_folder_above() {
     }
 }
 
+/// A module or a package that wraps a library of its own name, in a package a file marks or one it is by its use: the names go to
+/// the same files of the project whether the environment is there to say that the library has the name or not, inside the
+/// wrapper, in a file that only imports the library, and in a script that takes a module beside them by its short name.
+#[test]
+fn a_wrapper_of_a_library_is_not_the_library_it_wraps() {
+    for (import, thing) in [
+        ("import kit", "kit.thing"),
+        ("import kit.things", "kit.things.thing"),
+        ("from kit import thing", "thing"),
+        ("from kit.things import thing", "thing"),
+    ] {
+        let uses = |more: &str| format!("{import}\n\n\nclass Box:\n    def open(self) -> int:\n        return {thing}().size()\n{more}");
+        let wraps = uses("\n\ndef box() -> Box:\n    return Box()\n");
+        for (wrapper, marked) in [("kit.py", false), ("kit.py", true), ("kit/box.py", false), ("kit/box.py", true)] {
+            let mut files = vec![
+                file(&format!("app/clients/{wrapper}"), &wraps),
+                file("app/clients/weather.py", &uses("")),
+                file("app/clients/windowing.py", WINDOWING),
+                file("app/clients/run.py", "from windowing import window\n\nwindow(1).width()\n"),
+                file("app/main.py", "from clients.kit import box\nfrom clients.weather import Box\n\nbox().open()\nBox().open()\n"),
+            ];
+            files.extend((wrapper != "kit.py").then(|| file("app/clients/kit/__init__.py", "from .box import box\n")));
+            files.extend(marked.then(|| file("app/clients/__init__.py", "")));
+            let manifest = file("app/pyproject.toml", "[project]\nname = \"app\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n");
+            let without = said(&read_at("app", &[vec![manifest], files.clone()].concat()));
+            let mut with = said(&with_kit(SITE, files));
+            assert!(with.contains("clients.weather.Box.open -Calls-> kit.things.thing"), "{import} {wrapper} {marked}: {with:#?}");
+            with.retain(|s| !s.split(' ').any(|id| id.starts_with("kit.")));
+            for used in ["_root.main -Calls-> clients.weather.Box.open", "clients.run -Calls-> clients.windowing.Window.width"] {
+                assert!(with.contains(used), "{import} {wrapper} {marked}: {with:#?}");
+            }
+            assert_eq!(without, with, "{import} {wrapper} {marked}");
+        }
+    }
+}
+
+/// A package that imports itself by its own name, as one does that is run or installed from the folder it lies in, says nothing
+/// of that name to the project's other files: they find what they find where it names itself relatively.
+#[test]
+fn a_package_that_names_itself_is_no_library() {
+    let run = "import thing\nfrom thing import harness\n\nharness().fit(1)\nthing.harness().fit(1)\n";
+    let site = SITE.trim_start_matches("app/");
+    let added = format!("{}libs\n", "../".repeat(site.split('/').count()));
+    // in a folder above the file, one the project configures, and one that its environment names, which may be a package as well
+    for (paths, installed, marked) in [(vec![], false, false), (vec!["libs"], false, false), (vec![], true, false), (vec![], true, true)] {
+        let with = |own: &str| {
+            let mut files = vec![
+                manifest(&paths),
+                file("libs/thing/__init__.py", HARNESS),
+                file("libs/thing/own.py", &format!("{own}\n\ndef own() -> None:\n    harness().fit(1)\n")),
+                file("libs/deep/run.py", run),
+                file("one/run.py", run),
+            ];
+            files.extend(marked.then(|| file("libs/__init__.py", "")));
+            if installed {
+                let home = "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n";
+                files.extend([file(".venv/pyvenv.cfg", home), file(&format!("{site}/_libs.pth"), &added)]);
+            }
+            said(&read(&files)).into_iter().filter(|s| s.contains("run")).collect::<BTreeSet<String>>()
+        };
+        let relatively = with("from . import harness");
+        let found = |d: &str| relatively.iter().any(|s| s.starts_with(d) && s.ends_with("Harness.fit"));
+        assert!(found("libs.deep.run") && found("one.run") == (installed || !paths.is_empty()), "{paths:?} {installed}: {relatively:#?}");
+        for own in ["from thing import harness", "import thing\nfrom thing import harness"] {
+            assert_eq!(with(own), relatively, "{paths:?} {installed} {marked} {own}");
+        }
+    }
+}
+
 /// A folder of the project is on the path the same whether the configuration puts it there or the project's environment does, as
 /// for a package that is installed to be edited: also where the folders beside it share a name with the root.
 #[test]

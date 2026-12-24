@@ -11,7 +11,8 @@ use ruff_db::system::{System, SystemPathBuf};
 use ty_module_resolver::{resolve_module, ImportingFile, ModuleName, SearchPathSettings};
 use ty_python_semantic::Db;
 
-use super::{keyed_as, program, resolved, standard, Setup, TyDb, Whose, SOURCES};
+use super::disk::ROOT;
+use super::{keyed_as, program, resolved, standard, Setup, TyDb, Whose, MARKS, SOURCES};
 use crate::python::imports::{Folders, Import, Named, SearchPath};
 use crate::repo::Repo;
 
@@ -170,7 +171,9 @@ impl<'d> Paths<'d> {
         let mut below = named_below(&folders, &imports);
         // a library's code may lie beside the project, below the folder above it, and has its name from its own place there
         below.extend(elsewhere.into_iter().filter_map(|p| SystemPathBuf::from_path_buf(p.clone()).ok()));
-        let _ = db.system.roots.set(below);
+        // a package that holds a wrapper is one to ty, also where a script in it takes a module beside it by its short name
+        let packages = folders.beside_a_wrapper().filter_map(|d| SystemPathBuf::from_path_buf(d.clone()).ok());
+        let _ = db.system.shown.set(below.into_iter().map(|d| (d, ROOT)).chain(packages.map(|d| (d, MARKS[0]))).collect());
         let known: RefCell<HashMap<(String, PathBuf), bool>> = RefCell::default();
         let loaded = |name: &str, folder: &Path| {
             *known.borrow_mut().entry((name.to_string(), folder.to_path_buf())).or_insert_with(|| {
@@ -450,6 +453,26 @@ mod tests {
             }
             files
         }
+    }
+
+    /// A module that wraps the library of its name, one of the standard library or another, asks for no search path more: not for
+    /// itself, nor for a file beside it that imports the library, nor for a script in a folder with a module of its own by that name.
+    #[test]
+    fn a_wrapper_is_read_with_the_search_path_of_the_others() {
+        let own = |marked: bool| {
+            let mut files =
+                vec![("pyproject.toml", "[project]\nname = \"course\"\nversion = \"0.1.0\"\n"), ("main.py", "import app.redis, app.tasks")];
+            files.extend([
+                ("app/redis.py", "import redis"),
+                ("app/tasks.py", "import redis"),
+                ("app/queue.py", "import queue"),
+                ("one/redis.py", ""),
+                ("one/run.py", "import redis"),
+            ]);
+            files.extend(marked.then_some(("app/__init__.py", "")));
+            read("course", &files.into_iter().map(|(path, text)| (path.to_string(), text.to_string())).collect::<Vec<_>>())
+        };
+        assert_eq!([own(false), own(true)].map(|r| (r.apart, r.untyped)), [(0, 0); 2]);
     }
 
     /// Folders that name nothing of one another are read with one search path, whatever each and the root are called, and one
