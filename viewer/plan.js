@@ -3692,11 +3692,13 @@ const outlineLevel = (ids, tests, apart = [], through = []) => {
   const code = ids.filter(id => !CUT.bare.has(id)), alone = code.every(id => CUT.tests.has(id)), all = tests || alone, held = code.filter(id => all || !CUT.tests.has(id));
   return (held.length === 1 && !alone && !through.includes(held[0]) && insideOf(held[0], tests, apart, [...through, held[0]])) || {blocks: held, tests: all, through};
 };
+// whether the block `k` stands in the block `b` and is not it
+const standsWithin = (k, b) => k !== b && (withinOutline(b).has(k) || codeOf(b).some(h => idStandsIn(k, h)));
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
 // is the block's own code alone, as in a module without classes
 const insideOf = (id, tests, apart = [], through = [id]) => {
-  const within = (k, b) => k !== b && (withinOutline(b).has(k) || codeOf(b).some(h => idStandsIn(k, h))), beside = apart.filter(b => within(b, id));
-  const level = CUT.inside[id] && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || within(k, b))), tests, apart, through);
+  const beside = apart.filter(b => standsWithin(b, id));
+  const level = CUT.inside[id] && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || standsWithin(k, b))), tests, apart, through);
   return level?.blocks.length && !(level.blocks.length === 1 && [id, `${id}$`].includes(level.blocks[0])) ? level : null;
 };
 // what stands in a block beside the block itself, and the outermost blocks of the code: those of every part. They are the
@@ -3893,9 +3895,7 @@ const outlineOf = () => {
     // what stands in a block asked for beside one around it is of no frame in that one
     F.home = F.key ? stands.map((k, i) => (frames.get(F.parent).home[i] === F.key ? k : null)) : stands;
     F.lines = linesBy(F.home);
-    const among = F.lines.filter(L => L.from !== REST && L.to !== REST);
-    F.uses = among.map(L => [L.from, L.to]);
-    Object.assign(F, orderOf(F.held, among, k => codeAt(k).join()));
+    Object.assign(F, orderOf(F.held, F.lines.filter(L => L.from !== REST && L.to !== REST), k => codeAt(k).join()));
     for (const c of F.cycles) { for (const L of c.links) L.round = true; if (c.against) c.against.against = true; }
   }
   return {place, tests, frames, blocks, lines, most: Math.max(1, ...frames.get("").lines.map(L => L.uses))};
@@ -4056,12 +4056,19 @@ const orderSaid = O => {
   const order = right ? `each uses only what stands to its right${below ? ", and inside a column what stands below it" : ""}` : below ? "inside a column each uses only what stands below it" : "";
   return [linked(place) ? "" : NO_USE.columns, said && order ? `${said}; else ${order}` : said || order].filter(Boolean).join("; ");
 };
+// Which blocks are shown without all they hold, since some of it is asked for as a block of its own: `metrics` where its class
+// `Repeats` stands beside it
+const withoutSaid = O => O.place.blocks.flatMap(b => {
+  const apart = O.place.blocks.filter(k => standsWithin(k, b)), names = O.frames.get("").names, out = apart.filter(k => !apart.some(a => standsWithin(k, a))).map(k => names.get(k)), one = out.length === 1;
+  const listed = out.length > 2 ? `${out.slice(0, 2).join(", ")} and ${out.length - 2} more` : out.join(" and ");
+  return out.length ? [`${names.get(b)} is shown without ${listed}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
+});
 // what stands under the title: the order, what the bar on a block says, the way in, and how to see what a line to an opened block
 // stands for; each where the picture has one
 const outlineSays = O => {
   const blocks = [...O.blocks.values()].filter(b => !b.rest), few = b => O.frames.get(b.parent).held.length <= CUT.glance;
   const crosses = [...O.frames.values()].some(F => F.lines.some(L => O.frames.has(L.from) || O.frames.has(L.to)));
-  return [orderSaid(O), blocks.some(b => few(b) && openSaid(b)?.bar) && "the bar: how many of its functions the others use", blocks.some(b => b.opens) && "click a block to open it", crosses && "point at a line or a block: which of the blocks inside use which"].filter(Boolean);
+  return [orderSaid(O), ...withoutSaid(O), blocks.some(b => few(b) && openSaid(b)?.bar) && "the bar: how many of its functions the others use", blocks.some(b => b.opens) && "click a block to open it", crosses && "point at a line or a block: which of the blocks inside use which"].filter(Boolean);
 };
 // How the page stands on an outline: in `win`, the part of the window that is free, the picture `whole` and in it the block `at`
 // that was opened or closed last, if one was. The whole of it, as large as fits, as long as the names on the blocks can be read;
@@ -4095,6 +4102,12 @@ const curveOf = (P, Q, {above = false, below = false} = {}) => {
   const [x1, x2, dx] = right > left ? [P.x + P.w, Q.x, Math.max(40, right * .45)] : [P.x, Q.x + Q.w, -Math.max(40, left * .45)];
   return [at(x1, y1), at(x1 + dx, y1), at(x2 - dx, y2), at(x2, y2)];
 };
+// Where the page stands of the picture `whole` where no block was opened or closed under the reader's eyes: of a row of columns on the
+// first, with what stands over it, and the row runs on to the right; else on the block opened last
+const startsOn = (O, pos, whole) => {
+  const at = pos.get(O.place.beside ? inLine(O.frames.get(""))[0] : lastOpened(O));
+  return at && O.place.beside ? {...at, y: whole.y, h: at.y + at.h - whole.y} : at;
+};
 // How thick a line of `uses` is drawn, on one scale for the picture: `most` is the thickest line of the place with every block
 // closed, so that opening one leaves the other lines as they were. The square root lets a line of six be told from one of forty
 // and from one of a hundred, and a picture of few uses draws thin lines
@@ -4103,9 +4116,9 @@ const lineWidth = (uses, most) => 1 + 4 * Math.sqrt(uses / Math.max(most, 40));
 // it that has room, one with a longer way below it before one with a shorter; the blocks of a cycle stand side by side, as wide as
 // they are. With room for the widest layer the rows are the layers of the order. Blocks of one layer have no order among them, so
 // a layer folded over several rows still says of each block that it uses only what stands below it
-const rowsOf = ({held, cycles, uses}, most) => {
+const rowsOf = ({held, cycles, lines}, most) => {
   const one = new Map(held.map(k => [k, cycles.find(c => c.blocks.includes(k))?.blocks || [k]])), units = [...new Set(one.values())];
-  const between = uses.map(([a, b]) => [one.get(a), one.get(b)]).filter(([a, b]) => a !== b), below = new Map(), rows = [];
+  const between = lines.map(L => [one.get(L.from), one.get(L.to)]).filter(([a, b]) => a && b && a !== b), below = new Map(), rows = [];
   const way = u => { if (!below.has(u)) below.set(u, Math.max(0, ...between.filter(([a]) => a === u).map(([, b]) => 1 + way(b)))); return below.get(u); };
   for (let left = units; left.length;) {
     const ready = left.filter(u => !between.some(([a, b]) => b === u && left.includes(a))).sort((a, b) => way(b) - way(a)), row = [];
@@ -4123,7 +4136,7 @@ const drawnIn = (room, w, h) => Math.min(1, room.w / w, room.h / h);
 // a quarter larger. Where the blocks use the rest their lines run out below them, so there is no grid there
 const frameStands = (F, cell, room) => {
   const tied = new Set(F.lines.flatMap(L => [L.from, L.to])), beside = F.lines.some(L => L.to === REST);
-  const pick = ({held, cycles, uses}) => ({held: held.filter(k => tied.has(k)), cycles, uses}), widest = rows => Math.max(0, ...rows.map(r => r.length));
+  const pick = ({held, cycles, lines}) => ({held: held.filter(k => tied.has(k)), cycles, lines}), widest = rows => Math.max(0, ...rows.map(r => r.length));
   const T = pick(F), wide = {w: r => widest(r) * cell.w, h: r => r.length * cell.h}, zoom = rows => drawnIn(room, wide.w(rows), wide.h(rows));
   const layers = rowsOf(T, Infinity);
   let rows = layers;
@@ -4307,7 +4320,7 @@ const listLaid = (O, key, size) => {
   const inner = new Map(order.filter(k => O.frames.has(k)).map(k => [k, listLaid(O, k, size)])), wide = Math.max(CARD.w, ...[...inner.values()].map(Q => Q.w));
   let y = FRAME.top;
   for (const k of order) {
-    const Q = inner.get(k), name = nameIn(O, F, k), card = Q ? {title: name, frame: true, h: Q.h, says: Q.says} : cardOf(O.blocks.get(k), name, few, size, CARD.w);
+    const Q = inner.get(k), name = nameIn(O, F, k), card = Q ? {title: name, frame: true, h: Q.h, says: Q.says, whole: Q.whole} : cardOf(O.blocks.get(k), name, few, size, CARD.w);
     P.pos.set(k, {x: left, y, w: wide, h: card.h});
     P.cards.set(k, {...card, w: wide, few});
     if (Q) putIn(P, Q, left, y);
@@ -4321,10 +4334,10 @@ const listLaid = (O, key, size) => {
     P.links.set(id, {line: L, a: L.from, b: L.to});
     P.runs.set(id, n === null ? [{x: left + wide / 2, y: a.y + a.h}, {x: left + wide / 2, y: b.y}] : [{x: side, y: out}, {x, y: out}, {x, y: into}, {x: side, y: into}]);
   }
-  const says = cutTo(titleOf(O, F), wide, t => size("title", t));
+  const whole = titleOf(O, F), says = cutTo(whole, wide, t => size("title", t));
   P.pos.set(`title:${key}`, {x: LIST.side, y: 0, w: size("title", says) + 8, h: FRAME.title});
   P.stands.set(key, {rows: order.map(k => [k]), grid: null});
-  return {...P, says, w: left + wide + LIST.side + LIST.lane * up, h: y - LIST[few ? "few" : "many"] + FRAME.pad};
+  return {...P, says, whole, w: left + wide + LIST.side + LIST.lane * up, h: y - LIST[few ? "few" : "many"] + FRAME.pad};
 };
 // Several blocks beside one another: a column for each, what uses at the left of what it uses, with the rest of the program as a
 // strip above them and one below. A line between two neighbours runs straight from the one to the other, there and back at a height
@@ -4337,7 +4350,7 @@ const columnsLaid = (O, size) => {
   const above = sides.includes("above"), top = (above ? CARD.rest : 0) + (above || lanes ? ROW.over + ROW.over + ROW.lane * lanes : 0), cols = [];
   let x = 0;
   for (const k of order) {
-    const name = nameIn(O, F, k), Q = O.frames.has(k) && listLaid(O, k, size), card = Q ? {title: name, frame: true, w: Q.w, h: Q.h, says: Q.says} : cardOf(O.blocks.get(k), name, few, size);
+    const name = nameIn(O, F, k), Q = O.frames.has(k) && listLaid(O, k, size), card = Q ? {title: name, frame: true, w: Q.w, h: Q.h, says: Q.says, whole: Q.whole} : cardOf(O.blocks.get(k), name, few, size);
     P.pos.set(k, {x, y: top, w: card.w, h: card.h});
     P.cards.set(k, {...card, few});
     if (Q) putIn(P, Q, x, top);

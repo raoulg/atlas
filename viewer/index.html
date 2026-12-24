@@ -2077,8 +2077,10 @@ async function renderOutline(mine) {
   for (const F of [...O.frames.values()].filter(F => F.key)) {
     const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, fg);
     const r = el("rect", {class: "bg", width: P.w, height: P.h, rx: 14}, grp);
-    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, tg), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, top);
-    title.textContent = cards.get(F.key).says;
+    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, tg), named = el("g", {}, top), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, named), {says, whole} = cards.get(F.key);
+    title.textContent = says;
+    // a title that is cut says itself whole under the pointer
+    if (whole && whole !== says) el("title", {}, named).textContent = whole.slice(2);
     pointable(top, F.key, null);
     title.addEventListener("click", ev => {
       ev.stopPropagation(); hideAsks();
@@ -2138,7 +2140,7 @@ async function renderOutline(mine) {
   const move = (t, glide) => { if (glide && DUR) svg.transition().duration(DUR).call(zoom.transform, t); else svg.call(zoom.transform, t); };
   const stand = glide => {
     const W = svg.node().clientWidth, H = svg.node().clientHeight, top = barHeight() + 14, win = {x: 30, y: top, w: Math.max(80, W - 60), h: Math.max(80, H - top - footHeight() - 14)};
-    const at = onFit === "whole" ? null : pos.get(OUTLINE.at) || pos.get(lastOpened(O)), {k, x, y} = standOn(win, whole, at);
+    const at = onFit === "whole" ? null : pos.get(OUTLINE.at) || startsOn(O, pos, whole), {k, x, y} = standOn(win, whole, at);
     move(d3.zoomIdentity.translate(x, y).scale(k), glide);
   };
   const was = prevPos.get(plaatAnchor), is = pos.get(plaatAnchor), t = d3.zoomTransform(svg.node());
@@ -2211,9 +2213,9 @@ function besides(ids) {
 }
 listen(document, "keydown", ev => { if (ev.key === "Escape" && view === "outline" && chosen.size) { chosen.clear(); showChosen(); } });
 // the way to the place of the outline: the blocks it stands in, the place, and the blocks passed through on the way in, each the
-// only one of its level
+// only one of its level; several names in focus stand in the path themselves
 const outlineSteps = () => {
-  if (!CUT) return [];
+  if (!CUT || V.focus.size > 1) return [];
   const {asked, through} = outlinePlace(), steps = [], go = id => () => { V.focus = new Set([id]); };
   if (asked?.length === 1 && !asked[0].startsWith("part:")) {
     const above = [], walk = (us, up) => us.some(u => { if (u === asked[0]) { above.push(...up); return true; } return walk(blocksIn(u).filter(k => !up.includes(k)), [...up, u]); });
@@ -2249,7 +2251,9 @@ function drawCard(grp, card) {
   for (const r of card.rows) {
     if (r.kind === "title") {
       if (r.opens) write("opens", "opens", "▸", 0, r.y + 18);
-      write("title", "title", r.text, r.opens, r.y + 19);
+      const named = el("g", {}, grp);
+      write("title", "title", r.text, r.opens, r.y + 19, named);
+      if (r.text !== card.title) told(named, card.title);
       if (!r.open) continue;
       const {text, bar} = r.open, count = el("g", {}, grp), at = right - textSize("open", text) - 8 - CARD.bar;
       told(count, card.used);
@@ -2409,7 +2413,7 @@ function crumbs() {
   });
   if (focus.length > 1) {
     path.appendChild(html("span", "sep", "›"));
-    focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
+    focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = outlined && !blockAsked(u) ? "no code goes by this name now: let go of it" : "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
   }
   if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module or a class, to set it beside these", again(id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }));
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }

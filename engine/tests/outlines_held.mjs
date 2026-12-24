@@ -106,6 +106,12 @@ function folding(M, O, first, at) {
     for (const [k, F] of O.frames) if (!same(of(F), of(open.frames.get(k)))) say("frames", `${at}: with ${b.id} opened \`${k}\` is another frame`);
   }
   if (!same(of(O.frames.get("")), of(first.frames.get("")))) say("frames", `${at}: the frame of the place is not the one it was`);
+  // the one line of a cycle that has less in it than every other runs against the order, and no other line does
+  for (const F of O.frames.values()) {
+    const thinnest = F.cycles.flatMap(c => { const [a, b] = F.lines.filter(l => c.blocks.includes(l.from) && c.blocks.includes(l.to)).sort((x, y) => x.uses - y.uses); return b && b.uses > a.uses ? [M.lineId(a)] : []; });
+    const against = F.lines.filter(l => l.against).map(M.lineId);
+    if (!same(against.sort(), thinnest.sort())) say("frames", `${at}: in \`${F.key}\` ${against} run against the order, and the thinnest links are ${thinnest}`);
+  }
   const under = new Map(O.lines.map(l => [M.lineId(l), 0]));
   for (const F of O.frames.values()) for (const L of F.lines) {
     const parts = M.standsFor(O, L), uses = parts.reduce((n, l) => n + l.uses, 0);
@@ -124,7 +130,8 @@ function folding(M, O, first, at) {
 
 // The blocks of a frame in one line, a row of columns or a list: each uses only what stands after it, but for the blocks of a cycle,
 // which stand next to one another, first the one that uses the others most and is used by them least. It is a function of the blocks
-// asked for, in whatever order they are, and of the frame, so it is the same whatever is opened in it
+// asked for, in whatever order they are, and of the frame, so it is the same whatever is opened in it. The blocks of a layer have no
+// order either: those that use the others of the frame most and are used by them least stand first, a cycle as one
 function inOrder({V, REST, inLine, outlineOf}, O, at) {
   for (const F of O.frames.values()) {
     const line = inLine(F), nth = new Map(line.map((k, i) => [k, i]));
@@ -134,6 +141,14 @@ function inOrder({V, REST, inLine, outlineOf}, O, at) {
       const from = Math.min(...c.blocks.map(k => nth.get(k))), stand = line.slice(from, from + c.blocks.length), net = k => c.links.reduce((n, L) => n + (L.from === k ? L.uses : 0) - (L.to === k ? L.uses : 0), 0);
       if (!same([...stand].sort(), [...c.blocks].sort())) say("line", `${at}: ${c.blocks} use one another, and ${stand} stand next to one another`);
       if (stand.some((k, i) => i && net(k) > net(stand[i - 1]))) say("line", `${at}: of ${stand} one stands after another that uses less of them`);
+    }
+  }
+  for (const F of O.frames.values()) {
+    const nth = new Map(inLine(F).map((k, i) => [k, i])), one = k => F.cycles.find(c => c.blocks.includes(k))?.blocks || [k];
+    const net = k => one(k).reduce((n, k) => n + F.lines.filter(L => L.from !== REST && L.to !== REST).reduce((n, L) => n + (L.from === k ? L.uses : 0) - (L.to === k ? L.uses : 0), 0), 0);
+    for (const [i, layer] of F.layers.entries()) {
+      for (const a of layer) for (const b of layer) if (net(a) > net(b) && nth.get(a) > nth.get(b)) say("line", `${at}: of one layer ${b} stands before ${a}, which uses more of the others`);
+      for (const a of layer) for (const b of F.layers[i + 1] || []) if (nth.get(a) > nth.get(b)) say("line", `${at}: ${b} stands a layer below ${a}, and before it`);
     }
   }
   const asked = [...V.focus], row = O => inLine(O.frames.get("")), held = row(O);
@@ -159,6 +174,12 @@ function telling(M, O, at) {
   if (/use one another/.test(said) !== !!rounds) wrong(`${rounds} blocks use one another round`);
   if (/else /.test(said) !== (!!rounds && /each uses only/.test(said))) wrong(`${rounds} blocks use one another round`);
   if (/follows no use/.test(said) !== (O.frames.get("").held.length + O.frames.size > 2 && !(beside ? [place] : orders).some(F => F.lines))) wrong(`there are ${orders.map(F => F.lines)} lines`);
+  // a block that is shown without what it holds, since that is a block of its own, says so
+  const inside = (k, b) => k !== b && (M.withinOutline(b).has(k) || M.codeOf(b).some(h => M.idStandsIn(k, h))), top = O.frames.get("").names, without = M.outlineSays(O).filter(t => / is shown without /.test(t));
+  for (const b of O.place.blocks) {
+    const apart = O.place.blocks.filter(k => inside(k, b)), out = apart.filter(k => !apart.some(a => inside(k, a))), told = without.filter(t => t.startsWith(`${top.get(b)} is shown without `));
+    if (told.length !== (out.length ? 1 : 0) || (out.length && !(out.length > 2 ? told[0].includes(` and ${out.length - 2} more,`) : out.every(k => told[0].includes(top.get(k)))))) say("order", `${at}: ${out} of ${b} stand apart, and it says ${JSON.stringify(without)}`);
+  }
   // how open a card says a block is, is how open the block is; and a block the others use never reads as one they do not
   for (const b of inner) {
     const named = O.frames.get(b.parent).names.get(b.id), few = M.cardOf(b, named, true, size), many = M.cardOf(b, named, false, size), title = few.rows.find(r => r.kind === "title"), {used, of} = b.open;
@@ -201,7 +222,7 @@ function standing(M, O, at) {
     const held = (rows, blocks, most, where) => {
       const nth = new Map(rows.flatMap((r, i) => r.map(k => [k, i])));
       if (!same(rows.flat().sort(), [...blocks].sort())) say("rows", `${at}: ${where} has ${rows.flat()} for ${blocks}`);
-      for (const [a, b] of F.uses) if (nth.has(a) && nth.has(b) && (round.has(a) && round.get(a) === round.get(b) ? nth.get(a) !== nth.get(b) : nth.get(a) >= nth.get(b))) say("rows", `${at}: ${where} has ${a} no higher than ${b}, which it uses`);
+      for (const [a, b] of F.lines.map(l => [l.from, l.to])) if (nth.has(a) && nth.has(b) && (round.has(a) && round.get(a) === round.get(b) ? nth.get(a) !== nth.get(b) : nth.get(a) >= nth.get(b))) say("rows", `${at}: ${where} has ${a} no higher than ${b}, which it uses`);
       for (const r of rows) if (r.length > most && !(new Set(r.map(k => round.get(k))).size === 1 && round.has(r[0]))) say("rows", `${at}: ${where} has ${r.length} beside one another for ${most}`);
     };
     for (let most = 1; most <= widest; most++) held(M.rowsOf(F, most), F.held, most, `at most ${most} wide \`${F.key}\``);

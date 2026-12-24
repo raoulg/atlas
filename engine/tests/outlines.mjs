@@ -32,7 +32,8 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
         cycles: F.cycles.map(c => ({
           blocks: c.blocks.map(said),
           links: c.links.map(l => ({from: said(l.from), to: said(l.to), uses: l.uses, against: l === c.against})),
-          telling: c.against ? [c.against].map(({telling: {user, used, line}}) => ({user, used, line})) : null,
+          // the words of the thinnest link are those of the line of the picture that runs against the order
+          telling: c.against ? F.lines.filter(l => l.against && c.blocks.includes(l.from) && c.blocks.includes(l.to)).map(({telling: {user, used, line}}) => ({user, used, line})) : null,
         })),
       })),
     };

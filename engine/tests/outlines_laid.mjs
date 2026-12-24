@@ -9,7 +9,7 @@ import {createRequire} from "node:module";
 
 const [planJs, elkJs, askedJson] = process.argv.slice(2);
 const elk = new (createRequire(import.meta.url)(elkJs))();
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineLaid, CARD, askedAs, withinOutline, outlinePlace};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineLaid, CARD, askedAs, withinOutline, outlinePlace, standOn, startsOn, READABLE};";
 // the page measures its letters; here each is as wide as the widest of its kind of text
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const WIDE = {w: 1380, h: 620}, NARROW = {w: 580, h: 540};
@@ -62,6 +62,12 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
     if (!closed.O.place.beside) return faults.push(`${closed.said}: several blocks do not stand beside one another`);
     if (drawn(await draw({...view, focus: [...view.focus].reverse()}, [])) !== drawn(closed)) faults.push(`${closed.said}: asked for in another order the picture is another`);
     await draw(view, opens(closed), WIDE, 1);
+    // where the whole row would be too small to read, the page stands on its first column at the size its names are read, and the row
+    // runs on to the right, whichever columns the view has open
+    for (const P of [closed, await draw(view, opens(closed))]) {
+      const win = {x: 30, y: 120, w: 940, h: 640}, whole = {x: 0, y: -60, w: P.w, h: P.h + 60}, {k, x, y} = M.standOn(win, whole, M.startsOn(P.O, P.pos, whole)), first = P.pos.get(P.stands.get("").rows[0][0]);
+      if (k < M.READABLE - 1e-9 || (P.w * k > win.w && Math.abs(first.x * k + x - win.x) > 1) || (first.h * k > win.h && Math.abs(whole.y * k + y - win.y) > 1)) faults.push(`${P.said}: the page stands at ${k}, its first column at ${first.x * k + x}`);
+    }
     // the same names as one place stand in layers, as those of a folder do; a program made at random is asked for its columns alone
     if (!name.startsWith("random") && (await draw({focus: view.focus}, [])).O.place.beside) faults.push(`${closed.said}: one place stands beside itself`);
     let open = [], P = closed;
@@ -195,6 +201,8 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   // each line of a frame is in the picture, and no other is; between two rows it runs down, from the one block to the other, and
   // crosses no other block, no title, no words of another line and no border of an opened block; and it goes no way twice
   const drawn = [...O.frames.values()].flatMap(F => F.lines.map(L => `${L.from}>${L.to}`));
+  // the link that runs against the order says in the layers which use it is, and no other line has words
+  if (!O.place.beside) for (const [id, {line, text}] of links) if ((text || []).join(" ") !== (line.against ? `${line.telling.user} → ${line.telling.used}` : "")) say(`the line ${id} has the words ${text}`);
   if (JSON.stringify([...links.keys()].sort()) !== JSON.stringify(drawn.sort())) say(`the picture has the lines ${[...links.keys()]} for ${drawn}`);
   const around = k => { const out = new Set(); for (let f = (O.blocks.get(k) || O.frames.get(k))?.parent; f; f = O.frames.get(f).parent) out.add(f); return out; };
   for (const [id, {line, a, b}] of links) {
