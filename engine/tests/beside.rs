@@ -793,8 +793,21 @@ fn a_program_says_no_more_without_its_environment() {
     }
 }
 
-/// Where the environment lacks a library, or is not there, what a file says that imports the library is the same whether a module
-/// or a package beside it has the library's name or another: the names it calls the library by, and the places the library brings.
+/// All the graph says of the code of `module`: its nodes, whole but for the folder the program lies in, and the edges from them.
+fn whole(g: &Graph, module: &str) -> Vec<serde_json::Value> {
+    let within = |id: &str| id == module || id.strip_prefix(module).is_some_and(|rest| rest.starts_with('.'));
+    let nodes = g.nodes.iter().filter(|n| within(&n.id)).map(|n| {
+        let mut n = serde_json::to_value(n).unwrap();
+        n.as_object_mut().unwrap().remove("file");
+        n
+    });
+    nodes.chain(g.edges.iter().filter(|e| within(&e.src)).map(|e| serde_json::to_value(e).unwrap())).collect()
+}
+
+/// Where the environment lacks a library, or is not there, what a file says that imports the library is the same, its steps and
+/// its places with it, whether a module or a package beside it has the library's name or another, and whether that module takes
+/// from the library what the file takes, the library itself, or nothing. The call of the library is said: by the place it brings,
+/// or by a step that is not followed.
 #[test]
 fn a_module_with_a_librarys_name_changes_nothing_of_who_imports_the_library() {
     for (import, get) in [
@@ -802,39 +815,61 @@ fn a_module_with_a_librarys_name_changes_nothing_of_who_imports_the_library() {
         ("import requests.api", "requests.api.get"),
         ("from requests import get", "get"),
         ("from requests import Response, get", "get"),
+        ("from requests.adapters import Retry", "Retry"),
     ] {
         let gives = if import.contains("Response") { "Response" } else { "object" };
-        let weather = format!("{import}\n\n\ndef weather() -> {gives}:\n    return {get}(\"https://example.org/weather\")\n");
+        let weather = format!(
+            "{import}\n\n\ndef weather() -> {gives}:\n    answer = {get}(\"https://example.org/weather\", timeout=3)\n    \
+             answer.raise_for_status()\n    return answer\n"
+        );
         for (module, marked) in [("NAME.py", true), ("NAME/own.py", true), ("NAME.py", false), ("NAME/own.py", false)] {
-            let own = [("import requests\n", false), ("import requests\n", true), ("from requests import get\n", false), ("", false)];
-            for (own, installed) in own {
-                let named = |name: &str| {
-                    let mut files = vec![
-                        manifest(&[]),
-                        file(
-                            &format!("clients/{}", module.replace("NAME", name)),
-                            &format!("{own}\n\ndef fetch() -> int:\n    return 1\n"),
-                        ),
-                        file("clients/weather.py", &weather),
-                        file(
-                            "main.py",
-                            &format!("from clients.{name} import fetch\nfrom clients.weather import weather\n\nfetch()\nweather()\n"),
-                        ),
-                    ];
-                    files.extend((module != "NAME.py").then(|| file(&format!("clients/{name}/__init__.py"), "from .own import fetch\n")));
-                    files.extend(installed.then(|| environment("")).into_iter().flatten());
-                    files.extend(marked.then(|| file("clients/__init__.py", "")));
-                    let g = read(&files);
-                    let mut says: BTreeSet<String> = said(&g).into_iter().filter(|s| s.starts_with("clients.weather")).collect();
-                    let places = g.node("clients.weather.weather").unwrap().touches.iter();
-                    says.extend(places.map(|t| format!("{} {}", t.kind_name(), t.artifact)));
-                    says
-                };
-                let other = named("courier");
-                assert!(other.iter().any(|s| s.ends_with(" example.org")), "{import}: {other:#?}");
-                assert_eq!(named("requests"), other, "{import} {module} {marked} {installed} {own}");
+            let named = |name: &str, own: &str, installed: bool| {
+                let mut files = vec![
+                    manifest(&[]),
+                    file(&format!("clients/{}", module.replace("NAME", name)), &format!("{own}\n\n\ndef fetch() -> int:\n    return 1\n")),
+                    file("clients/weather.py", &weather),
+                    file(
+                        "main.py",
+                        &format!("from clients.{name} import fetch\nfrom clients.weather import weather\n\nfetch()\nweather()\n"),
+                    ),
+                ];
+                files.extend(
+                    (module != "NAME.py")
+                        .then(|| file(&format!("clients/{name}/__init__.py"), &format!("{own}\n\nfrom .own import fetch\n"))),
+                );
+                files.extend(installed.then(|| environment("")).into_iter().flatten());
+                files.extend(marked.then(|| file("clients/__init__.py", "")));
+                whole(&read(&files), "clients.weather")
+            };
+            let other = named("courier", "", false);
+            let said = |field: &str, holds: &dyn Fn(&serde_json::Value) -> bool| {
+                other.iter().any(|n| n[field].as_array().is_some_and(|each| each.iter().any(holds)))
+            };
+            let has_place = said("touches", &|t| t["artifact"] == "example.org");
+            assert!(has_place || said("sites", &|s| s["op"] == get && s["not_followed"] == true), "{import}: {other:#?}");
+            for own in ["import requests", "from requests import get", ""] {
+                for installed in [false, true] {
+                    assert_eq!(named("requests", own, installed), other, "{import} {module} {marked} {installed} {own}");
+                }
             }
         }
+    }
+}
+
+/// What a module defines, by a function or by a value it makes, is what a file beside it takes, whatever the module is called: a
+/// library's name brings none of the library to it.
+#[test]
+fn a_module_that_defines_what_is_taken_is_the_one_it_is_taken_from() {
+    for defined in ["def get(url: str) -> str:\n    return url\n", "import kit\n\nget = kit.get\n"] {
+        let named = |name: &str| {
+            let weather = format!("import {name}\n\n\ndef weather() -> str:\n    return {name}.get(\"https://example.org/weather\")\n");
+            let main = format!("import clients.{name}\nfrom clients.weather import weather\n\nweather()\n");
+            let files =
+                [manifest(&[]), file(&format!("clients/{name}.py"), defined), file("clients/weather.py", &weather), file("main.py", &main)];
+            let says: Vec<String> = whole(&read(&files), "clients.weather").iter().map(|n| n.to_string().replace(name, "x")).collect();
+            says
+        };
+        assert_eq!(named("requests"), named("courier"), "{defined}");
     }
 }
 

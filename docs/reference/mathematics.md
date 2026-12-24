@@ -1956,7 +1956,7 @@ script run in it by its path is the exception: `import requests` in `app/clients
 `app/clients/requests.py`. So such a folder is asked only where it is on the project's search path or is the file's home. In a
 folder without one scripts are run, so it is asked, and what the importer takes says whether the answer is the project's:
 `from utils import load` is where `utils.py` defines a `load`, and `requests.get(..)` is not where `clients/requests.py` defines
-no `get` (an import defines nothing). Until ty finds that definition, the import keeps the name it is written with. A name that
+no `get` (an import there defines nothing). Until ty finds that definition, the import keeps the name it is written with. A name that
 the home or a folder on the search path holds is the project's by itself. So what a program says is the same whether its
 environment lacks a library or is not there, and a module that has the library's name changes nothing of it.
 
