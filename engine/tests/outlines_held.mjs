@@ -5,7 +5,7 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, blockNames, blockCalled, blockFrom, short};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -55,6 +55,8 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
   }
   if (views.length) saying(M, name, views, data);
   for (const view of views) named(M, name, () => start(view));
+  start({});
+  called(M, name, data);
 }
 
 // Opening a block and closing it are each other's inverse, and a block closes with what is opened in it and nothing else,
@@ -95,7 +97,9 @@ function turning({V, outlineOf, openOutline, closeOutline, lastOpened}, O, at, a
 function folding(M, O, first, at) {
   const of = F => F && [F.held, F.layers, F.cycles, F.lines, [...F.names]];
   for (const b of O.blocks.values()) if (b.opens) {
-    const open = M.outlineOf(id => id === b.id || M.outlineOpen(id));
+    M.openOutline(b.id);
+    const open = M.outlineOf();
+    M.closeOutline(b.id);
     if (!open.frames.has(b.key)) say("frames", `${at}: ${b.id} opened is no frame`);
     for (const [k, F] of O.frames) if (!same(of(F), of(open.frames.get(k)))) say("frames", `${at}: with ${b.id} opened \`${k}\` is another frame`);
   }
@@ -254,6 +258,25 @@ function named({V, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, id
   said();
 }
 
+// A name typed is a package, a module or a class, or a function, whose block is the one it is written in: the block it stands for holds
+// what goes by that name, and is a block one can ask for
+function called({CUT, blockNames, blockCalled, blockFrom, askedAs, outlinePlace, V, short, idStandsIn, codeOf}, name, data) {
+  const asks = (text, id) => {
+    const b = blockCalled(text);
+    if (!b || !CUT.known.has(b) || blockFrom(b) !== b) return say("called", `${name}: ${text} is typed and stands for ${b}`);
+    V.focus = new Set([askedAs(b)]);
+    // the one block of a package is the package
+    const {asked} = outlinePlace();
+    if (asked?.length !== 1 || !(asked[0] === b || idStandsIn(b, asked[0]))) say("called", `${name}: ${b} is asked for and the outline is of ${asked}`);
+    if (id && !codeOf(b).some(h => idStandsIn(id, h) || idStandsIn(id, h.replace(/\$$/, "")))) say("called", `${name}: ${text} is typed and ${id} does not stand in ${b}`);
+  };
+  for (const {name: said, id} of blockNames()) asks(said, id.startsWith("part:") ? null : id);
+  // by its whole name, which is its own, and where no block is called so
+  const own = data.nodes.filter(n => !n.library && n.kind === "function" && CUT.known.has(n.module) && !CUT.bare.has(n.module)), twice = new Set(data.nodes.map(n => short(n.id)).filter((id, i, all) => all.indexOf(id) !== i));
+  for (const n of own.slice(0, 20)) if (!twice.has(short(n.id)) && !blockNames().some(b => b.name === short(n.id))) asks(short(n.id), n.id);
+  if (blockCalled("a name no program has") !== null) say("called", `${name}: a name it does not have stands for ${blockCalled("a name no program has")}`);
+}
+
 // Of numbers alone: what is drawn thicker, where a card stands, and where the page does
 {
   const M = new Function("D", "window", model)(JSON.parse(fs.readFileSync(askedJson, "utf8"))[0].data, {});
@@ -267,13 +290,14 @@ function named({V, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, id
   const over = (a, b) => Math.max(0, Math.min(a.left + a.w, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.top + a.h, b.bottom) - Math.max(a.top, b.top));
   const rect = (x, y, w, h) => ({left: x, top: y, right: x + w, bottom: y + h});
   for (let i = 0; i < 4000; i++) {
-    const win = {w: any(600, 1600), h: any(500, 1000)}, card = {w: any(120, 380), h: any(60, 400)}, picture = rect(any(20, 300), any(60, 200), any(200, 1200), any(200, 900));
+    // between the path above the picture and the bar of what is chosen, a card has all the room there is, and covers neither
+    const win = {w: any(600, 1600), top: any(0, 160), bottom: any(500, 1000)}, card = {w: any(120, 380), h: any(60, Math.min(400, win.bottom - win.top - 16))}, picture = rect(any(20, 300), any(60, 200), any(200, 1200), any(200, 900));
     const box = (w, h) => rect(any(picture.left, picture.right - w), any(picture.top, picture.bottom - h), w, h), lit = Array.from({length: 5}, () => box(any(20, 160), any(20, 60))), at = box(any(10, 200), any(10, 80));
     const stands = {...card, ...M.cardAt(card, win, at, lit, picture)};
-    if (stands.left < 0 || stands.top < 0 || stands.left + card.w > win.w || stands.top + card.h > win.h) say("card", `a card of ${card.w} by ${card.h} stands out of a window of ${win.w} by ${win.h}`);
+    if (stands.left < 0 || stands.top < win.top || stands.left + card.w > win.w || stands.top + card.h > win.bottom) say("card", `a card of ${card.w} by ${card.h} stands at ${stands.left}, ${stands.top} in a window of ${JSON.stringify(win)}`);
     const free = win.w - picture.right >= card.w + 22 || picture.left >= card.w + 22;
     if (free && [picture].some(r => over(stands, r) > 0)) say("card", "a card stands on the picture where there is room beside it");
-    const corner = Math.min(...[[8, 8], [win.w - card.w - 8, 8], [8, win.h - card.h - 8], [win.w - card.w - 8, win.h - card.h - 8]].map(([left, top]) => [at, ...lit].reduce((s, r) => s + over({...card, left, top}, r), 0)));
+    const corner = Math.min(...[[8, win.top + 8], [win.w - card.w - 8, win.top + 8], [8, win.bottom - card.h - 8], [win.w - card.w - 8, win.bottom - card.h - 8]].map(([left, top]) => [at, ...lit].reduce((s, r) => s + over({...card, left, top}, r), 0)));
     if ([at, ...lit].reduce((s, r) => s + over(stands, r), 0) > corner + .01) say("card", "a card covers more of what is lit than it would in a corner");
 
     const room = {x: any(0, 60), y: any(0, 200), w: any(300, 1500), h: any(300, 900)}, whole = {x: any(-50, 50), y: any(-50, 50), w: any(200, 4000), h: any(200, 4000)}, w = any(20, whole.w), h = any(20, whole.h);

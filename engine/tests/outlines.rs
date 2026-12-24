@@ -593,6 +593,13 @@ fn blocks_in_one_line_stand_in_their_order() {
     held(&["line"]);
 }
 
+/// A name typed stands for the block that has it, a function's for the block it is written in, and the outline of what it stands for is
+/// of that block.
+#[test]
+fn a_name_typed_stands_for_its_block() {
+    held(&["called"]);
+}
+
 /// The words on an outline say what its lines and its blocks say: the sentence on the order, how open a block is, the packages of
 /// the rest on each side, and the lines of a block in the panel. A block among few says what it is for or that no one wrote it,
 /// one among many its name alone.

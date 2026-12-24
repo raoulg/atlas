@@ -3681,6 +3681,18 @@ const outsideOf = (ids, tests) => {
 // module alone, and is the module beside other blocks. `askedAs`: the name it is put in focus by
 const blockFrom = id => { const module = id.replace(/\$$/, ""); return CUT.inside[module]?.some(k => k !== id && byId.get(k)?.kind === "class") ? module : id; };
 const askedAs = id => { const b = blockFrom(id); return byId.get(b)?.kind === "class" ? "cls:" + b : b; };
+// The names a package, a module or a class can be typed by, each with its block. `blockCalled`: the block a typed name stands for,
+// the one that goes by it whole or by its last, and of a function the one it is written in; none where the program has neither
+const blockNames = () => [...CUT.known].filter(id => !id.endsWith("$") && !CUT.bare.has(id)).map(id => ({name: id.startsWith("part:") ? id.slice(5) : short(id), id}));
+const blockCalled = text => {
+  const names = blockNames(), last = names.filter(b => lastName(b.id) === text), called = names.find(b => b.name === text || b.id === text) || last.find(b => !CUT.tests.has(b.id)) || last[0];
+  if (called) return blockFrom(called.id);
+  const n = OWN.find(n => short(n.id) === text) || OWN.find(n => n.name === text);
+  let id = n && (n.cls || n.module);
+  if (CUT.known.has(id + "$")) return blockFrom(id + "$");
+  while (id && !CUT.known.has(id)) id = id.slice(0, Math.max(0, id.lastIndexOf(".")));
+  return id || null;
+};
 // the blocks a name in focus stands for: those of the program that go by it
 const blocksAsked = name => {
   const part = `part:${partNamed(name)}`;
@@ -3696,6 +3708,11 @@ const outlinePlace = () => {
   const level = (asked?.length === 1 && insideOf(asked[0], V.tests)) || (asked ? {...outlineLevel(asked, V.tests), through: []} : outlineLevel(CUT.top, V.tests));
   const beside = names.length > 1 && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
   return {...level, asked, beside, rest: outsideOf(level.blocks, level.tests)};
+};
+// of several blocks beside one another those that open, and those of them that are closed
+const columnsThatOpen = () => {
+  const {beside, blocks, tests} = outlinePlace(), opens = beside ? blocks.filter(b => insideOf(b, tests, new Set(blocks))) : [];
+  return {opens, closed: opens.filter(b => !outlineOpen(b))};
 };
 // the strongly connected parts of the relation `next` over `ids`, those of more than one (Tarjan)
 const rounds = (ids, next) => {
@@ -3729,9 +3746,8 @@ const orderOf = (ids, lines, codeAt) => {
 // The outline the view asks for. `frames`: the picture and each opened block, each with the blocks in it in their order and the
 // lines between them, an opened block counting as the one it is: outside it stands the picture it had closed. `blocks`: those that
 // are closed, and the rest of the program. `lines`: what those use of one another, the finer quotient the lines of the frames stand
-// for (`standsFor`). An opened block is a frame and nothing else: what a closed one says is said of it, and closing it gives it
-// back. `isOpen` says which blocks are, those of the view where no one else does
-const outlineOf = (isOpen = outlineOpen) => {
+// for (`standsFor`). An opened block is a frame and nothing else: what a closed one says is said of it, and closing it gives it back
+const outlineOf = () => {
   const place = outlinePlace(), {tests, rest} = place, frames = new Map(), blocks = new Map(), apart = new Set(place.blocks);
   // the code a block holds, of a part without the blocks in it that are asked for beside it
   const holdsOf = id => codeOf(id).filter(h => h === id || !apart.has(h));
@@ -3742,7 +3758,7 @@ const outlineOf = (isOpen = outlineOpen) => {
       // a module's own code stands in the block that is opened under the same id
       const own = level.through.includes(b), k = own ? `own:${b}` : blockStepOf(b), inner = !own && insideOf(b, tests, apart);
       F.held.push(k);
-      if (inner && isOpen(b)) fill(k, key, b, inner);
+      if (inner && outlineOpen(b)) fill(k, key, b, inner);
       else blocks.set(k, {key: k, parent: key, id: b, holds: holdsOf(b), opens: !!inner});
     }
   };
@@ -3833,6 +3849,8 @@ const outlineOf = (isOpen = outlineOpen) => {
   }
   return {place, tests, frames, blocks, lines, most: Math.max(1, ...frames.get("").lines.map(L => L.uses))};
 };
+// the name of the box `k` among those of the frame `F`
+const nameIn = (O, F, k) => F.names.get((O.blocks.get(k) || O.frames.get(k)).id);
 // a line by its two ends, as the page and an agent name it; and where it ends in the picture: at a block, or at the rest, which
 // stands above the blocks as far as it uses them and below them as far as they use it
 const lineId = L => `${L.from}>${L.to}`;
@@ -3961,14 +3979,15 @@ const restCard = (b, side, w, size) => {
   const text = packed(named.map(n => cutTo(n, inner - (named.length > 1 ? 50 : 0), t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
   return {w, h: CARD.rest, title: LABEL.rest, rest: true, rows: [{kind: "rest", y: 4, h: 18, text: LABEL.rest}, {kind: "name", y: 5, h: 17, x, text}]};
 };
-// Where a card of size `w` by `h` stands in the window `win`: beside the picture, else beside what is pointed at (`at`), else in a
-// corner, in the first of these where it covers least of what is pointed at and of what is lit
-const cardAt = ({w, h}, win, at, lit, picture) => {
-  const edge = 8, off = 14, near = .5, inside = (x, most) => Math.max(edge, Math.min(x, most - edge)), top = inside(at.top - 6, win.h - h);
+// Where a card of size `w` by `h` stands in the window `win`, between `top` and `bottom`, what is free of the page's bars: beside the
+// picture, else beside what is pointed at (`at`), else in a corner, in the first of these where it covers least of what is pointed at
+// and of what is lit
+const cardAt = ({w, h}, {w: wide, top: from = 0, bottom: to}, at, lit, picture) => {
+  const edge = 8, off = 14, near = .5, inside = (x, least, most) => Math.max(least + edge, Math.min(x, most - edge)), top = inside(at.top - 6, from, to - h);
   const spots = [...(picture ? [[picture.right + off, top], [picture.left - off - w, top]] : []), [at.right + off, top], [at.left - off - w, top], [at.left, at.bottom + off], [at.left, at.top - off - h],
-    [win.w - w - edge, edge], [win.w - w - edge, win.h - h - edge], [edge, edge], [edge, win.h - h - edge]].filter(([x, y]) => x >= edge - near && y >= edge - near && x + w <= win.w - edge + near && y + h <= win.h - edge + near);
+    [wide - w - edge, from + edge], [wide - w - edge, to - h - edge], [edge, from + edge], [edge, to - h - edge]].filter(([x, y]) => x >= edge - near && y >= from + edge - near && x + w <= wide - edge + near && y + h <= to - edge + near);
   const covers = ([x, y]) => [at, ...lit].reduce((s, r) => s + Math.max(0, Math.min(x + w, r.right) - Math.max(x, r.left)) * Math.max(0, Math.min(y + h, r.bottom) - Math.max(y, r.top)), 0);
-  const [left, down] = spots.reduce((a, b) => (!a || covers(b) < covers(a) ? b : a), null) || [inside(at.left, win.w - w), top];
+  const [left, down] = spots.reduce((a, b) => (!a || covers(b) < covers(a) ? b : a), null) || [inside(at.left, 0, wide - w), top];
   return {left, top: down};
 };
 // What holds of the order of a picture, in words, as its lines have it: that each block uses only what stands below it, or to its
@@ -3978,7 +3997,7 @@ const orderSaid = O => {
   const listed = names => (names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and "));
   const frames = [...O.frames.values()], [place, ...opened] = frames, {beside} = O.place;
   const linked = F => F.lines.some(L => L.from !== REST && L.to !== REST), ordered = F => linked(F) && !F.cycles.some(c => c.blocks.length === F.held.length);
-  const rounds = frames.flatMap(F => F.cycles.map(c => listed(c.blocks.map(k => F.names.get((O.blocks.get(k) || O.frames.get(k)).id)))));
+  const rounds = frames.flatMap(F => F.cycles.map(c => listed(c.blocks.map(k => nameIn(O, F, k)))));
   const said = rounds.length ? `${rounds[0]} use one another${rounds[1] ? `, and so do ${rounds[1]}` : ""}` : "";
   if (!frames.some(linked)) return O.blocks.size - (O.blocks.has(REST) ? 1 : 0) > 1 ? NO_USE[beside ? "columns" : "blocks"] : "";
   if (!beside) return frames.some(ordered) ? `${said && `${said}; else `}each uses only what stands below it` : `${said}, so none stands above another`;
@@ -4119,7 +4138,7 @@ const frameLaid = async (O, key, size, lay, room) => {
   const {frames, blocks} = O, F = frames.get(key), few = F.held.length <= CUT.glance, gap = few ? APART.few : APART.many;
   const root = {id: key || "root", children: [], edges: []}, P = picture(), {pos, runs, cards, links} = P, inner = new Map();
   const put = (n, layer) => root.children.push({...n, layoutOptions: {"elk.partitioning.partition": String(layer), "elk.alignment": "TOP"}});
-  const name = k => F.names.get((blocks.get(k) || frames.get(k)).id), rest = key ? null : blocks.get(REST);
+  const name = k => nameIn(O, F, k), rest = key ? null : blocks.get(REST);
   const cell = few ? {w: CARD.w + gap.side, h: 116 + gap.row} : {w: Math.max(...F.held.map(k => size("title", name(k)))) + 44 + gap.side, h: 36 + gap.row};
   const {rows, grid} = frameStands(F, cell, room), last = 2 * rows.length + 1;
   P.stands.set(key, {rows, grid});
@@ -4237,7 +4256,7 @@ const listLaid = (O, key, size) => {
   const inner = new Map(order.filter(k => O.frames.has(k)).map(k => [k, listLaid(O, k, size)])), wide = Math.max(CARD.w, ...[...inner.values()].map(Q => Q.w));
   let y = FRAME.top;
   for (const k of order) {
-    const Q = inner.get(k), name = F.names.get((O.blocks.get(k) || O.frames.get(k)).id), card = Q ? {title: name, frame: true, h: Q.h, says: Q.says} : cardOf(O.blocks.get(k), name, few, size, CARD.w);
+    const Q = inner.get(k), name = nameIn(O, F, k), card = Q ? {title: name, frame: true, h: Q.h, says: Q.says} : cardOf(O.blocks.get(k), name, few, size, CARD.w);
     P.pos.set(k, {x: left, y, w: wide, h: card.h});
     P.cards.set(k, {...card, w: wide, few});
     if (Q) putIn(P, Q, left, y);
@@ -4267,7 +4286,7 @@ const columnsLaid = (O, size) => {
   const above = sides.includes("above"), top = (above ? CARD.rest : 0) + (above || lanes ? ROW.over + ROW.over + ROW.lane * lanes : 0), cols = [];
   let x = 0;
   for (const k of order) {
-    const name = F.names.get((O.blocks.get(k) || O.frames.get(k)).id), Q = O.frames.has(k) && listLaid(O, k, size), card = Q ? {title: name, frame: true, w: Q.w, h: Q.h, says: Q.says} : cardOf(O.blocks.get(k), name, few, size);
+    const name = nameIn(O, F, k), Q = O.frames.has(k) && listLaid(O, k, size), card = Q ? {title: name, frame: true, w: Q.w, h: Q.h, says: Q.says} : cardOf(O.blocks.get(k), name, few, size);
     P.pos.set(k, {x, y: top, w: card.w, h: card.h});
     P.cards.set(k, {...card, few});
     if (Q) putIn(P, Q, x, top);
@@ -4299,7 +4318,7 @@ const columnsLaid = (O, size) => {
     P.runs.set(id, run());
   }
   P.stands.set("", {rows: [order], grid: null});
-  return {...P, w, h, root: {id: "root", children: [], edges: []}};
+  return {...P, w, h, root: {id: "root", children: order.map(id => ({id})), edges: [...P.links].map(([id, {a, b}]) => ({id, sources: [a], targets: [b]}))}};
 };
 // the points of a line, each once
 const sharp = pts => pts.filter((q, i) => !i || Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) > .5);

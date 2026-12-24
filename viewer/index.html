@@ -81,6 +81,7 @@ header .brand img{width:22px;height:22px;align-self:center}
 .stats{font-family:var(--mono);font-size:11px;color:var(--ink-3);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 #search{font:inherit;font-family:var(--mono);font-size:12px;padding:5px 9px;border:1px solid var(--line);border-radius:0;background:var(--panel-2);color:var(--ink);width:240px}
 #search:focus{outline:2px solid var(--focus);outline-offset:1px}
+#search.asked{border-color:var(--focus);flex-shrink:0;min-width:200px}
 #histlink,.histlink{font-family:var(--mono);font-size:12px;padding:5px 9px;border:1px solid var(--line);background:var(--panel-2);color:var(--ink);text-decoration:none;white-space:nowrap;cursor:pointer}
 #histlink:hover,.histlink:hover{border-color:var(--ink-3)}
 #fresh{color:var(--focus);border-color:var(--focus)}
@@ -377,6 +378,29 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 /* what a line stands for, drawn while something is pointed at */
 .unfold path{fill:none;stroke:var(--focus);pointer-events:none}
 .unfold polygon{fill:var(--focus)}
+/* a block is chosen by its mark, which shows under the pointer, once anything is chosen, and where no pointer hovers */
+.pick{cursor:pointer;opacity:0}
+.pick .reach{fill:transparent}
+.pick .ring{fill:var(--bg);stroke:var(--ink-2);stroke-width:1.3}
+.pick .tick{fill:none;stroke:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.oblock:hover .pick,.frame:hover .pick,.frame.near .pick,.choosing .pick{opacity:1}
+@media (hover:none){ .pick{opacity:1} }
+.pick:hover .ring{stroke:var(--focus)}
+.chosen .pick .ring{fill:var(--focus);stroke:var(--focus)}
+.chosen .pick .tick{stroke:var(--bg)}
+.chosen > rect.bg{stroke:var(--focus);stroke-width:2.2}
+/* what is chosen, and what can be done with it, in the picture above the legend */
+#chosen{position:absolute;left:50%;bottom:calc(var(--foot,32px) + 32px);transform:translateX(-50%);display:flex;flex-wrap:wrap;gap:6px;align-items:center;max-width:calc(100% - 28px);width:max-content;background:var(--bg);border:1px solid var(--ink-2);padding:8px 10px;z-index:6;box-shadow:0 6px 22px rgba(0,0,0,.12)}
+#chosen[hidden]{display:none}
+#chosen button{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line-2);background:transparent;color:var(--ink);padding:5px 9px;cursor:pointer}
+#chosen button:hover{border-color:var(--ink-3)}
+#chosen button.add{border-style:dashed;border-color:var(--ink-2);color:var(--ink-2)}
+#chosen button.add:hover{border-color:var(--focus);color:var(--focus)}
+#chosen button.go{font-family:var(--sans);font-size:13.5px;background:var(--ink);color:var(--bg);border-color:var(--ink);margin-left:8px;padding:6px 14px}
+#chosen button.go:disabled{opacity:.4;cursor:default}
+#chosen button.none{font-family:var(--sans);border-color:transparent;color:var(--ink-2)}
+#crumbs .path button.add{font-size:13px;padding:2px 9px;margin-left:8px;border-color:var(--ink-2);color:var(--ink)}
+#crumbs .path button.add:hover{border-color:var(--focus);color:var(--focus)}
 /* the link that runs against the order is seen whatever is pointed at */
 .outline .sedge.against,.scene.focus .sedge.against:not(.on){stroke:var(--alert);opacity:1}
 .outline .sedge-head.against,.scene.focus .sedge-head.against:not(.on),.olink{fill:var(--alert);opacity:1}
@@ -404,11 +428,12 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <div class="spacer"></div>
     <div class="stats" id="stats"></div>
     <input id="search" list="symbols" placeholder="jump to symbol…" autocomplete="off">
-    <datalist id="symbols"></datalist>
+    <datalist id="symbols"></datalist><datalist id="blocknames"></datalist>
   </header>
   <main>
     <svg id="canvas"><g id="scene" class="scene"></g></svg>
     <div id="crumbs" aria-label="what this picture shows"></div>
+    <div id="chosen" role="group" aria-label="the blocks that are chosen" hidden></div>
     <div id="fault" role="alert" hidden></div>
     <div id="readstate" role="status" hidden></div>
     <div id="laying" role="status" hidden></div>
@@ -424,8 +449,9 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <dl>
       <dt><kbd>shift</kbd>-click a package</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
       <dt><kbd>shift</kbd>-click a block</dt><dd>its flowchart: the same place, asked what flows (Outline)</dd>
+      <dt><kbd>⌘</kbd> or <kbd>ctrl</kbd>-click a block</dt><dd>choose it, as its mark does, to set it beside others, or let go of it (Outline)</dd>
       <dt>double-click a box</dt><dd>pin its lines; a second box adds its own. In the Type lattice: light its values in the Flowchart</dd>
-      <dt>double-click empty space · <kbd>Esc</kbd></dt><dd>let go of the pinned lines</dd>
+      <dt>double-click empty space · <kbd>Esc</kbd></dt><dd>let go of the pinned lines; <kbd>Esc</kbd> of the chosen blocks too</dd>
       <dt><kbd>space</kbd> over a box</dt><dd>its details and code over the picture; <kbd>space</kbd>, <kbd>Esc</kbd> or a click on the picture puts them away</dd>
       <dt>drag the panel's edge</dt><dd>make the code panel wider or narrower</dd>
       <dt><kbd>?</kbd></dt><dd>this card; <kbd>Esc</kbd> closes it</dd>
@@ -511,8 +537,14 @@ function showAsks(fs, at) {
   askEl.hidden = false;
   const r = at.getBoundingClientRect(), w = askEl.offsetWidth, h = askEl.offsetHeight;
   askEl.style.left = (r.right + 10 + w <= innerWidth - 8 ? r.right + 10 : Math.max(8, r.left - 10 - w)) + "px";
-  askEl.style.top = Math.max(8, Math.min(r.top - 6, innerHeight - h - 8)) + "px";
+  const {top, bottom} = cardRoom();
+  askEl.style.top = Math.max(top + 8, Math.min(r.top - 6, bottom - h - 8)) + "px";
 }
+// what of the window a card may stand in: below the path and above what is chosen
+const cardRoom = () => {
+  const [path, bar] = ["crumbs", "chosen"].map(id => document.getElementById(id).getBoundingClientRect());
+  return {w: innerWidth, top: path.height ? path.bottom : 0, bottom: bar.height ? bar.top : innerHeight};
+};
 const hideAsks = () => { askEl.hidden = true; };
 const asking = (node, fs) => { node.addEventListener("mouseenter", () => showAsks(fs, node)); node.addEventListener("mouseleave", hideAsks); };
 // a finding marks the box, pill or frame of the node it is about: a dot centred at (x, y), inside
@@ -590,8 +622,8 @@ function frameLesson(at) {
   svg.call(zoom.transform, d3.zoomIdentity.translate(W / 2 - scale * cx, H / 2 - scale * cy).scale(scale));
   document.getElementById("app").classList.add("lesson-framed");
 }
-// the legend lies over the bottom of the canvas: a fitted picture ends above it
-const footHeight = () => { const L = document.getElementById("legend"); return L && L.offsetHeight ? L.offsetHeight + 14 : 0; };
+// the legend lies over the bottom of the canvas, and above it what is chosen: a fitted picture ends above them
+const footHeight = () => { const L = document.getElementById("legend"), C = document.getElementById("chosen"); return (L && L.offsetHeight ? L.offsetHeight + 14 : 0) + (C.offsetHeight ? C.offsetHeight + 18 : 0); };
 function fit(animate = false, pad = 40, tries = 0) {
   if (view === "outline" && OUTLINE?.stand) { onFit = "whole"; OUTLINE.stand(animate); return; }
   const W = svg.node().clientWidth, H = svg.node().clientHeight;
@@ -2066,17 +2098,21 @@ async function renderOutline(mine) {
   const turnedAt = k => { plaatAnchor = k; plaatFit = onFit && "read"; render(); };
   // an opened block: a frame around its own blocks, its title the way to close it
   for (const F of [...O.frames.values()].filter(F => F.key)) {
-    const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key}, fg);
+    const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, fg);
     const r = el("rect", {class: "bg", width: P.w, height: P.h, rx: 14}, grp);
-    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame", "data-id": F.key}, tg), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, top);
+    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, tg), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, top);
     title.textContent = cards.get(F.key).says;
     pointable(top, F.key, null);
     title.addEventListener("click", ev => {
       ev.stopPropagation(); hideAsks();
       if (ev.shiftKey) return toFlowchart(F.id);
+      if (ev.metaKey || ev.ctrlKey) return choose(F.id);
       closeOutline(F.id); turnedAt(F.key);
     });
     markAsks(top, [F.id.replace(/^part:/, "")], P.w - 12, 12);
+    pickMark(top, F.id);
+    // the mark of an opened block shows with the pointer anywhere on its ground
+    for (const [on, near] of [["mouseenter", true], ["mouseleave", false]]) grp.addEventListener(on, () => top.classList.toggle("near", near));
     place(top, F.key);
     place(grp, F.key, (from, to) => { if (!from.fresh) d3.select(r).attr("width", from.w).attr("height", from.h).transition().duration(DUR).attr("width", to.w).attr("height", to.h); });
   }
@@ -2102,16 +2138,17 @@ async function renderOutline(mine) {
   for (const [k, card] of cards) {
     if (card.frame) continue;
     const Q = pos.get(k), rest = k.startsWith("rest:"), b = O.blocks.get(rest ? REST : k);
-    const grp = el("g", {class: "tnode oblock" + (rest ? " rest" : "") + (card.few ? "" : " alone"), "data-id": k}, ng);
+    const grp = el("g", {class: "tnode oblock" + (rest ? " rest" : "") + (card.few ? "" : " alone"), "data-id": k, ...(rest ? {} : {"data-block": blockFrom(b.id)})}, ng);
     el("rect", {class: "bg", width: Q.w, height: Q.h, rx: 14}, grp);
     drawCard(grp, card);
     const shows = () => selectBlock(b);
     pointable(grp, k, shows, card.few ? null : () => blockCard(b, said(k)));
-    if (!rest) markAsks(grp, [b.id.replace(/^part:|\$$/g, "")], Q.w - 9, 9);
+    if (!rest) { markAsks(grp, [b.id.replace(/^part:|\$$/g, "")], Q.w - 9, 9); pickMark(grp, b.id); }
     clicks(grp, ev => {
       hideAsks();
       if (rest) return shows();
       if (ev.shiftKey) return toFlowchart(b.id);
+      if (ev.metaKey || ev.ctrlKey) return choose(b.id);
       shows();
       if (b.opens) { openOutline(b.id); turnedAt(k); }
     }, () => pin(k));
@@ -2136,6 +2173,40 @@ async function renderOutline(mine) {
   window.atlasBoxes = nodeEls;
   window.atlasPicture = {n: (window.atlasPicture?.n || 0) + 1, planned: root, dropped: [], oracle: [], sides: [], boxes: [...nodeEls.keys()].map(id => [id, parentOf.get(id) || "root"]), lines: edgeEls.map(e => [e.a, e.b]), folders: []};
 }
+// ---------- choosing blocks of an outline, to set them beside one another ----------
+// what the reader chose, each block as it is asked for from outside what holds it: a mark on the picture, as a pin is, and no part
+// of the view. It stays while they open, close and go elsewhere, until it is let go of or the blocks stand beside one another
+const chosen = new Set(resume?.chosen), chosenEl = document.getElementById("chosen");
+const choose = id => { const b = blockFrom(id); if (!chosen.delete(b)) chosen.add(b); hideAsks(); showChosen(); };
+function pickMark(grp, id) {
+  const m = el("g", {class: "pick"}, grp);
+  el("circle", {class: "reach", r: 15}, m); el("circle", {class: "ring", r: 9.5}, m); el("path", {class: "tick", d: "M-4,.5 L-1.2,3.4 L4.4,-3"}, m);
+  // said once the pointer is on it, since the words of a block are what the picture says of it
+  m.addEventListener("mouseenter", () => { el("title", {}, m).textContent = `choose it, to set it beside others (${/Mac|iP/.test(navigator.platform) ? "⌘" : "ctrl"}-click the block)`; }, {once: true});
+  m.addEventListener("click", ev => { ev.stopPropagation(); choose(id); });
+  m.addEventListener("dblclick", ev => ev.stopPropagation());
+}
+// what is chosen, on the blocks and in the bar with what can be done with it
+function showChosen() {
+  const on = view === "outline" && chosen.size > 0;
+  scene.node().classList.toggle("choosing", on);
+  scene.node().querySelectorAll("[data-block]").forEach(x => x.classList.toggle("chosen", chosen.has(x.dataset.block)));
+  chosenEl.hidden = !on;
+  chosenEl.replaceChildren();
+  if (!on) return;
+  const button = (cls, text, title, act) => { const b = chosenEl.appendChild(html("button", cls, text)); b.type = "button"; b.title = title; b.onclick = act; return b; };
+  for (const [id, name] of namedApart([...chosen])) button("who", `${name} ✕`, "let go of it", () => choose(id));
+  button("add", "+ one more, by name", "type the name of a package, a module or a class", () => askName(id => { chosen.add(id); showChosen(); }));
+  const go = button("go", "beside one another", chosen.size < 2 ? "choose one more" : "these blocks as columns, with the rest of the program around them", () => besides([...chosen]));
+  go.disabled = chosen.size < 2;
+  button("none", "none", "let go of them all (Esc)", () => { chosen.clear(); showChosen(); });
+}
+// the blocks `ids` beside one another
+function besides(ids) {
+  V.route = null; V.kind = null; V.part = null; V.focus = new Set(ids.map(askedAs)); entrySel.value = "";
+  chosen.clear(); hideAsks(); plaatFit = true; render();
+}
+listen(document, "keydown", ev => { if (ev.key !== "Escape") return; leaveName(); if (view === "outline" && chosen.size) { chosen.clear(); showChosen(); } });
 // the way to the place of the outline: the blocks it stands in, the place, and the blocks passed through on the way in, each the
 // only one of its level
 const outlineSteps = () => {
@@ -2199,7 +2270,7 @@ const listed = (names, most) => [...names.slice(0, most), ...(names.length > mos
 function showCard(content, at, {lit = [], picture = null, below = false} = {}) {
   askEl.replaceChildren(content);
   askEl.hidden = false;
-  const size = {w: askEl.offsetWidth, h: askEl.offsetHeight}, win = {w: innerWidth, h: innerHeight};
+  const size = {w: askEl.offsetWidth, h: askEl.offsetHeight}, win = cardRoom();
   const {left, top} = below ? {left: Math.min(at.left, win.w - size.w - 8), top: at.bottom + 8} : cardAt(size, win, at, lit, picture);
   askEl.style.left = left + "px";
   askEl.style.top = top + "px";
@@ -2321,9 +2392,9 @@ function crumbs() {
   if (outlined) ; else if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
   else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
   // several blocks in focus in an outline stand in the path as their columns stand in the row, by the names they have there
-  const row = outlined && OUTLINE?.place.beside ? inLine(OUTLINE.frames.get("")).map(k => (OUTLINE.blocks.get(k) || OUTLINE.frames.get(k)).id) : [];
-  const nth = u => { const at = row.indexOf(blocksAsked(u)[0]); return at < 0 ? row.length : at; }, label = u => (blocksAsked(u).length === 1 && row.length && OUTLINE.frames.get("").names.get(blocksAsked(u)[0])) || unitLabel(u);
-  const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort().sort((a, b) => nth(a) - nth(b)) : []) : !V.route ? focusNames().sort() : [];
+  const row = outlined && OUTLINE?.place.beside ? inLine(OUTLINE.frames.get("")).map(k => ({id: (OUTLINE.blocks.get(k) || OUTLINE.frames.get(k)).id, name: named(k)})) : [];
+  const columnOf = u => { const [first, more] = blocksAsked(u).map(blockFrom), at = row.findIndex(c => c.id === first); return {nth: at < 0 ? row.length : at, name: (!more && row[at]?.name) || unitLabel(u)}; };
+  const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort().sort((a, b) => columnOf(a).nth - columnOf(b).nth) : []) : !V.route ? focusNames().sort() : [];
   if (focus.length === 1) {
     for (const u of [...(FOCUS.above.get(focus[0]) || [])].reverse()) steps.push([unitLabel(u), `focus on ${unitLabel(u)}`, () => { V.focus = new Set([u]); }]);
     steps.push([unitLabel(focus[0]), "in focus", () => {}]);
@@ -2335,7 +2406,11 @@ function crumbs() {
   });
   if (focus.length > 1) {
     path.appendChild(html("span", "sep", "›"));
-    focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? label(u) : unitLabel(u)) + " ✕")); b.title = "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
+    focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
+  }
+  if (outlined && outlinePlace().beside) {
+    const b = path.appendChild(html("button", "add", "+ one more, by name")); b.title = "find a package, a module or a class, and set it beside these";
+    b.onclick = () => askName(id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; plaatFit = true; render(); });
   }
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }
   const lbl = t => folds.appendChild(html("span", "lbl", t));
@@ -2343,6 +2418,11 @@ function crumbs() {
   // a fold: on, the picture is drawn without it or with it counted; off, it is drawn
   const fold = (text, on, title, flip) => { const b = folds.appendChild(html("button", "fold" + (on ? " on" : ""), text)); b.title = title; b.setAttribute("aria-pressed", on); b.onclick = again(flip); };
   if (V.outline && !outlined) { const b = folds.appendChild(html("span", "lbl why", "the flowchart: no outline of two readings")); b.title = NO_OUTLINE; }
+  const {opens, closed} = outlined ? columnsThatOpen() : {opens: [], closed: []};
+  if (closed.length) {
+    const b = folds.appendChild(html("button", null, closed.length === opens.length ? "open all ▸" : `open the other ${closed.length} ▸`));
+    b.title = "every column shows what stands in it"; b.onclick = again(() => closed.forEach(openOutline));
+  }
   lbl("folded");
   // the overview, and the focus that is its fiber, is the program without its test code; shown where there is test code
   if ((outlined || !V.route) && OWN.some(n => has(n) && testCode(n)))
@@ -2627,16 +2707,20 @@ function legend() {
   toggle.onclick = () => { legendHelp = !legendHelp; setPref("atlas.legend.help", legendHelp ? "1" : "0"); legend(); };
   row.appendChild(toggle);
   L.appendChild(row);
+  // what is chosen stands above the legend, however high that is
+  const above = () => document.querySelector("main").style.setProperty("--foot", `${L.offsetHeight}px`);
+  above();
   if (!legendHelp) return;
   const help = html("div", "help");
   help.innerHTML = view === "outline"
-    ? `<span class="k">block = a package, a module or a class · what its author wrote it is for · the names the others use, the most used first · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down · blocks side by side with a line under them use one another; the alert colour is the thinnest link of such a cycle</span>`
+    ? `<span class="k">block = a package, a module or a class · what its author wrote it is for · the names the others use, the most used first · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down, between columns to the right · a line that runs back, or under blocks side by side, is of blocks that use one another; the alert colour is the thinnest link of such a cycle</span>`
     : view === "plaat"
     ? `<span class="k">left: what the route finds and uses · right: what it leaves · between steps: what one leaves for a later one · from X ⇄ and into X ⇄: one place it uses and changes · ?: the code does not say which way · boxes with a coloured strip are types in memory; (n): click to open it into the n types it stands for and holds</span><span class="k">pill = a step, from what it takes to what it hands on · ▸ opens it into a frame · a frame's title closes it · one of: alternatives, each branch in its own colour (the overrides a call may run, or the arms of an if, a match or an or-else) · dashed: happens inside a closed step · dotted: a result handed back</span>`
     : view === "types"
     ? `<span class="k"><i style="display:inline-block;width:18px;height:10px;border:1px dashed currentColor;border-radius:0"></i>external base</span><span class="k"><b style="font-family:var(--mono)">nƒ</b> methods</span>`
     : `<span class="k">node = type · arrow = functions A → B · width = how many</span><span class="k"><svg width="26" height="8"><path d="M0,4 H26" stroke="currentColor" stroke-dasharray="2 3"/></svg>has-a (fields)</span>`;
   L.appendChild(help);
+  above();
 }
 const dl = document.getElementById("symbols");
 // a composition is a step a field runs and a sum written in place its variants, no symbols the code defines
@@ -2771,11 +2855,28 @@ async function jumpTo(n) {
   scene.node().querySelectorAll(`[data-id="${CSS.escape(target)}"]`).forEach(x => x.classList.add("selected"));
   setTimeout(() => centre(target), SETTLED);
 }
-document.getElementById("search").addEventListener("change", ev => {
+// The field in the header takes a name. It goes to what the name says, but for the next one after `askName`, which is given to
+// `take` as the block it stands for; the field asks until it has one, or is left
+const nameEl = document.getElementById("search"), GO_TO = nameEl.placeholder;
+let take = null;
+const fieldSays = (what, list, on) => { nameEl.placeholder = what; nameEl.setAttribute("list", list); nameEl.classList.toggle("asked", on); };
+const leaveName = () => { take = null; fieldSays(GO_TO, "symbols", false); };
+function askName(then) {
+  const names = document.getElementById("blocknames");
+  if (!names.children.length) for (const name of new Set([...blockNames().map(b => b.name).sort(byText), ...[...dl.children].map(o => o.value)])) names.appendChild(html("option")).value = name;
+  take = then; nameEl.value = ""; fieldSays("type a name…", "blocknames", true); nameEl.focus();
+}
+nameEl.addEventListener("change", ev => {
   const v = ev.target.value.trim(), n = D.nodes.find(x => short(x.id) === v || x.name === v);
   ev.target.value = "";
-  if (n) jumpTo(n);
+  if (!take) { if (n) jumpTo(n); return; }
+  const id = v && blockCalled(v), then = take;
+  if (!id) { if (v) fieldSays(`no block goes by ${v}`, "blocknames", true); return; }
+  if (CUT.tests.has(id)) V.tests = true;
+  leaveName(); nameEl.blur(); then(id);
 });
+nameEl.addEventListener("blur", leaveName);
+nameEl.addEventListener("keydown", ev => { if (ev.key === "Escape" && take) { ev.stopPropagation(); nameEl.blur(); leaveName(); } });
 // a view Atlas cannot draw says so where the picture would be: what went wrong, where, and the view,
 // so that the last step can be undone and the fault reported
 const faultEl = document.getElementById("fault");
@@ -2822,6 +2923,7 @@ async function render() {
   if (fitted && footHeight() !== foot && !(view === "plaat" && V.compact && V.route && !DIFF)) refit();
   relabel();
   if (selected) markSelected();
+  showChosen();
   if (D.served) { markNotes(); report(); }
 }
 // ---------- a union of two readings: A → B, how many things B added, removed and changed, and the switch ----------
@@ -3000,7 +3102,7 @@ async function redraw() {
     const data = await response.json();
     if (Object.values(data.projects)[0]?.drawn === D.drawn) return;
     const t = d3.zoomTransform(svg.node());
-    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], t: [t.x, t.y, t.k], state: viewData(), file: openedFile};
+    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], chosen: [...chosen], t: [t.x, t.y, t.k], state: viewData(), file: openedFile};
     dispose();
     // the picture's svg, and the zoom bound to it, live as long as the page: a new reading draws in the same svg, so
     // a wheel gesture the browser holds to it goes on into the new picture
@@ -3142,7 +3244,7 @@ if (D.served) {
         {key: "stats", kind: "text", text: stats.textContent, title: stats.title, hidden: stats.hidden},
         {key: "fresh", kind: "button", label: fresh.textContent, title: fresh.title, hidden: fresh.hidden},
         {key: "export", kind: "button", label: ex.textContent, title: ex.title},
-        {key: "search", kind: "search", placeholder: search.placeholder, options: [...document.querySelectorAll("#symbols option")].map(o => o.value)},
+        {key: "search", kind: "search", placeholder: search.placeholder, options: [...document.getElementById(search.getAttribute("list")).children].map(o => o.value)},
       ]};
     };
     let said = "";
