@@ -2420,7 +2420,7 @@ function crumbs() {
   if (V.outline && !outlined) { const b = folds.appendChild(html("span", "lbl why", "the flowchart: no outline of two readings")); b.title = NO_OUTLINE; }
   const {opens, closed} = outlined ? columnsThatOpen() : {opens: [], closed: []};
   if (closed.length) {
-    const b = folds.appendChild(html("button", null, closed.length === opens.length ? "open all ▸" : `open the other ${closed.length} ▸`));
+    const b = folds.appendChild(html("button", null, closed.length === opens.length ? "open all ▸" : `open the other ${closed.length === 1 ? "one" : closed.length} ▸`));
     b.title = "every column shows what stands in it"; b.onclick = again(() => closed.forEach(openOutline));
   }
   lbl("folded");
@@ -2709,9 +2709,6 @@ function legend() {
   toggle.onclick = () => { legendHelp = !legendHelp; setPref("atlas.legend.help", legendHelp ? "1" : "0"); legend(); };
   row.appendChild(toggle);
   L.appendChild(row);
-  // what is chosen stands above the legend, however high that is
-  const above = () => document.querySelector("main").style.setProperty("--foot", `${L.offsetHeight}px`);
-  above();
   if (!legendHelp) return;
   const help = html("div", "help");
   help.innerHTML = view === "outline"
@@ -2722,8 +2719,11 @@ function legend() {
     ? `<span class="k"><i style="display:inline-block;width:18px;height:10px;border:1px dashed currentColor;border-radius:0"></i>external base</span><span class="k"><b style="font-family:var(--mono)">nƒ</b> methods</span>`
     : `<span class="k">node = type · arrow = functions A → B · width = how many</span><span class="k"><svg width="26" height="8"><path d="M0,4 H26" stroke="currentColor" stroke-dasharray="2 3"/></svg>has-a (fields)</span>`;
   L.appendChild(help);
-  above();
 }
+// what is chosen stands above the legend, however high that is in the width it has
+const legendHigh = new ResizeObserver(() => document.querySelector("main").style.setProperty("--foot", `${document.getElementById("legend").offsetHeight}px`));
+legendHigh.observe(document.getElementById("legend"));
+controller.signal.addEventListener("abort", () => legendHigh.disconnect());
 const dl = document.getElementById("symbols");
 // a composition is a step a field runs and a sum written in place its variants, no symbols the code defines
 for (const n of OWN) if (n.kind !== "external" && n.kind !== "method" && n.kind !== "composition" && !sumVariants(n.id)) { const o = document.createElement("option"); o.value = short(n.id); dl.appendChild(o); }
@@ -3033,9 +3033,10 @@ function markNotes() {
       const mid = line.getPointAtLength(line.getTotalLength() / 2);
       [parent, x, y] = [line.parentNode, mid.x, mid.y];
     } else {
-      const box = scene.node().querySelector(`[data-id="${CSS.escape(at)}"]`);
-      if (!box) continue;
-      [parent, x, y] = [box, 0, 0];
+      const boxes = scene.node().querySelectorAll(`[data-id="${CSS.escape(at)}"]`), outlined = view === "outline";
+      if (!boxes.length) continue;
+      // in the outline the corner is where a block is chosen (`pickMark`): the ring stands beside that mark, over the frame of an opened one
+      [parent, x, y] = [boxes[outlined ? boxes.length - 1 : 0], outlined ? 25 : 0, 0];
     }
     const waiting = ns.filter(n => n.state !== "resolved");
     const state = !waiting.length ? "resolved" : waiting.every(n => n.state === "seen") ? "seen" : "open";
@@ -3185,7 +3186,7 @@ if (D.served) {
   if (resume) back = resume;
   if (back) showTab(back.view);
   // the page follows the code, a moment after the server has drawn it; not while the reader writes a
-  // note or a symbol to jump to, when the header says that the code changed instead
+  // note or a name, when the header says that the code changed instead
   const fresh = html("a", "histlink"), readState = document.getElementById("readstate"); fresh.id = "fresh"; fresh.hidden = true;
   fresh.onclick = redraw;
   every(async () => {
