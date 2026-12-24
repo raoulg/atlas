@@ -424,14 +424,16 @@ fn file(path: &str, text: &str) -> (String, String) {
 }
 
 /// A module of a folder that has a library's name is that module to every file of the folder, and to the files that only reach
-/// it through another, also where such a file needs the search path for another name: the program says what it says where the
-/// module has a name of its own.
+/// it through another, also where such a file needs the search path for another name, and where the folder is a package that the
+/// search path holds: the program says what it says where the module has a name of its own.
 #[test]
 fn a_module_with_a_librarys_name_is_the_one_beside_it() {
-    for paths in [vec![], vec!["one", "two", "shared"], vec!["shared", "two", "one"]] {
+    let (written, turned) = (vec!["one", "two", "shared"], vec!["shared", "two", "one"]);
+    for (paths, marked) in [(vec![], false), (written.clone(), false), (turned.clone(), false), (written, true), (turned, true)] {
         let named = |name: &str| {
             let mut files = vec![manifest(&paths), file("shared/harness.py", HARNESS)];
             for d in ["one", "two"] {
+                files.extend(marked.then(|| file(&format!("{d}/__init__.py"), "")));
                 let made = format!("from {name} import Window, window\n\n\ndef made() -> Window:\n    return window(1)\n");
                 files.push(file(&format!("{d}/{name}.py"), WINDOWING));
                 files.push(file(&format!("{d}/frames.py"), &made));
@@ -444,7 +446,7 @@ fn a_module_with_a_librarys_name_is_the_one_beside_it() {
         let own: BTreeSet<String> = said(&own).iter().map(|s| s.replace("shutters", "calendar")).collect();
         assert!(own.contains("one.run -Calls-> one.calendar.Window.width"), "{own:#?}");
         assert_eq!(own.contains("one.run -Calls-> shared.harness.Harness.fit"), !paths.is_empty(), "{own:#?}");
-        assert_eq!(said(&library), own, "{paths:?}");
+        assert_eq!(said(&library), own, "{paths:?} {marked}");
     }
 }
 

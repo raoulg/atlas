@@ -1938,13 +1938,16 @@ another, and the first that holds the whole name answers (a `shop` without a `ca
    the path where a script in it runs (`one` for `one/lib/core.py`, which `one/run.py` imports);
 4. what the configuration adds, which tells a type checker where to look and puts nothing on the path of a script.
 
+The configuration writes one list for every file, so its order says nothing of the file that imports, and among its folders too
+the nearest goes first: those above the file, from the nearest up, and then the others in the order they are written.
+
 One statement names one package: what `from shop import cart` takes is asked of the `shop` that was found, and `import
 shop.cart` binds the `shop` that holds the `cart`.
 
 A name a library has is asked of one path, the project's with the home before it (the home, what the configuration adds, the
 project's own roots), and then of the library. It is not asked of the folders in 3: one is on the path only where a script in
-it runs, so an `app/logging.py` is no reason to take `import logging` from the standard library. And a module the interpreter
-holds before any script runs (`sys`, `types`) is named by no file.
+it runs, so an `app/logging.py` is no reason to take `import logging` from the standard library, unless the project itself puts
+`app` on the path. And a module the interpreter holds before any script runs (`sys`, `types`) is named by no file.
 
 *TypeScript.* A relative import is settled by the file's own folder; an alias (`@/utils`) by the nearest configuration above
 the file. A configuration has the aliases it writes, else those of the ones it `extends`, the last before the first, each

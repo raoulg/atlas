@@ -3,6 +3,7 @@
 //! Any other is asked first of the file's home, the nearest folder above it that is no package, and what no folder of the
 //! project holds is a library's.
 
+use std::cmp::Reverse;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -201,9 +202,12 @@ impl Folders {
             }
             return self.within(&[(package.to_path_buf(), home)], parts);
         }
+        // what is configured above the file goes first, the nearest before the others, and the rest in the order it is written
+        let mut added = self.path.added.clone();
+        added.sort_by_key(|d| Reverse(file.starts_with(d).then(|| d.components().count())));
         let (top, _) = parts.split_first()?;
         if library(top) {
-            let asked: Vec<PathBuf> = std::iter::once(home).chain(self.path.added.iter().chain(&self.path.roots).cloned()).collect();
+            let asked: Vec<PathBuf> = std::iter::once(home).chain(added).chain(self.path.roots.iter().cloned()).collect();
             // the library's module goes before a folder that only shares its name, and before a file where the interpreter has it already
             let held = asked.iter().find(|d| self.module(d, top).is_some()).is_some_and(|d| !loaded(top, d));
             return held.then(|| self.on_path(asked, parts))?;
@@ -213,7 +217,7 @@ impl Folders {
         let above: Vec<PathBuf> = self.above(file).map(Path::to_path_buf).collect();
         let own: Vec<PathBuf> = self.path.roots.iter().filter(|d| !above.contains(d)).chain(&self.path.installed).cloned().collect();
         let paths = [std::iter::once(home).chain(own.iter().cloned()).collect(), own].into_iter();
-        let paths = paths.chain(above.into_iter().map(|d| vec![d])).chain([self.path.added.clone()]);
+        let paths = paths.chain(above.into_iter().map(|d| vec![d])).chain([added]);
         paths.into_iter().find_map(|path| self.on_path(path, parts))
     }
 
@@ -293,24 +297,27 @@ mod tests {
     fn the_first_place_in_the_order_that_holds_a_name_is_what_it_names() {
         for (file, name, order) in [
             // a file in a package: its home, the project's own roots beside it, its own folder, the root, what is configured
-            ("one/pkg/run.py", "m", vec!["one", "src", "kit", "one/pkg", "", "extra"]),
-            // a script in a folder that is no package, which is its home, and one deeper than it
-            ("one/run.py", "m", vec!["one", "src", "kit", "", "extra"]),
+            ("src/pkg/run.py", "m", vec!["src", "kit", "src/pkg", "", "extra", "one", "one/deep"]),
+            ("one/pkg/run.py", "m", vec!["one", "src", "kit", "one/pkg", "", "extra", "one/deep"]),
+            // a script in a folder that is no package, which is its home, and others deeper than it
+            ("one/run.py", "m", vec!["one", "src", "kit", "", "extra", "one/deep"]),
             ("one/deep/run.py", "m", vec!["one/deep", "src", "kit", "one", "", "extra"]),
-            // a file in one of the project's own roots, which is above it
-            ("src/pkg/run.py", "m", vec!["src", "kit", "src/pkg", "", "extra"]),
+            ("one/deep/er/run.py", "m", vec!["one/deep/er", "src", "kit", "one/deep", "one", "", "extra"]),
             // a file below a folder the environment names, which is on its path as on any other
-            ("kit/deep/run.py", "m", vec!["kit/deep", "src", "kit", "", "extra"]),
-            ("kit/deep/er/run.py", "m", vec!["kit/deep/er", "src", "kit", "kit/deep", "", "extra"]),
+            ("kit/deep/run.py", "m", vec!["kit/deep", "src", "kit", "", "extra", "one", "one/deep"]),
+            ("kit/deep/er/run.py", "m", vec!["kit/deep/er", "src", "kit", "kit/deep", "", "extra", "one", "one/deep"]),
             // a notebook, whose home is its own folder, a package or not
-            ("one/pkg/book.ipynb", "m", vec!["one/pkg", "src", "kit", "one", "", "extra"]),
-            // a library's name: the home and then what is before the libraries on the search path, and no other folder above
-            ("one/pkg/run.py", "random", vec!["one", "extra", "", "src"]),
-            ("one/pkg/book.ipynb", "random", vec!["one/pkg", "extra", "", "src"]),
+            ("one/pkg/book.ipynb", "m", vec!["one/pkg", "src", "kit", "one", "", "extra", "one/deep"]),
+            // a library's name: the home, what is configured, of which the folders above the file go first and the nearest of them
+            // before the others, and the project's own roots; and no other folder above it
+            ("one/pkg/run.py", "random", vec!["one", "extra", "one/deep", "", "src"]),
+            ("one/pkg/book.ipynb", "random", vec!["one/pkg", "one", "extra", "one/deep", "", "src"]),
+            ("one/deep/er/run.py", "random", vec!["one/deep/er", "one/deep", "one", "extra", "", "src"]),
+            ("kit/deep/er/run.py", "random", vec!["kit/deep/er", "extra", "one", "one/deep", "", "src"]),
             // the interpreter has it before any folder is asked
             ("one/pkg/run.py", "sys", vec![]),
         ] {
-            let places = ["", "one", "one/pkg", "one/deep", "src", "src/pkg", "kit", "kit/deep", "kit/deep/er", "extra"];
+            let places = ["", "one", "one/pkg", "one/deep", "one/deep/er", "src", "src/pkg", "kit", "kit/deep", "kit/deep/er", "extra"];
             for present in 0..1 << places.len() {
                 let held: Vec<String> = (0..places.len())
                     .filter(|i| present >> i & 1 == 1)
@@ -318,7 +325,7 @@ mod tests {
                     .collect();
                 let mut files: Vec<&str> = held.iter().map(String::as_str).collect();
                 files.extend([file, "one/pkg/__init__.py", "src/pkg/__init__.py"]);
-                let f = folders(&files, &["extra"], &[]);
+                let f = folders(&files, &["extra", "one", "one/deep"], &[]);
                 let first = order.iter().map(|d| Path::new(d).join(format!("{name}.py"))).find(|m| files.iter().any(|f| Path::new(f) == m));
                 assert_eq!(named(&f, file, name), first, "{name} in {file}, with {held:?}");
             }
