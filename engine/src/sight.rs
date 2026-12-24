@@ -41,6 +41,7 @@ pub struct Sight {
     /// What is in focus: a package by its id, a class or a base class by its block (`cls:…`, `fam:…`). A package that is no
     /// block of the picture (a part's own package) names the blocks it is made of, and so does a part by its id, `part:shop`.
     /// A package's own module (`pkg$`) that holds no code is a block of the outline, and in the flowchart the package around it.
+    /// The outline of one name is of what stands in it; the blocks of several names stand beside one another.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub focus: BTreeSet<String>,
     /// The overview keeps the test code. Without it, the overview is the fiber of the code that is no

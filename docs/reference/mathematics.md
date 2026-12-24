@@ -2240,7 +2240,7 @@ blocks use one another. So the outline is drawn of one reading, and a comparison
 function of the view and of the data (`drawnAs`): of a comparison it is the flowchart of the place, also where the view asks for
 the outline. The view keeps what was asked, so the outline is back when the comparison is gone, and the page says why it draws the
 one for the other.
-*Where a block is asked for.* A person chooses blocks in the picture or by their names, and a name stands for the block that has it, a
+*Choosing.* A person chooses blocks in the picture or by their names, and a name stands for the block that has it, a
 function's for the block it is written in. The choice is a mark on the picture, as a pin is, and no part of what the picture is a
 function of; what is asked for with it, the blocks in focus, is.
 

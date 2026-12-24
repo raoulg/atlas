@@ -10,8 +10,8 @@ of them now show something else.
 The pictures are views of two subjects, drawn in the installed Chrome:
 
 - the sunspots pipeline, written in Python, Rust and TypeScript (the pages and pictures of
-  `docs/showcase`), and the outline the page of its Python version opens on, in the light and the
-  dark theme (the README and the guide);
+  `docs/showcase`), and of its Python version, in the light and the dark theme, the outline the page
+  opens on (the README and the guide) and three of its modules beside one another (the guide);
 - Atlas itself, its `analyze` route, in the light and the dark theme (the guide's flowchart).
 
 Every page and picture is written into `docs/`; the pictures the tour shows are drawn in the light
@@ -255,6 +255,8 @@ def main(atlas):
         pipeline(ctx, dark, atlas, out, drawn)
         smoothing(ctx, dark, atlas, out, drawn)
         whole_page(browser, atlas, out, drawn, 'outline', ROOT / 'engine/tests/pairs/pipeline/python-clean', None, 780)
+        beside = {'outline': True, 'focus': ['sunspots.cli', 'sunspots.plot', 'sunspots.series'], 'open': {'units': ['sunspots.plot']}}
+        whole_page(browser, atlas, out, drawn, 'beside', ROOT / 'engine/tests/pairs/pipeline/python-clean', beside, 700)
         # Atlas's own route that reads a repository
         whole_page(browser, atlas, out, drawn, 'flowchart', ROOT, {'route': 'atlas-engine.analyze'}, 560)
         browser.close()

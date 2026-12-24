@@ -394,7 +394,7 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
 
 /// A folder and the name of its code are one place, so they have one outline (mathematics.md, "One fine plan, every picture its
 /// image", the focus): for every package of every program whose files hold no other code, the outline its folder opens on has the
-/// blocks and the lines of the one with its name in focus.
+/// blocks and the lines of the one with its name in focus, and sets them beside one another where that one does.
 #[test]
 fn a_folder_and_the_name_of_its_code_have_one_outline() {
     let (mut asked, mut whose): (Vec<(&Graph, Vec<Value>)>, Vec<Vec<String>>) = (vec![], vec![]);
@@ -422,7 +422,7 @@ fn a_folder_and_the_name_of_its_code_have_one_outline() {
     for (((name, _), of), answers) in graphs().iter().zip(&whose).zip(drawn(&asked)) {
         for (package, pair) in of.iter().zip(answers.chunks(2)) {
             several += usize::from(pair[0]["frames"][0]["names"].as_object().is_some_and(|names| names.len() > 1));
-            if ["blocks", "lines"].iter().any(|k| pair[0][k] != pair[1][k]) {
+            if ["blocks", "lines", "beside"].iter().any(|k| pair[0][k] != pair[1][k]) {
                 let blocks = |page: &Value| page["blocks"].as_object().map(|b| b.keys().cloned().collect::<Vec<_>>());
                 faults.push(format!("{name}: the folder of {package} has {:?}, its name {:?}", blocks(&pair[0]), blocks(&pair[1])));
             }

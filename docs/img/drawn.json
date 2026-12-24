@@ -1297,6 +1297,68 @@
    ]
   ]
  },
+ "beside": {
+  "nodes": [
+   [
+    "cls:sunspots.plot.Plot",
+    "Plotused 2 times \u00b7 2 of 3 functions used from outside2 / 3A figure drawn from a frame and saved as an image.PlotPlot 2File(figures/sunspots.png)figures/sunspots.png"
+   ],
+   [
+    "cls:sunspots.plot.Trend",
+    "Trendused 1 time \u00b7 0 of 1 function used from outside1 useThe monthly means as a thin line, with their smoothedmean over them.TrendTrend 1"
+   ],
+   [
+    "rest:below",
+    "the restdownload \u00b7 settings"
+   ],
+   [
+    "unit:sunspots.cli",
+    "cliAtlas follows no use of it \u00b7 0 of 1 function used from outside0 / 1The command line: a run names the source and thefiles, and hands them down.1 command"
+   ],
+   [
+    "unit:sunspots.plot",
+    ""
+   ],
+   [
+    "unit:sunspots.plot",
+    "\u25be plot"
+   ],
+   [
+    "unit:sunspots.plot$",
+    "plot itselfFigures of a sunspot series: each kind of plot draws afigure, and every plot saves one."
+   ],
+   [
+    "unit:sunspots.series",
+    "seriesused 2 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 1\nsmooth 1File(data/raw/sunspots.csv)data/raw/sunspots.csv"
+   ]
+  ],
+  "edges": [
+   [
+    "cls:sunspots.plot.Trend",
+    "cls:sunspots.plot.Plot"
+   ],
+   [
+    "unit:sunspots.cli",
+    "rest:below"
+   ],
+   [
+    "unit:sunspots.cli",
+    "unit:sunspots.plot"
+   ],
+   [
+    "unit:sunspots.cli",
+    "unit:sunspots.series"
+   ],
+   [
+    "unit:sunspots.plot",
+    "rest:below"
+   ],
+   [
+    "unit:sunspots.series",
+    "rest:below"
+   ]
+  ]
+ },
  "flowchart": {
   "nodes": [
    [

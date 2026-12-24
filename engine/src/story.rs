@@ -135,9 +135,10 @@ impl<'g> Starts<'g> {
     }
 
     /// The outline of the folder whose files `inside` holds: of the program where it holds all of it or no code, of a part where
-    /// it holds all of that one, else of the coarsest blocks that lie wholly inside it, with the rest of the program around
-    /// them. It is the place the flowchart of the folder is a focus on, so that going from the one to the other keeps the place:
-    /// the blocks are those the flowchart draws there, and beside them the own module of a package in which a use ends.
+    /// it holds all of that one, of a package by its one name where it holds that package, else of the coarsest blocks that lie
+    /// wholly inside it, with the rest of the program around them. It is the place the flowchart of the folder is a focus on, so
+    /// that going from the one to the other keeps the place: the blocks are those the flowchart draws there, and beside them the
+    /// own module of a package in which a use ends.
     pub fn outline(&self, inside: &dyn Fn(&str) -> bool) -> Sight {
         let (drawn, tops) = (self.places.held(inside), &self.places.units.tops);
         let held = self.outlined.get_or_init(|| Hierarchy::of(self.g)).held(inside);
