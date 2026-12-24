@@ -841,7 +841,7 @@ impl<'a> Seen<'a> {
             }));
         }
         if !reached.is_empty() {
-            return self.imported(f, reached);
+            return None;
         }
         self.bound(f).or_else(|| self.on_library_value(f).map(Callee::Lib))
     }
@@ -1179,19 +1179,6 @@ impl<'a> Seen<'a> {
             }
             _ => true,
         }
-    }
-
-    /// What the name `f` reaches where all ty knows of its definition, `reached`, is the import that binds it: ty finds no file
-    /// for that import, and the project may hold the module it names (`imports::Folders::named`).
-    fn imported(&self, f: TsNode, reached: &[crate::pytypes::Callee]) -> Option<Callee> {
-        let by_import = |t: &Target| {
-            let Target::Here { file, at } = t else { return false };
-            let name = self.m.tree.root_node().descendant_for_byte_range(*at, *at);
-            let statement = std::iter::successors(name, |n| parent(*n)).find(|n| n.kind().ends_with("_statement"));
-            *file == crate::tree::path_str(&self.m.path) && statement.is_some_and(|s| s.kind() == "import_from_statement")
-        };
-        let held = |c: &Callee| matches!(c, Callee::Def(id) if self.store.nodes.contains_key(id));
-        self.bound(f).filter(|c| held(c) && reached.iter().all(|c| by_import(&c.target)))
     }
 
     /// What a dotted name reaches through what the module imports or defines. Where ty says nothing of the file, a name the

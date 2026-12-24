@@ -135,10 +135,6 @@ impl Form {
         if self.root {
             out.push(("windowing.py".to_string(), WINDOWING.to_string()));
         }
-        // a script in a folder with an `__init__.py` takes what stands beside it where the project has an environment
-        if self.marked {
-            out.extend(environment(""));
-        }
         for d in present {
             let mut add = |path: &str, text: &str| out.push((format!("{d}/{path}"), text.to_string()));
             let imports = IMPORTS.replace("WEEK", self.week());
@@ -236,7 +232,8 @@ fn an_import_names_what_stands_beside_it() {
 }
 
 /// Two folders that name nothing of one another say together what each says alone, and what a folder says is the same however
-/// the program is written.
+/// the program is written. A package is asked by the short name of what it holds where the project configures it; where it does
+/// not, and no file marks the package, what its files take there and call is the same still.
 #[test]
 fn two_folders_together_are_the_union_of_each_alone() {
     let (plain, forms) = (plain(), Form::every());
@@ -269,6 +266,13 @@ fn is_the_union(form: &Form, plain: &BTreeSet<String>) {
     if form.root && form.is_package() && !form.script.whole {
         return;
     }
+    let by_name = !form.is_package() || form.path.is_some();
+    if !by_name && form.marked {
+        return;
+    }
+    let used = |s: BTreeSet<String>| -> BTreeSet<String> {
+        used(s).into_iter().filter(|s| by_name || ["-Calls->", "-Instantiates->"].iter().any(|kind| s.contains(kind))).collect()
+    };
     let plain = used(plain.clone());
     for (d, alone) in form.names.iter().zip(&each) {
         let alone = used(renamed(alone, d));
@@ -571,21 +575,20 @@ fn an_import_without_an_answer_costs_only_itself() {
     assert_eq!(without, found);
 }
 
-/// A script in a package that imports its neighbour by its short name finds it, and changes nothing of what the package's other
-/// files say, which import one another relatively.
+/// A script in a package that imports its neighbour by its short name finds it where the package is configured, and changes
+/// nothing of what the package's other files say, which import one another relatively.
 #[test]
 fn a_script_in_a_package_changes_nothing_of_the_package() {
     for (d, marked) in [("one", false), ("one", true), ("1_one", false), ("1_one", true)] {
         let with = |script: bool| {
             let mut files = vec![
-                manifest(&[]),
+                manifest(&[d, &format!("{d}/exercises")]),
                 file(&format!("{d}/exercises/__init__.py"), ""),
                 file(&format!("{d}/exercises/harness.py"), HARNESS),
                 file(&format!("{d}/exercises/study.py"), &STUDY.replace("HARNESS", ".harness")),
                 file(&format!("{d}/run.py"), "from exercises.study import study\n\nstudy().twice(1)\n"),
             ];
             files.extend(marked.then(|| file(&format!("{d}/__init__.py"), "")));
-            files.extend(environment(""));
             let own = "from harness import harness\n\nharness().fit(1)\n";
             files.extend(script.then(|| file(&format!("{d}/exercises/own.py"), own)));
             said(&read(&files))
@@ -758,39 +761,87 @@ fn a_name_is_a_librarys_before_it_is_one_of_a_folder_above() {
     }
 }
 
-/// What a program says without its environment is among what it says with it: a module or a package named after a library, in a
-/// folder with an `__init__.py`, is not taken for the library where nothing says that there is one. Neither by itself, which
-/// imports the library, a part of it or nothing, nor by a file beside it that imports the library.
+/// What a program says without its environment is among what it says with it, and with an environment that lacks the library it
+/// says the same as without: a module or a package named after a library, in a folder with an `__init__.py` or without, is not
+/// taken for the library where nothing says that there is one. Neither by itself, which imports the library, a part of it or
+/// nothing, nor by a file beside it that imports the library.
 #[test]
 fn a_program_says_no_more_without_its_environment() {
     for (import, thing) in [("import kit", "kit.thing"), ("import kit.things", "kit.things.thing"), ("from kit import thing", "thing")] {
         let uses = |import: &str, gives: &str| format!("{import}\n\n\nclass Box:\n    def open(self) -> int:\n        return {gives}\n");
         let box_of = "\n\ndef box() -> Box:\n    return Box()\n";
         for own in [uses(import, &format!("{thing}().size()")), uses("", "1")] {
-            for module in ["kit.py", "kit/box.py"] {
+            for (module, marked) in [("kit.py", true), ("kit/box.py", true), ("kit.py", false), ("kit/box.py", false)] {
                 let mut files = vec![
-                    file("app/clients/__init__.py", ""),
                     file(&format!("app/clients/{module}"), &(own.clone() + box_of)),
                     file("app/clients/weather.py", &uses(import, &format!("{thing}().size()"))),
                     file("app/main.py", "from clients.kit import box\nfrom clients.weather import Box\n\nbox().open()\nBox().open()\n"),
                 ];
                 files.extend((module != "kit.py").then(|| file("app/clients/kit/__init__.py", "from .box import box\n")));
+                files.extend(marked.then(|| file("app/clients/__init__.py", "")));
                 let manifest = file("app/pyproject.toml", "[project]\nname = \"app\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n");
-                let without = said(&read_at("app", &[vec![manifest], files.clone()].concat()));
+                files.insert(0, manifest);
+                let without = said(&read_at("app", &files));
+                assert_eq!(said(&read_at("app", &[&environment("app/")[..], &files].concat())), without, "{import} {module} {marked}");
                 let with = said(&with_kit(SITE, files));
                 assert!(with.contains("clients.weather.Box.open -Calls-> kit.things.thing"), "{import} {module}: {with:#?}");
                 assert!(without.contains("_root.main -Calls-> clients.weather.Box.open"), "{import} {module}: {without:#?}");
                 let more: Vec<&String> = without.difference(&with).collect();
-                assert!(more.is_empty(), "{import} {module}: {more:#?}\n{own}");
+                assert!(more.is_empty(), "{import} {module} {marked}: {more:#?}\n{own}");
             }
         }
     }
 }
 
-/// Where no library has the name of a script's neighbour, in a folder with an `__init__.py`, the environment brings it, and so
-/// does a configuration that names the folder. With neither, the script says all but what it does with the neighbour.
+/// Where the environment lacks a library, or is not there, what a file says that imports the library is the same whether a module
+/// or a package beside it has the library's name or another: the names it calls the library by, and the places the library brings.
 #[test]
-fn a_script_in_a_package_has_its_neighbour_by_the_environment_or_the_configuration() {
+fn a_module_with_a_librarys_name_changes_nothing_of_who_imports_the_library() {
+    for (import, get) in [
+        ("import requests", "requests.get"),
+        ("import requests.api", "requests.api.get"),
+        ("from requests import get", "get"),
+        ("from requests import Response, get", "get"),
+    ] {
+        let gives = if import.contains("Response") { "Response" } else { "object" };
+        let weather = format!("{import}\n\n\ndef weather() -> {gives}:\n    return {get}(\"https://example.org/weather\")\n");
+        for (module, marked) in [("NAME.py", true), ("NAME/own.py", true), ("NAME.py", false), ("NAME/own.py", false)] {
+            let own = [("import requests\n", false), ("import requests\n", true), ("from requests import get\n", false), ("", false)];
+            for (own, installed) in own {
+                let named = |name: &str| {
+                    let mut files = vec![
+                        manifest(&[]),
+                        file(
+                            &format!("clients/{}", module.replace("NAME", name)),
+                            &format!("{own}\n\ndef fetch() -> int:\n    return 1\n"),
+                        ),
+                        file("clients/weather.py", &weather),
+                        file(
+                            "main.py",
+                            &format!("from clients.{name} import fetch\nfrom clients.weather import weather\n\nfetch()\nweather()\n"),
+                        ),
+                    ];
+                    files.extend((module != "NAME.py").then(|| file(&format!("clients/{name}/__init__.py"), "from .own import fetch\n")));
+                    files.extend(installed.then(|| environment("")).into_iter().flatten());
+                    files.extend(marked.then(|| file("clients/__init__.py", "")));
+                    let g = read(&files);
+                    let mut says: BTreeSet<String> = said(&g).into_iter().filter(|s| s.starts_with("clients.weather")).collect();
+                    let places = g.node("clients.weather.weather").unwrap().touches.iter();
+                    says.extend(places.map(|t| format!("{} {}", t.kind_name(), t.artifact)));
+                    says
+                };
+                let other = named("courier");
+                assert!(other.iter().any(|s| s.ends_with(" example.org")), "{import}: {other:#?}");
+                assert_eq!(named("requests"), other, "{import} {module} {marked} {installed} {own}");
+            }
+        }
+    }
+}
+
+/// A script in a folder with an `__init__.py` finds a file beside it by its short name where the configuration names the folder.
+/// Where it does not, the script says all but what it does with that file, with an environment that lacks the name or without one.
+#[test]
+fn a_script_in_a_package_has_its_neighbour_by_the_configuration() {
     let run = "from windowing import window\n\n\nclass Own:\n    def go(self) -> int:\n        return 1\n\n\n\
                def own() -> Own:\n    return Own()\n\n\nown().go()\nwindow(1).width()\n";
     for d in ["one", "1_one"] {
@@ -807,13 +858,14 @@ fn a_script_in_a_package_has_its_neighbour_by_the_environment_or_the_configurati
             files.extend(installed.then(|| environment("")).into_iter().flatten());
             said(&read(&files))
         };
-        let installed = with(&[], true);
-        assert!(installed.contains(&format!("{d}.run -Calls-> {d}.windowing.Window.width")), "{installed:#?}");
-        assert_eq!(with(&[d], false), installed, "{d}");
+        let configured = with(&[d], false);
+        assert!(configured.contains(&format!("{d}.run -Calls-> {d}.windowing.Window.width")), "{configured:#?}");
         let (neighbour, others): (BTreeSet<String>, BTreeSet<String>) =
-            installed.into_iter().partition(|s| s.starts_with(&format!("{d}.run -")) && s.contains(&format!("> {d}.windowing")));
+            configured.into_iter().partition(|s| s.starts_with(&format!("{d}.run -")) && s.contains(&format!("> {d}.windowing")));
         assert!(!neighbour.is_empty() && others.contains(&format!("{d}.run -Calls-> {d}.run.Own.go")), "{others:#?}");
-        assert_eq!(with(&[], false), others, "{d}");
+        for installed in [true, false] {
+            assert_eq!(with(&[], installed), others, "{d} {installed}");
+        }
     }
 }
 
@@ -856,7 +908,8 @@ fn a_folder_is_on_the_path_whichever_way_the_project_says_it() {
     for kit in ["libs/kit", "my-libs/kit"] {
         for root in [false, true] {
             let project = |installed: bool| {
-                let run = "from windowing import window\nfrom thing import harness\n\nwindow(1).width()\nharness().fit(1)\n";
+                let run = "from windowing import window\nfrom thing import harness\nfrom thing.harness import Harness\n\n\n\
+                           class Own(Harness):\n    pass\n\n\nwindow(1).width()\nharness().fit(1)\n";
                 let named = if installed { String::new() } else { format!("\n[tool.ty.environment]\nextra-paths = [\"{kit}\"]\n") };
                 let mut files = vec![
                     file("pyproject.toml", &format!("[project]\nname = \"a\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n{named}")),

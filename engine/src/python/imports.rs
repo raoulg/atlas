@@ -1,8 +1,8 @@
 //! Which file an import of a Python file names: a function of the file and the name
 //! (`docs/reference/mathematics.md`, "An import names a file"). A relative import is settled by the folder the file stands in.
 //! Any other is asked first of the file's home, the nearest folder above it that is no package. A name a library has is asked of
-//! the project's search path besides, and then of the library; any other of the folders above the file too, and what no folder of
-//! the project holds is a library's.
+//! the project's search path besides, and then of the library; any other of the folders above the file too, but for a package off
+//! that path, and what no folder of the project holds is a library's.
 
 use std::cmp::Reverse;
 use std::collections::HashSet;
@@ -84,8 +84,6 @@ pub(crate) struct SearchPath {
     /// Its folders that the environment names, as for a package of it that is installed to be edited: they are on the path of
     /// every file, after the libraries.
     pub(crate) installed: Vec<PathBuf>,
-    /// Whether the project has an environment, which says what names a library has.
-    pub(crate) environment: bool,
 }
 
 /// Whether `file` is a notebook, which runs and which no file imports.
@@ -152,10 +150,16 @@ impl Folders {
         self.package(folder).is_some()
     }
 
-    /// Whether a file below `folder` asks it for a name that is not known to be a library's. Where no environment says what names a
-    /// library has, one with an `__init__.py` is asked only where it is on the project's search path.
+    /// Whether `folder` is on the search path of the project, so that what it holds is the project's by its name alone.
+    pub(crate) fn is_on_path(&self, folder: &Path) -> bool {
+        let SearchPath { added, roots, installed } = &self.path;
+        [added, roots, installed].into_iter().flatten().any(|d| d == folder)
+    }
+
+    /// Whether a file below `folder` asks it for a name: the files of a folder with an `__init__.py` are asked for by the name of
+    /// the package, so there it is where the folder is on the search path.
     pub(crate) fn is_asked(&self, folder: &Path) -> bool {
-        self.path.environment || !self.is_marked(folder) || self.path.added.iter().chain(&self.path.roots).any(|d| d == folder)
+        self.is_on_path(folder) || !self.is_marked(folder)
     }
 
     /// The folders above `file`, from its own up to and with the project's root.
@@ -285,12 +289,7 @@ mod tests {
     /// own roots, itself and `src`, and `read` for the files that import.
     fn folders(files: &[&str], added: &[&str], read: &[(&str, &[&str])]) -> Folders {
         let at = |p: &str| if p.is_empty() { PathBuf::from("/p") } else { Path::new("/p").join(p) };
-        let path = SearchPath {
-            added: added.iter().map(|d| at(d)).collect(),
-            roots: vec![at(""), at("src")],
-            installed: vec![at("kit")],
-            environment: true,
-        };
+        let path = SearchPath { added: added.iter().map(|d| at(d)).collect(), roots: vec![at(""), at("src")], installed: vec![at("kit")] };
         let read: Vec<(PathBuf, Vec<Import>)> =
             read.iter().map(|(f, imports)| (at(f), imports.iter().map(|i| import(i)).collect())).collect();
         Folders::new(at(""), files.iter().map(|f| at(f)).chain(read.iter().map(|(f, _)| f.clone())), path, &read, &library)
@@ -309,10 +308,10 @@ mod tests {
     /// The rule in its order: of whichever of the places hold a module of a name, the first in the order is the one it names.
     #[test]
     fn the_first_place_in_the_order_that_holds_a_name_is_what_it_names() {
-        for ((file, name, order), environment) in [
-            // a file in a package: its home, the project's own roots beside it, its own folder, the root, what is configured
-            ("src/pkg/run.py", "m", vec!["src", "kit", "src/pkg", "", "extra", "one", "one/deep"]),
-            ("one/pkg/run.py", "m", vec!["one", "src", "kit", "one/pkg", "", "extra", "one/deep"]),
+        for (file, name, order) in [
+            // a file in a package: its home, the project's own roots beside it, the root, what is configured
+            ("src/pkg/run.py", "m", vec!["src", "kit", "", "extra", "one", "one/deep"]),
+            ("one/pkg/run.py", "m", vec!["one", "src", "kit", "", "extra", "one/deep"]),
             // a script in a folder that is no package, which is its home, and others deeper than it
             ("one/run.py", "m", vec!["one", "src", "kit", "", "extra", "one/deep"]),
             ("one/deep/run.py", "m", vec!["one/deep", "src", "kit", "one", "", "extra"]),
@@ -330,14 +329,7 @@ mod tests {
             ("kit/deep/er/run.py", "random", vec!["kit/deep/er", "extra", "one", "one/deep", "", "src"]),
             // the interpreter has it before any folder is asked
             ("one/pkg/run.py", "sys", vec![]),
-        ]
-        .into_iter()
-        .flat_map(|row| [(row.clone(), true), (row, false)])
-        {
-            // where no environment says what a library has, a folder that holds the file of a package is asked where it is the
-            // home or on the project's search path
-            let order: Vec<&str> =
-                order.iter().copied().filter(|d| environment || *d == order[0] || !["one/pkg", "src/pkg"].contains(d)).collect();
+        ] {
             let places = ["", "one", "one/pkg", "one/deep", "one/deep/er", "src", "src/pkg", "kit", "kit/deep", "kit/deep/er", "extra"];
             for present in 0..1 << places.len() {
                 let held: Vec<String> = (0..places.len())
@@ -346,8 +338,7 @@ mod tests {
                     .collect();
                 let mut files: Vec<&str> = held.iter().map(String::as_str).collect();
                 files.extend([file, "__init__.py", "one/pkg/__init__.py", "src/pkg/__init__.py"]);
-                let mut f = folders(&files, &["extra", "one", "one/deep"], &[]);
-                f.path.environment = environment;
+                let f = folders(&files, &["extra", "one", "one/deep"], &[]);
                 let first = order.iter().map(|d| Path::new(d).join(format!("{name}.py"))).find(|m| files.iter().any(|f| Path::new(f) == m));
                 assert_eq!(named(&f, file, name), first, "{name} in {file}, with {held:?}");
             }

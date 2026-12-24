@@ -46,7 +46,8 @@ use ty_python_semantic::lint::{LintRegistry, LintSource, RuleSelection};
 use ty_python_semantic::types::{Type, TypeDefinition, TypeDetail};
 use ty_python_semantic::{
     check_file_unwrap, default_lint_registry, definitions_for_attribute, definitions_for_name, AnalysisSettings, Db, HasType,
-    ImportAliasResolution, PythonEnvironment, PythonVersionSource, PythonVersionWithSource, SemanticModel, SysPrefixPathOrigin,
+    ImportAliasResolution, PythonEnvironment, PythonVersionSource, PythonVersionWithSource, ResolvedDefinition, SemanticModel,
+    SysPrefixPathOrigin,
 };
 
 use crate::cache::{Cache, Check, Imports};
@@ -1729,7 +1730,9 @@ impl<'db> Reader<'_, 'db> {
             ast::Expr::Attribute(a) => definitions_for_attribute(self.model, a),
             _ => vec![],
         };
-        out.named = names.iter().map(|d| self.place(d.focus_range(self.db))).collect();
+        // an import defines nothing: where ty goes no further than one, it finds no file for what it names
+        let is_import = |d: &ResolvedDefinition| d.definition().is_some_and(|d| d.kind(self.db).is_import());
+        out.named = names.iter().filter(|d| !is_import(d)).map(|d| self.place(d.focus_range(self.db))).collect();
         if matches!(ty, Type::NominalInstance(_)) {
             out.instance = self.place_of(ty);
             out.runs = self.runs_on_call(ty);

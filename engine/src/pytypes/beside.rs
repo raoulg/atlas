@@ -36,7 +36,7 @@ impl Importing {
 pub(super) struct Beside {
     /// The search path most files are read with.
     pub(super) search: SearchPathSettings,
-    /// The file each import names, both by their keys, by its dotted name.
+    /// The file of the project each import is known to name, both by their keys, by its dotted name.
     pub(super) imports: HashMap<String, HashMap<String, String>>,
     /// The files no search path is right for, by their keys.
     pub(super) untyped: HashSet<String>,
@@ -133,8 +133,12 @@ impl TyDb {
         let imports = files
             .iter()
             .map(|f| {
+                // what a folder above the file holds may be a library's name too: it is the project's where ty finds the
+                // definition of what the file takes there
+                let home = paths.folders.home(&f.path);
+                let known = |named: &&Named| named.from == home || paths.folders.is_on_path(&named.from);
                 let absolute = f.names.iter().filter(|(import, _)| import.level == 0);
-                let named = absolute.filter_map(|(import, named)| Some((import.name.clone(), keyed_as(&named.as_ref()?.file))));
+                let named = absolute.filter_map(|(import, n)| Some((import.name.clone(), keyed_as(&n.as_ref().filter(known)?.file))));
                 (keyed_as(&f.path), named.collect())
             })
             .collect();
@@ -158,7 +162,7 @@ impl<'d> Paths<'d> {
         let library = |name: &str| libraries.contains_key(name);
         let each = |places: &[SystemPathBuf]| places.iter().map(|p| path_clean::clean(p.as_std_path())).collect();
         let (added, roots) = (each(&setup.search.extra_paths), each(&setup.search.src_roots));
-        let path = SearchPath { added, roots, installed: each(&setup.editable), environment: setup.environment };
+        let path = SearchPath { added, roots, installed: each(&setup.editable) };
         let (mut read, mut imports) = (vec![], vec![]);
         for (file, path) in own.iter().filter_map(|p| Some((db.file(p)?, p.as_std_path().to_path_buf()))) {
             let parsed = parsed_module(db, db.program_file(file).python_file(db)).load(db);
@@ -385,7 +389,7 @@ mod tests {
         installed: bool,
         /// Whether the root holds a module of the name each folder has.
         root: bool,
-        /// Whether the folders hold an `__init__.py`, in a project with an environment.
+        /// Whether the folders hold an `__init__.py`.
         marked: bool,
         /// Whether what stands beside a file is imported relatively, and by its short name where that fails.
         either: bool,
@@ -416,9 +420,8 @@ mod tests {
             files.extend(self.root.then(|| ("utils.py".to_string(), String::new())));
             let site = if cfg!(windows) { "Lib/site-packages" } else { "lib/python3.13/site-packages" };
             let home = "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n";
-            let installed = if self.installed { "ROOT\nROOT/libs/kit\n" } else { "" };
-            for (path, text) in [("pyvenv.cfg", home), (&format!("{site}/_course.pth"), installed)] {
-                files.extend((self.installed || self.marked).then(|| (format!(".venv/{path}"), text.to_string())));
+            for (path, text) in [("pyvenv.cfg", home), (&format!("{site}/_course.pth"), "ROOT\nROOT/libs/kit\n")] {
+                files.extend(self.installed.then(|| (format!(".venv/{path}"), text.to_string())));
             }
             files.extend(self.installed.then(|| ("libs/kit/thing.py".to_string(), String::new())));
             let either = |relative: &str, short: &str| match self.either {
@@ -438,7 +441,10 @@ mod tests {
                 if !(self.installed && self.root) {
                     add("deep/again.py", "import utils\n");
                 }
-                add("book.ipynb", cell);
+                // no notebook in a package is read
+                if !self.marked {
+                    add("book.ipynb", cell);
+                }
                 add("exercises/__init__.py", "");
                 add("exercises/harness.py", "");
                 add("exercises/study.py", "from .harness import harness\n");
@@ -454,8 +460,8 @@ mod tests {
     }
 
     /// Folders that name nothing of one another are read with one search path, whatever each and the root are called, and one
-    /// more of them asks for no search path more: each is a program of ty that reads the libraries again. Without an environment
-    /// a folder that is not configured may need one of its own, and every file still has its types.
+    /// more of them asks for no search path more: each is a program of ty that reads the libraries again. But for a package off
+    /// the search path whose name no import can write, whose files have their types all the same.
     #[test]
     fn folders_that_name_nothing_of_one_another_are_read_with_one_search_path() {
         let forms = Form::every();
@@ -465,12 +471,10 @@ mod tests {
                 s.spawn(move || {
                     for form in some {
                         let [two, three] = [2, 3].map(|n| read(form.project, &form.files(&form.names[..n])));
-                        assert_eq!((three.apart, three.untyped), (0, 0), "{form:?}");
-                        assert_eq!(two, three, "{form:?}");
-                        let mut bare = form.files(&form.names);
-                        bare.retain(|(path, _)| !path.starts_with(".venv/"));
-                        let bare = read(form.project, &bare);
-                        assert_eq!((bare.untyped, form.configured && bare.apart > 0), (0, false), "{form:?} without an environment");
+                        assert_eq!(three.untyped, 0, "{form:?}");
+                        if !form.marked || form.configured || form.names[0] == "one" {
+                            assert_eq!((three.apart, two), (0, three), "{form:?}");
+                        }
                     }
                 });
             }
