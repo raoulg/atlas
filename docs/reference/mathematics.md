@@ -1963,14 +1963,17 @@ are read with the project's path without the places on it that would answer an i
 The project's root is a place like the others: it stands above every file, so ty finds it last where the path leaves it out. (ty
 looks above a file only below a place of the path, so the folder above the root then stands on it, as one that holds nothing.)
 Hence a second law: folders that name nothing of one another are read with one search path, however many there are and whatever
-each and the root are called. It holds but for a module that has a library's name, which only the path puts before the library.
+each and the root are called. Two things fall outside it, since each folder then needs a path of its own: a module that has a
+library's name, which only the path puts before the library; and, in a package with an `__init__.py` whose files import one
+another relatively, a file that has its neighbour by its short name alone, since ty counts the names of a package's files from
+one folder.
 
 A file of which an import, or an import of something it imports, is not answered so is read with a path that puts first the
 folders those names are counted from, and files that need the same folders share it; where such a path still answers a name with
-another file, with its home alone. An answer is the file the rule names or none. Of an import ty finds nothing for, the name is
-the rule's still, so what the file calls by it is known, though not what it gives. And a file for which every path answers some
-name with another file is read without its types.
-**Where.** `python/imports.rs`, the rule; `pytypes.rs`, the search paths ty reads with (`TyDb::read_beside`);
+another file, with one that puts its home first and no other folder. An answer is the file the rule names or none. Of an import
+ty finds nothing for, the name is the rule's still, so what the file calls by it is known, though not what it gives. And a file
+for which every path answers some name with another file is read without its types.
+**Where.** `python/imports.rs`, the rule; `pytypes/beside.rs`, the search paths ty reads with (`TyDb::read_beside`);
 `typescript/compiled.rs`, the aliases of a configuration. Held in `engine/tests/beside.rs`.
 
 ### Uses
