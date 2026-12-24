@@ -1,5 +1,5 @@
 //! The package's `tsconfig.json` (or `jsconfig.json`) as the compiler reads it: JSON with comments,
-//! the path aliases imports resolve through (each file's from the nearest of them), and the files it compiles.
+//! the path aliases imports resolve through (each file's from the nearest above it), and the files it compiles.
 //!
 //! The files: `files` by name, `include` by pattern (`**/*` when neither is given), less what `exclude`
 //! matches (`node_modules`, `bower_components`, `jspm_packages` and `outDir` when it is not
@@ -156,15 +156,15 @@ fn pattern(dir: &Path, pat: &str) -> Option<Regex> {
     Regex::new(&re).ok()
 }
 
-/// The path aliases of a package's files, each by the nearest configuration above the file that gives any
+/// The path aliases of a package's files, each by the nearest configuration above the file
 /// (`docs/reference/mathematics.md`, "An import names a file").
 #[derive(Default)]
 pub(super) struct Aliases<'r> {
     /// The package; none for a library, which ships no configuration of its aliases.
     repo: Option<&'r Repo>,
-    /// What the configuration of each folder asked gives: alias prefix -> directory, `"@/*": ["./src/*"]` -> (`@/`,
-    /// `<repo>/src/`).
-    given: RefCell<HashMap<PathBuf, Vec<(String, PathBuf)>>>,
+    /// What the configuration of each folder asked gives, where it holds one: alias prefix -> directory, `"@/*": ["./src/*"]` ->
+    /// (`@/`, `<repo>/src/`).
+    given: RefCell<HashMap<PathBuf, Option<Vec<(String, PathBuf)>>>>,
 }
 
 impl<'r> Aliases<'r> {
@@ -177,31 +177,35 @@ impl<'r> Aliases<'r> {
         let repo = self.repo?;
         let mut given = self.given.borrow_mut();
         let top = clean(repo.root());
-        let nearest = from.ancestors().skip(1).take_while(|d| d.starts_with(&top)).find(|d| {
-            let aliases = given.entry(d.to_path_buf()).or_insert_with(|| path_aliases(repo, d));
-            !aliases.is_empty()
-        })?;
-        let (alias, dir) = given[nearest].iter().find(|(a, _)| !a.is_empty() && spec.starts_with(a.as_str()))?;
+        let nearest =
+            from.ancestors().skip(1).take_while(|d| d.starts_with(&top)).find(|d| {
+                given.entry(d.to_path_buf()).or_insert_with(|| path_aliases(repo, d.strip_prefix(&top).unwrap_or(d))).is_some()
+            })?;
+        let (alias, dir) = given[nearest].iter().flatten().find(|(a, _)| !a.is_empty() && spec.starts_with(a.as_str()))?;
         Some(dir.join(&spec[alias.len()..]))
     }
 }
 
-/// The aliases the configuration in `dir` gives (`paths`).
-fn path_aliases(repo: &Repo, dir: &Path) -> Vec<(String, PathBuf)> {
-    let mut out = vec![];
-    for cfg in CONFIGS {
-        let Some(text) = repo.text(dir.join(cfg)) else { continue };
-        let Ok(json) = serde_json::from_str::<serde_json::Value>(&jsonc(&text)) else { continue };
-        let opts = &json["compilerOptions"];
-        let base = dir.join(opts["baseUrl"].as_str().unwrap_or("."));
-        if let Some(paths) = opts["paths"].as_object() {
-            for (alias, targets) in paths {
-                let Some(first) = targets.as_array().and_then(|t| t.first()).and_then(|t| t.as_str()) else { continue };
-                out.push((alias.trim_end_matches('*').to_string(), base.join(first.trim_end_matches('*'))));
-            }
-        }
-    }
-    out
+/// How a path in a configuration names the folder of the one that is asked, also where that one extends it.
+const CONFIG_DIR: &str = "${configDir}";
+
+/// The aliases (`paths`) of the configuration in `dir`, from the package's root, where there is one: its own, or those of the
+/// nearest it extends that gives any. They are counted from the `baseUrl` it has in the same way, or without one from the file
+/// that writes them.
+fn path_aliases(repo: &Repo, dir: &Path) -> Option<Vec<(String, PathBuf)>> {
+    let config = CONFIGS.iter().map(|c| dir.join(c)).find(|c| repo.is_file(c))?;
+    let chain = chain(repo, &config);
+    let given = |key: &str| chain.iter().find_map(|(d, j)| Some((d.as_path(), j["compilerOptions"].get(key)?)));
+    let at = |from: &Path, path: &str| match path.strip_prefix(CONFIG_DIR) {
+        Some(rest) => dir.join(rest.trim_start_matches('/')),
+        None => from.join(path),
+    };
+    let base = given("baseUrl").and_then(|(d, url)| Some(at(d, url.as_str()?)));
+    let (written, paths) = given("paths").unwrap_or((dir, &serde_json::Value::Null));
+    let base = base.unwrap_or_else(|| written.to_path_buf());
+    let first = |targets: &serde_json::Value| Some(at(&base, targets.as_array()?.first()?.as_str()?.trim_end_matches('*')));
+    let aliases = paths.as_object().into_iter().flatten().filter_map(|(alias, targets)| Some((alias, first(targets)?)));
+    Some(aliases.map(|(alias, to)| (alias.trim_end_matches('*').to_string(), repo.root().join(to))).collect())
 }
 
 /// JSON with comments and trailing commas, as tsconfig allows, made plain JSON. Comments are
