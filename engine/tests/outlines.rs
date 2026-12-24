@@ -359,8 +359,8 @@ fn a_folder_opens_on_the_outline_the_text_tells_of_it() {
             let view = starts.outline(&lies);
             if let Start::View(flowchart) = starts.flowchart(&lies, false) {
                 // one that holds all the code of a part is that part there, also where a module without code lies outside it
-                let blocks = |u: &&String| boxes.contains(*u) && !flowchart.focus.is_empty();
-                let of = view.focus.iter().filter(blocks).cloned().collect();
+                let box_of = |u: &&String| boxes.contains(*u) && !flowchart.focus.is_empty();
+                let of = view.focus.iter().flat_map(|name| blocks_of(g, name)).filter(|u| box_of(&u)).collect();
                 focused += usize::from(!flowchart.focus.is_empty());
                 assert_eq!(
                     Sight { outline: true, ..flowchart.clone() },
@@ -457,6 +457,17 @@ fn the_flowchart_of_a_block_is_of_the_code_in_it() {
     held(&["names"]);
 }
 
+/// The blocks a name in focus stands for: itself, or the outermost ones of a package the picture passes through.
+fn blocks_of(g: &Graph, name: &str) -> Vec<String> {
+    let below = |u: &String| u.strip_prefix(name).is_some_and(|rest| rest.starts_with(['.', '$']));
+    let tops: Vec<String> = flow::units(g).tops.into_iter().flat_map(|(_, tops)| tops).filter(below).collect();
+    if tops.is_empty() || boxes(g).contains(name) {
+        vec![name.to_string()]
+    } else {
+        tops
+    }
+}
+
 /// The blocks the flowchart draws.
 fn boxes(g: &Graph) -> BTreeSet<String> {
     let units = flow::units(g);
@@ -525,6 +536,7 @@ fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
     assert!(faults.is_empty(), "{} faults in {} pictures:\n{shown}", faults.len(), answer["laid"]);
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
+    assert!(answer["beside"].as_u64() > Some(200), "{} sets of blocks beside one another", answer["beside"]);
 }
 
 /// What `outlines_held.mjs` found broken of the laws `laws` in the outlines of every program, for the program and each of its
@@ -571,6 +583,14 @@ fn the_lines_a_line_stands_for_add_up_to_it() {
 #[test]
 fn what_is_drawn_and_what_an_address_opens_follow_from_the_view() {
     held(&["drawn", "address"]);
+}
+
+/// A row of columns and a list are the order in one line: each block uses only what stands after it, the blocks of a cycle stand next
+/// to one another, first the one that uses the others most; and a set of blocks has one such line, in whatever order it is asked for
+/// and whatever is opened in it.
+#[test]
+fn blocks_in_one_line_stand_in_their_order() {
+    held(&["line"]);
 }
 
 /// The words on an outline say what its lines and its blocks say: the sentence on the order, how open a block is, the packages of
@@ -634,6 +654,56 @@ fn with_the_tests_an_outline_is_the_engines_of_the_whole_code() {
     assert!(differ > 20, "the tests make a difference to {differ} outlines");
 }
 
+/// Several blocks set beside one another, from any level, are the outline the engine has of them: each piece of the code stands in the
+/// innermost block that names it, so a block asked for beside one that holds it is no part of that one, closed or opened. Asked of the
+/// blocks of each place, and of a block beside one that stands in it and beside one that stands in another.
+#[test]
+fn several_blocks_are_the_outline_the_engine_has_of_them() {
+    let ids = |page: &Value| page["place"].as_array().expect("its blocks").iter().filter_map(Value::as_str).map(str::to_string).collect();
+    let programs = graphs();
+    let views: Vec<Vec<Value>> = programs.iter().map(|(_, g)| places(g).into_iter().map(|(view, _)| view).collect()).collect();
+    let asked: Vec<(&Graph, Vec<Value>)> = programs.iter().zip(&views).map(|((_, g), vs)| (g, vs.clone())).collect();
+    let mut questions: Vec<(&Graph, Vec<Value>)> = vec![];
+    for ((_, g), answers) in programs.iter().zip(drawn(&asked)) {
+        let (h, mut sets) = (Hierarchy::of(g), vec![]);
+        for page in &answers {
+            let held: Vec<String> = ids(page);
+            let within = |id: &String| h.inside(id).ok().and_then(|b| b.blocks().last().map(|b| b.holds[0].clone())).filter(|k| k != id);
+            sets.push((held.iter().take(6).cloned().collect::<Vec<_>>(), vec![]));
+            for (i, id) in held.iter().take(3).enumerate() {
+                let Some(k) = within(id) else { continue };
+                sets.push((vec![id.clone(), k.clone()], vec![id.clone()]));
+                sets.extend(held.get(i + 1).map(|other| (vec![other.clone(), k.clone()], vec![other.clone(), id.clone()])));
+            }
+        }
+        let named = |id: &String| {
+            let class = g.node(id).is_some_and(|n| n.kind == atlas_engine::NodeKind::Class);
+            if class {
+                format!("cls:{id}")
+            } else {
+                id.clone()
+            }
+        };
+        let view = |(ids, open): (Vec<String>, Vec<String>)| {
+            let (parts, units): (Vec<&String>, Vec<&String>) = open.iter().partition(|id| id.starts_with("part:"));
+            let parts: Vec<&str> = parts.iter().map(|p| &p[5..]).collect();
+            [json!({"parts": [], "units": []}), json!({"parts": parts, "units": units})]
+                .map(|open| json!({"focus": ids.iter().map(named).collect::<Vec<_>>(), "open": open}))
+        };
+        questions.push((g, sets.into_iter().filter(|(ids, _)| ids.len() > 1).flat_map(view).collect()));
+    }
+    let (mut faults, mut beside) = (vec![], 0);
+    for (((name, _), (g, views)), answers) in programs.iter().zip(&questions).zip(drawn(&questions)) {
+        for (view, page) in views.iter().zip(&answers) {
+            beside += usize::from(page["beside"] == json!(true));
+            faults.extend(differs(g, page, page_tests(page)).map(|why| format!("{name} {view}: {why}")));
+        }
+    }
+    let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} faults:\n{shown}", faults.len());
+    assert!(beside > 200, "{beside} pictures of blocks beside one another");
+}
+
 /// Whether the page took the test code of a place without being asked, as it does where there is no other.
 fn page_tests(page: &Value) -> bool {
     page["tests"] == json!(true)
@@ -666,6 +736,13 @@ fn whole(g: &Graph, page: &Value, tests: bool) -> Option<String> {
     if let Some(k) = blocks.keys().find(|k| !tests && holds(k).iter().all(test)) {
         return Some(format!("{k} is a block of tests"));
     }
+    differs(g, page, tests)
+}
+
+/// What is broken between a page's blocks and lines and the engine's of those blocks, with the rest around them.
+fn differs(g: &Graph, page: &Value, tests: bool) -> Option<String> {
+    let blocks = page["blocks"].as_object()?;
+    let holds = |k: &String| k.split('+').map(str::to_string).collect::<Vec<_>>();
     let rest = |b: &Value| b["rest"] == json!(true);
     let held = blocks.iter().filter(|(_, b)| !rest(b)).map(|(k, _)| {
         let names = &page["frames"][0]["names"];
@@ -673,7 +750,15 @@ fn whole(g: &Graph, page: &Value, tests: bool) -> Option<String> {
         Block { name: if holds.len() == 1 { holds[0].clone() } else { names[k].as_str().unwrap_or_default().to_string() }, holds }
     });
     let around = blocks.iter().filter(|(_, b)| rest(b)).flat_map(|(k, _)| holds(k)).collect();
-    let (ours, lines, ..) = said(&Outline::of(g, &Blocks::new("", held.collect(), around, tests)));
+    let (mut ours, lines, ..) = said(&Outline::of(g, &Blocks::new("", held.collect(), around, tests)));
+    // the page names the packages of the rest apart from the blocks of the place, the engine from every block that is closed
+    if page["frames"].as_array()?.len() > 1 {
+        for (k, b) in blocks {
+            if let Some(of) = ours.get_mut(k).filter(|of| of["rest"] == b["rest"]) {
+                of["packages"] = b["packages"].clone();
+            }
+        }
+    }
     if page["blocks"] != ours {
         let k = blocks.keys().find(|k| blocks.get(*k) != ours.get(*k))?;
         return Some(format!("block `{k}`: the page says {}, the engine {}", blocks[k], json!(ours.get(k))));

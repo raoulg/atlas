@@ -2146,20 +2146,13 @@ const outlineSteps = () => {
     walk(outlineTops(), []);
     for (const u of above) steps.push([lastBlock(u), `the outline of ${lastBlock(u)}`, go(u)]);
     steps.push([lastBlock(asked[0]), "the blocks in it", go(asked[0])]);
-  }
+  } else if (asked?.length > 1 && V.focus.size === 1) steps.push([lastName([...V.focus][0]), "all that stands in it", () => {}]);
   for (const id of through.filter(id => !asked?.includes(id))) if (lastBlock(id) !== D.root) steps.push([lastBlock(id), "the only block here: the outline opens on what stands in it", () => {}]);
   return steps;
 };
-// the package a focus is all of: what stands in it goes by its name; none where the focus is of less, or of more
-const packageOfFocus = () => {
-  const {asked} = outlinePlace(), [first] = asked || [], around = first?.endsWith("$") ? first.slice(0, -1) : first?.split(".").slice(0, -1).join(".");
-  if (V.focus.size < 2 || !around) return null;
-  const all = blocksOfCode(around, outlineTops(), blocksIn);
-  return all.length === asked.length && all.every(b => asked.includes(b)) ? around : null;
-};
 const outlineTitle = O => {
-  const {asked, through} = O.place, names = [...V.focus].map(n => n.replace(/^(cls|part):/, "")).sort(), whole = packageOfFocus();
-  if (whole) return lastName(whole);
+  const {asked, beside, through} = O.place, names = [...V.focus].map(n => n.replace(/^(cls|part):/, "")).sort();
+  if (beside) return inLine(O.frames.get("")).map(k => OUTLINE.cards.get(k).title).join(" · ");
   if (asked) return [names.length ? names.map(lastName).join(", ") : V.part, ...through.slice(1).map(lastBlock)].join(" › ");
   return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
 };
@@ -2327,9 +2320,10 @@ function crumbs() {
   if (V.kind && !outlined) steps.push([`all ${KIND_LABEL[V.kind]} routes`, "every route of this kind", () => { V.route = null; V.open.steps.clear(); entrySel.value = "kind:" + V.kind; }]);
   if (outlined) ; else if (nowhere()) steps.push([`no route ${V.route} in ${D.root}`, "the view names a route this program does not have", () => {}]);
   else if (V.route) steps.push([entryTitle(V.route), "this route", () => {}]);
-  const whole = outlined && packageOfFocus();
-  if (whole) steps.push([lastName(whole), "all that stands in it", () => {}]);
-  const focus = outlined ? (V.focus.size > 1 && !whole ? [...V.focus].sort() : []) : !V.route ? focusNames().sort() : [];
+  // several blocks in focus in an outline stand in the path as their columns stand in the row, by the names they have there
+  const row = outlined && OUTLINE?.place.beside ? inLine(OUTLINE.frames.get("")).map(k => (OUTLINE.blocks.get(k) || OUTLINE.frames.get(k)).id) : [];
+  const nth = u => { const at = row.indexOf(blocksAsked(u)[0]); return at < 0 ? row.length : at; }, label = u => (blocksAsked(u).length === 1 && row.length && OUTLINE.frames.get("").names.get(blocksAsked(u)[0])) || unitLabel(u);
+  const focus = outlined ? (V.focus.size > 1 ? [...V.focus].sort().sort((a, b) => nth(a) - nth(b)) : []) : !V.route ? focusNames().sort() : [];
   if (focus.length === 1) {
     for (const u of [...(FOCUS.above.get(focus[0]) || [])].reverse()) steps.push([unitLabel(u), `focus on ${unitLabel(u)}`, () => { V.focus = new Set([u]); }]);
     steps.push([unitLabel(focus[0]), "in focus", () => {}]);
@@ -2341,7 +2335,7 @@ function crumbs() {
   });
   if (focus.length > 1) {
     path.appendChild(html("span", "sep", "›"));
-    focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", unitLabel(u) + " ✕")); b.title = "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
+    focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? label(u) : unitLabel(u)) + " ✕")); b.title = "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
   }
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }
   const lbl = t => folds.appendChild(html("span", "lbl", t));

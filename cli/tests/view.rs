@@ -230,6 +230,8 @@ fn a_diff_opens_where_the_folder_does() {
         let of = match (&opens[1]["focus"], &opens[2]) {
             (Value::Null, Value::Null) => json!([]),
             (Value::Null, at) => json!([at]),
+            // `shop` is a package the hierarchy passes through: its name is that of its blocks
+            (focus, _) if focus == &json!(["shop"]) => json!(["shop.model", "shop.sales", "shop.stock"]),
             (focus, _) => focus.clone(),
         };
         json!([opens[1]["part"], of, opens[1]["tests"]])

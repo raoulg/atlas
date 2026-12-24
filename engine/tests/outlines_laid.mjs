@@ -2,21 +2,23 @@
 // list of programs, each the page's data and the views it is asked for, lays out each view and every view with one more of its
 // blocks opened, and with one in it and one beside it opened too (`outlineLaid` in `viewer/plan.js`, by the layout engine the page
 // has and in the way the page asks it), and each view in a narrow window and as one of many blocks, and prints how many it laid out
-// and what it found broken. `engine/tests/outlines.rs` holds that to be nothing.
+// and what it found broken. Of each view it lays the blocks out beside one another too, closed and opened, and of programs made
+// at random. `engine/tests/outlines.rs` holds that to be nothing.
 import fs from "node:fs";
 import {createRequire} from "node:module";
 
 const [planJs, elkJs, askedJson] = process.argv.slice(2);
 const elk = new (createRequire(import.meta.url)(elkJs))();
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, outlineLaid, CARD};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineLaid, CARD, askedAs, withinOutline, outlinePlace};";
 // the page measures its letters; here each is as wide as the widest of its kind of text
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const WIDE = {w: 1380, h: 620}, NARROW = {w: 580, h: 540};
 
 const faults = [];
-let laid = 0, opened = 0;
+let laid = 0, opened = 0, beside = 0;
 const opening = ids => ({parts: ids.filter(id => id.startsWith("part:")).map(id => id.slice(5)), units: ids.filter(id => !id.startsWith("part:"))});
-for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
+const programs = JSON.parse(fs.readFileSync(askedJson, "utf8"));
+for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
   const M = new Function("D", "window", model)(data, {}), glance = M.CUT.glance;
   // the layouts as the page does them (`laidOut`): one graph at a time, and one answer for one graph, which it keeps. A graph it
   // has an answer for asks for no layout
@@ -36,8 +38,8 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(opening(open)[k] || []);
     M.CUT.glance = many;
     laid++;
-    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify(view)} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
-    faults.push(...broken(P, M.CARD, many).map(why => `${said}: ${why}`));
+    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify({part: view.part, focus: view.focus})} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
+    faults.push(...[...broken(P, M.CARD, many), ...(P.O.place.beside ? inColumns(P, M) : [])].map(why => `${said}: ${why}`));
     return {...P, said};
   };
   // what is not opened keeps its row and its place in it, in every frame there was
@@ -48,7 +50,37 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (JSON.stringify(P.stands.get(k)) !== JSON.stringify(Q.stands.get(k))) faults.push(`${Q.said}: \`${k}\` stands in ${JSON.stringify(Q.stands.get(k))} and stood in ${JSON.stringify(P.stands.get(k))}`);
     }
   };
+  const drawn = P => JSON.stringify([[...P.pos], [...P.runs]]);
+  const placed = view => { Object.assign(M.V, {part: view.part || null, focus: new Set(view.focus || [])}); return M.outlinePlace().blocks; };
+  // the blocks `ids` beside one another: the columns are the same in whatever order they are asked for, and one that opens keeps its
+  // place in the row and leaves every other as wide as it was; every one of them opened, and what stands in them
+  const columns = async several => {
+    const ids = [...new Set(several)];
+    if (ids.length < 2) return;
+    beside++;
+    const view = {focus: ids.map(M.askedAs)}, closed = await draw(view, []), opens = P => [...P.O.blocks.values()].filter(b => b.opens).map(b => b.id);
+    if (!closed.O.place.beside) return faults.push(`${closed.said}: several blocks do not stand beside one another`);
+    if (drawn(await draw({focus: [...view.focus].reverse()}, [])) !== drawn(closed)) faults.push(`${closed.said}: asked for in another order the picture is another`);
+    await draw(view, opens(closed), WIDE, 1);
+    let open = [], P = closed;
+    for (const id of opens(closed)) {
+      const Q = await draw(view, open = [...open, id]);
+      kept(P, Q);
+      for (const k of P.stands.get("").rows[0]) if (Q.O.frames.get(k)?.id !== id && P.pos.get(k).w !== Q.pos.get(k).w) faults.push(`${Q.said}: ${k} is ${Q.pos.get(k).w} wide and was ${P.pos.get(k).w}`);
+      P = Q;
+    }
+    // and what stands in them, twice
+    for (let deeper = opens(P).slice(0, 4), depth = 0; deeper.length && depth < 2; depth++, deeper = opens(P).slice(0, 4)) { const Q = await draw(view, open = [...open, ...deeper]); kept(P, Q); P = Q; }
+  };
   for (const view of views) {
+    // all the blocks of the place; and one of them beside what stands in the next, and beside what stands in itself
+    const ids = placed(view), first = id => [...M.withinOutline(id)].filter(k => k !== id && !M.CUT.bare.has(k) && !M.CUT.tests.has(k)).at(-1);
+    await columns(ids.slice(0, 18));
+    if (ids.length > 1 && first(ids[1])) await columns([ids[0], first(ids[1])]);
+    const holds = ids.find(id => first(id));
+    if (holds) await columns([...ids.slice(0, 3).filter(id => id !== holds), holds, first(holds)]);
+    // a program made at random is asked for its columns alone
+    if (name.startsWith("random")) continue;
     const closed = await draw(view, []);
     await draw(view, [], NARROW);
     await draw(view, [], WIDE, 1);
@@ -62,12 +94,70 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       // on, in a page that has laid out nothing yet
       const beside = [...closed.O.blocks.values()].find(c => c.opens && c.parent === b.parent && c.id < b.id);
       if (!beside) continue;
-      const both = await draw(view, [b.id, beside.id]), drawn = P => JSON.stringify([[...P.pos], [...P.runs]]);
+      const both = await draw(view, [b.id, beside.id]);
       kept(once, both);
       answers.clear();
       if (drawn(await draw(view, [b.id, beside.id])) !== drawn(both)) faults.push(`${both.said}: an address opens on another picture`);
     }
   }
+}
+
+// What a row of columns and a list say by where a thing stands: what uses stands before what it uses, and only a line of a cycle
+// runs back; a list is as wide as a card and its lanes, or as what is opened in it and its lanes; and two lines run along one
+// another only on the way out of one block or into one, beside a list only into one
+function inColumns({O, pos, runs, links, stands}, {CARD, REST}) {
+  const out = [], say = why => out.push(why), near = 1;
+  for (const F of O.frames.values()) {
+    const line = stands.get(F.key).rows.flat(), nth = new Map(line.map((k, i) => [k, i])), among = F.lines.filter(L => L.from !== REST && L.to !== REST);
+    for (const L of among) if (!L.round && nth.get(L.from) > nth.get(L.to)) say(`${L.from} uses ${L.to} and stands after it`);
+    for (const c of F.cycles) {
+      const places = c.blocks.map(k => nth.get(k)).sort((a, b) => a - b), net = k => c.links.reduce((n, L) => n + (L.from === k ? L.uses : 0) - (L.to === k ? L.uses : 0), 0);
+      if (places.at(-1) - places[0] !== places.length - 1) say(`the blocks ${c.blocks} use one another and stand at ${places}`);
+      for (let i = places[0]; i < places.at(-1); i++) if (net(line[i]) < net(line[i + 1])) say(`${line[i]} stands before ${line[i + 1]}, which uses more of the others`);
+    }
+    if (!F.key) continue;
+    // the lanes at each side of the cards, by the lines that run in them
+    const {x, w} = pos.get(line[0]), at = side => new Set(among.map(L => runs.get(`${L.from}>${L.to}`)).filter(pts => pts.length > 2 && (side < 0 ? pts[1].x < x : pts[1].x > x + w)).map(pts => Math.round(pts[1].x)));
+    const [left, right] = [at(-1).size, at(1).size], widest = Math.max(CARD.w, ...line.filter(k => O.frames.has(k)).map(k => width(O, k, stands, runs, pos, CARD)));
+    if (Math.max(left, right) > line.length) say(`\`${F.key}\` holds ${line.length} blocks and has ${left} and ${right} lanes`);
+    if (pos.get(F.key).w < widest + 36 + 7 * (left + right) - near) say(`\`${F.key}\` is ${pos.get(F.key).w} wide for ${left + right} lanes`);
+    if (!O.frames.get(F.parent)?.key && Math.abs(pos.get(F.key).w - (widest + 36 + 7 * (left + right))) > near) say(`\`${F.key}\` is ${pos.get(F.key).w} wide for cards of ${widest} and ${left + right} lanes`);
+    for (const k of line) if (pos.get(k).x !== x || pos.get(k).w !== w) say(`${k} stands at ${pos.get(k).x}, ${pos.get(k).w} wide, in a list of ${w}`);
+  }
+  const legs = [...links].flatMap(([id, {line: L}]) => runs.get(id).slice(1).map((q, i) => ({L, down: Math.abs(q.x - runs.get(id)[i].x) < near, p: runs.get(id)[i], q})));
+  const list = L => O.frames.get((O.blocks.get(L.from) || O.frames.get(L.from)).parent).key;
+  for (const [i, a] of legs.entries()) for (const b of legs.slice(0, i)) {
+    if (a.L === b.L || a.down !== b.down || a.L.to === b.L.to) continue;
+    const [u, v] = a.down ? ["x", "y"] : ["y", "x"], over = Math.min(Math.max(a.p[v], a.q[v]), Math.max(b.p[v], b.q[v])) - Math.max(Math.min(a.p[v], a.q[v]), Math.min(b.p[v], b.q[v]));
+    if (Math.abs(a.p[u] - b.p[u]) <= near && over > near && (a.L.from !== b.L.from || (a.down && list(a.L)))) say(`the lines ${a.L.from} to ${a.L.to} and ${b.L.from} to ${b.L.to} run over one another`);
+  }
+  return out;
+}
+// how wide the list of the opened block `k` is by its cards and its lanes alone
+function width(O, k, stands, runs, pos, CARD) {
+  const F = O.frames.get(k), line = stands.get(k).rows.flat(), {x, w} = pos.get(line[0]), lanes = new Set(F.lines.map(L => runs.get(`${L.from}>${L.to}`)).filter(pts => pts.length > 2).map(pts => Math.round(pts[1].x)));
+  return Math.max(CARD.w, ...line.filter(k => O.frames.has(k)).map(k => width(O, k, stands, runs, pos, CARD))) + 36 + 7 * lanes.size;
+}
+
+// Programs made at random, each the finest cut of one (`outline::cut::Cut`) in the data of another: packages, the modules in them and
+// the classes in those, using one another in any direction, sparse and dense, and a name longer than a card
+function random(data) {
+  let seed = 11;
+  const upTo = n => { seed = (seed * 48271) % 2147483647; return seed % n; }, some = n => Array.from({length: n}, (_, i) => i);
+  return some(60).map(nth => {
+    const inside = {}, pieces = [], top = some(2 + upTo(5)).map(p => `p${p}${p === 1 ? "_of_a_name_that_is_longer_than_a_card_is_wide_and_then_some" : ""}`);
+    for (const p of top) {
+      inside[p] = some(1 + upTo(nth % 7 ? 6 : 20)).map(m => `${p}.m${m}`);
+      for (const m of inside[p]) {
+        const classes = some(upTo(4)).map(c => `${m}.C${c}`);
+        if (classes.length) inside[m] = [...classes, `${m}$`];
+        for (const id of classes.length ? inside[m] : [m]) pieces.push({frames: [id, m, p].filter((f, i, all) => all.indexOf(f) === i), functions: upTo(4)});
+      }
+    }
+    const pairs = new Map(some(upTo(pieces.length * (nth % 3 ? 2 : 6)) + 1).map(() => [upTo(pieces.length), upTo(pieces.length)]).filter(([a, b]) => a !== b && (nth % 2 || a < b)).map(([a, b]) => [`${a}>${b}`, [a, b]]));
+    const uses = [...pairs.values()].map(([from, to], i) => ({from, to, names: [[0, 1 + upTo(9), 0]], telling: [i, 0, 0, 1]}));
+    return {name: `random ${nth}`, data: {...data, outline: {pieces, uses, runs: [], names: [{said: "used", at: 0}], top, inside, parts: {}, tests: [], bare: [], docs: {}, glance: 15}}, views: [{}, ...(nth % 7 ? [] : top.map(p => ({focus: [p]})))]};
+  });
 }
 
 function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
@@ -95,7 +185,7 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
     }
     // what stands in the grid has no line of its frame, and what has none stands there
     const tied = new Set(F.lines.flatMap(L => [L.from, L.to]));
-    for (const k of F.held) if (tied.has(k) !== rows.flat().includes(k)) say(`${k} ${tied.has(k) ? "has a line" : "has no line"} and stands in the ${rows.flat().includes(k) ? "rows" : "grid"} of \`${F.key}\``);
+    if (!O.place.beside) for (const k of F.held) if (tied.has(k) !== rows.flat().includes(k)) say(`${k} ${tied.has(k) ? "has a line" : "has no line"} and stands in the ${rows.flat().includes(k) ? "rows" : "grid"} of \`${F.key}\``);
     // a card among many blocks is a name; among few it says at the least what the block is for
     for (const k of F.held) if (O.blocks.has(k) && (cards.get(k).rows.length > 1) !== (F.held.length <= glance)) say(`${k} is one of ${F.held.length} blocks and says ${cards.get(k).rows.length} things`);
   }
@@ -108,10 +198,11 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   const around = k => { const out = new Set(); for (let f = (O.blocks.get(k) || O.frames.get(k))?.parent; f; f = O.frames.get(f).parent) out.add(f); return out; };
   for (const [id, {line, a, b}] of links) {
     const pts = runs.get(id), from = pos.get(a), to = pos.get(b), through = around(a), legs = [];
-    const on = (q, box, y) => q.x >= box.x - near && q.x <= box.x + box.w + near && Math.abs(q.y - y) <= near;
-    if (!on(pts[0], from, from.y + from.h)) say(`the line ${id} does not leave ${a}`);
-    if (!on(pts.at(-1), to, line.round ? to.y + to.h : to.y)) say(`the line ${id} does not reach ${b}`);
-    if (!line.round && pts.some((q, i) => i && q.y < pts[i - 1].y - near)) say(`the line ${id} runs up`);
+    const on = (q, box, y) => q.x >= box.x - near && q.x <= box.x + box.w + near && Math.abs(q.y - y) <= near, beside = (q, box) => q.y > box.y && q.y < box.y + box.h && Math.min(Math.abs(q.x - box.x), Math.abs(q.x - box.x - box.w)) <= near;
+    if (!on(pts[0], from, from.y + from.h) && !(O.place.beside && beside(pts[0], from))) say(`the line ${id} does not leave ${a}`);
+    if (!on(pts.at(-1), to, line.round && !O.place.beside ? to.y + to.h : to.y) && !(O.place.beside && beside(pts.at(-1), to))) say(`the line ${id} does not reach ${b}`);
+    // of a row of columns the lines run above them, and to the right (`inColumns`)
+    if (!line.round && !(O.place.beside && around(a).size === 0) && pts.some((q, i) => i && q.y < pts[i - 1].y - near)) say(`the line ${id} runs up`);
     for (const [i, q] of pts.entries()) {
       if (!i) continue;
       const p = pts[i - 1];
@@ -140,4 +231,4 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   }
   return [...new Set(out)];
 }
-process.stdout.write(JSON.stringify({laid, opened, faults}));
+process.stdout.write(JSON.stringify({laid, opened, beside, faults}));

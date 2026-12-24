@@ -2188,10 +2188,11 @@ them, which is no claim that there is none.
 *Beside one another.* An outline is asked of one place or of several blocks, from any level: a package beside a module beside a class.
 One place is drawn as what stands in it. Several blocks are to be read together, as files are that one opens side by side, so each
 is a column, closed or opened. A package that is no block itself but passed through (`shop`, where `shop.orders` and `shop.web` are the
-outermost blocks) is one place by its one name, and a folder that holds all of its blocks is asked by that name. The blocks asked for
-are a set, so the picture knows no order in which they were asked for. Where one of them stands in another, each piece of the code
-stands in the innermost that names it (Outline): it is a column of its own, and the one around it is what it holds beside that,
-closed and opened.
+outermost blocks) is one place by its one name. A folder that holds all of its blocks is asked by that name, and one that holds some of
+them by theirs, so those stand beside one another. The blocks asked for are a set: the order in which they were asked for is no part of
+the picture, and two that hold the same code are one. Where one of them stands in another, each piece of the code stands in the
+innermost that names it (Outline): it is a column of its own, and the one around it is what it holds beside that, closed and opened. A
+module's own code is told from its classes inside the module alone, and is the module where it is asked for beside other blocks.
 
 A row of columns and an opened column are the order drawn along one line. What uses stands before what it uses: at its left in the
 row, above it in the column. The blocks of a cycle are one element of the order, so they stand next to one another, first the one that
