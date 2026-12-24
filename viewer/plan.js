@@ -3683,7 +3683,7 @@ const withinOutline = id => {
 const openSet = id => (id.startsWith("part:") ? [V.open.parts, id.slice(5)] : [V.open.units, id]);
 const openOutline = id => { const [open, k] = openSet(id); open.add(k); };
 const closeOutline = id => {
-  const held = withinOutline(id), beside = outlinePlace().blocks.filter(b => held.has(b)), apart = new Set(beside.flatMap(b => [b, ...withinOutline(b)]));
+  const held = withinOutline(id), beside = outlinePlace().blocks.filter(b => standsWithin(b, id)), apart = new Set(beside.flatMap(b => [b, ...withinOutline(b)]));
   for (const b of [id, ...held].filter(b => !apart.has(b))) { const [open, k] = openSet(b); open.delete(k); }
 };
 // the blocks among `ids` that count: those with code of the program, and with test code where it is asked for. A level of one block
