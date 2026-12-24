@@ -5,7 +5,9 @@
 //! of the standard library, a script, a notebook and a script deeper in the folder. No code of the one names code of the other,
 //! so reading them together is the union of reading each alone. The program is written in every form Python has for it: the
 //! folders on the search path or not and in either order, named by identifiers or not, the package with an `__init__.py` or
-//! without, its modules naming one another relatively or by their whole names, and a module of the same name at the root or not.
+//! without, its modules naming one another relatively or by their whole names, a module of the same name at the root or not, and
+//! the folder itself a package or not, which it says by an `__init__.py` or by how its script imports: by the names of what stands
+//! beside it, through the folder's own name, or relatively and by those names where that fails.
 //!
 //! The same is asked of two TypeScript folders that each hold a `utils`, and of two Rust crates that each hold a `harness`.
 
@@ -59,6 +61,10 @@ struct Form {
     relative: bool,
     /// Whether the root holds a module `windowing` as well.
     root: bool,
+    /// Whether the folders hold an `__init__.py` themselves.
+    marked: bool,
+    /// How the folder's script imports what stands beside it.
+    script: Script,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -67,21 +73,55 @@ enum Order {
     Backward,
 }
 
-const PLAIN: Form = Form { path: None, names: ["one", "two"], package: true, relative: true, root: false };
+/// The ways a script imports what stands beside it, each tried where the one before it fails.
+#[derive(Clone, Copy, Debug)]
+struct Script {
+    /// `from .windowing import Window`
+    relative: bool,
+    /// `from one.windowing import Window`
+    whole: bool,
+    /// `from windowing import Window`
+    short: bool,
+}
+
+const SHORT: Script = Script { relative: false, whole: false, short: true };
+const WHOLE: Script = Script { relative: false, whole: true, short: false };
+const EITHER: Script = Script { relative: true, whole: false, short: true };
+
+const PLAIN: Form = Form { path: None, names: ["one", "two"], package: true, relative: true, root: false, marked: false, script: SHORT };
 
 impl Form {
     fn every() -> Vec<Form> {
         let mut out = vec![];
         for path in [None, Some(Order::Forward), Some(Order::Backward)] {
-            for names in [["one", "two"], ["1_one", "2_two"]] {
-                for (package, relative) in [(true, true), (true, false), (false, true), (false, false)] {
-                    for root in [false, true] {
-                        out.push(Form { path, names, package, relative, root });
+            for (package, relative) in [(true, true), (true, false), (false, true), (false, false)] {
+                for (root, marked) in [(false, false), (false, true), (true, false), (true, true)] {
+                    for script in [SHORT, WHOLE, EITHER] {
+                        out.push(Form { path, package, relative, root, marked, script, ..PLAIN });
+                        // a folder whose name is no Python name is named through by no import
+                        if !script.whole {
+                            out.push(Form { path, names: ["1_one", "2_two"], package, relative, root, marked, script });
+                        }
                     }
                 }
             }
         }
         out
+    }
+
+    /// Whether the folder is a package, so that its script stands in the program under the folder's name.
+    fn is_package(&self) -> bool {
+        self.marked || self.script.relative || self.script.whole
+    }
+
+    /// The module of the folder that is named as one of the standard library. In a package that name is the library's, so there
+    /// the module has a name of its own.
+    fn week(&self) -> &'static str {
+        if self.is_package() {
+            "weeks"
+        } else {
+            "calendar"
+        }
     }
 
     /// The program with the folders `present`.
@@ -97,9 +137,30 @@ impl Form {
         }
         for d in present {
             let mut add = |path: &str, text: &str| out.push((format!("{d}/{path}"), text.to_string()));
+            let imports = IMPORTS.replace("WEEK", self.week());
+            // the same imports through `at`: the folder's own name, or the folder the script stands in
+            let through = |at: &str| -> String {
+                let folder = if at.is_empty() { "." } else { at };
+                let one = |l: &str| match l.strip_prefix("from ") {
+                    Some(rest) => format!("from {at}.{rest}\n"),
+                    None => format!("from {folder} {l}\n"),
+                };
+                imports.lines().map(one).collect()
+            };
+            let indented = |s: &str| -> String { s.lines().map(|l| format!("    {l}\n")).collect() };
+            let Script { relative, whole, short } = self.script;
+            let ways = [(relative, through("")), (whole, through(d)), (short, imports.clone())];
+            let ways: Vec<String> = ways.into_iter().filter_map(|(is_tried, way)| is_tried.then_some(way)).collect();
+            let run = match &ways[..] {
+                [first, then] => format!("try:\n{}except ImportError:\n{}", indented(first), indented(then)),
+                one => one.concat(),
+            };
+            if self.marked {
+                add("__init__.py", "");
+            }
             add("windowing.py", WINDOWING);
-            add("calendar.py", CALENDAR);
-            add("run.py", RUN);
+            add(&format!("{}.py", self.week()), CALENDAR);
+            add("run.py", &format!("{run}{RUN}"));
             add("deep/again.py", AGAIN);
             add("book.ipynb", &notebook(&["%matplotlib inline\nfrom exercises.study import study", "study().fit(3)"]));
             if self.package {
@@ -110,11 +171,16 @@ impl Form {
         }
         out
     }
+}
 
-    /// What the folder at `i` says when it is read on its own, under the name `x`.
-    fn alone(&self, i: usize) -> BTreeSet<String> {
-        said(&read(&self.files(&[self.names[i]]))).into_iter().map(|s| s.replace(&format!("{}.", self.names[i]), "x.")).collect()
-    }
+/// What the folder `d` says, under the name `x` and with its module of a week named `calendar`.
+fn renamed(said: &BTreeSet<String>, d: &str) -> BTreeSet<String> {
+    said.iter().map(|s| s.replace(&format!("{d}."), "x.").replace("x.weeks", "x.calendar")).collect()
+}
+
+/// What the plain form says of a folder.
+fn plain() -> BTreeSet<String> {
+    renamed(&said(&read(&PLAIN.files(&["one"]))), "one")
 }
 
 const WINDOWING: &str =
@@ -124,9 +190,8 @@ const HARNESS: &str =
     "class Harness:\n    def fit(self, n: int) -> int:\n        return n\n\n\ndef harness() -> Harness:\n    return Harness()\n";
 const STUDY: &str = "from HARNESS import Harness, harness\n\n\nclass Study(Harness):\n    def twice(self, n: int) -> int:\n        \
                      return self.fit(n) + self.fit(n)\n\n\ndef study() -> Study:\n    harness().fit(1)\n    return Study()\n";
-const RUN: &str =
-    "import windowing\nfrom calendar import week\nfrom exercises.study import Study, study\nfrom windowing import Window\n\n\n\
-                   class Wide(Window):\n    pass\n\n\ndef best(s: Study) -> int:\n    return s.twice(week())\n\n\n\
+const IMPORTS: &str = "import windowing\nfrom WEEK import week\nfrom exercises.study import Study, study\nfrom windowing import Window\n";
+const RUN: &str = "\n\nclass Wide(Window):\n    pass\n\n\ndef best(s: Study) -> int:\n    return s.twice(week())\n\n\n\
                    def main() -> None:\n    best(study())\n    windowing.window(2).width()\n\n\nmain()\n";
 const AGAIN: &str = "from windowing import window\n\n\ndef again() -> int:\n    return window(3).width()\n\n\nagain()\n";
 
@@ -142,7 +207,7 @@ fn notebook(cells: &[&str]) -> String {
 /// the class its type names there.
 #[test]
 fn an_import_names_what_stands_beside_it() {
-    let plain = PLAIN.alone(0);
+    let plain = plain();
     for (from, kind, to) in [
         ("x.book", "Calls", "x.exercises.study.study"),
         ("x.book", "Calls", "x.exercises.harness.Harness.fit"),
@@ -166,29 +231,45 @@ fn an_import_names_what_stands_beside_it() {
     assert!(past.is_empty(), "a name of the program's own past its code: {past:?}");
 }
 
-/// However the program is written, what a folder says is the same, and two folders that name nothing of one another say together
-/// what each says alone.
+/// Two folders that name nothing of one another say together what each says alone, and what a folder says is the same however
+/// the program is written.
 #[test]
 fn two_folders_together_are_the_union_of_each_alone() {
-    let bare = |s: BTreeSet<String>| -> BTreeSet<String> {
-        // the package's own module and the root's module are there or not by the form
-        s.into_iter().filter(|s| !s.contains("exercises.__init__") && !s.contains("_root.")).collect()
-    };
-    let plain = bare(PLAIN.alone(0));
-    for form in Form::every() {
-        let [a, b] = form.names;
-        let both = read(&form.files(&form.names));
-        assert_eq!((between(&both, a, b), between(&both, b, a)), (vec![], vec![]), "{form:?}");
-        let each: Vec<BTreeSet<String>> = [a, b].iter().map(|d| said(&read(&form.files(&[d])))).collect();
-        let union: BTreeSet<String> = each.iter().flatten().cloned().collect();
-        let both = said(&both);
-        let (more, less): (Vec<_>, Vec<_>) = (both.difference(&union).collect(), union.difference(&both).collect());
-        assert!(more.is_empty() && less.is_empty(), "{form:?}: together more {more:#?}, less {less:#?}");
-        for i in 0..2 {
-            let alone = bare(form.alone(i));
-            let (more, less): (Vec<_>, Vec<_>) = (alone.difference(&plain).collect(), plain.difference(&alone).collect());
-            assert!(more.is_empty() && less.is_empty(), "{form:?} {i}: more than the plain form {more:#?}, less {less:#?}");
+    let (plain, forms) = (plain(), Form::every());
+    let at_once = std::thread::available_parallelism().map_or(1, |n| n.get());
+    std::thread::scope(|s| {
+        for some in forms.chunks(forms.len().div_ceil(at_once)) {
+            s.spawn(|| some.iter().for_each(|form| is_the_union(form, &plain)));
         }
+    });
+}
+
+/// `two_folders_together_are_the_union_of_each_alone` for one form, with what the plain form says of a folder.
+fn is_the_union(form: &Form, plain: &BTreeSet<String>) {
+    // what the code uses: that a package imports, its own module and the root's are there or not by the form, and a notebook
+    // in a package is not read
+    let used = |s: BTreeSet<String>| -> BTreeSet<String> {
+        let form = ["-Imports->", "__init__", "_root."].into_iter().chain(form.marked.then_some("x.book"));
+        let form: Vec<&str> = form.collect();
+        s.into_iter().filter(|s| s.contains("->") && !form.iter().any(|f| s.contains(f))).collect()
+    };
+    let [a, b] = form.names;
+    let both = read(&form.files(&form.names));
+    assert_eq!((between(&both, a, b), between(&both, b, a)), (vec![], vec![]), "{form:?}");
+    let each: Vec<BTreeSet<String>> = [a, b].iter().map(|d| said(&read(&form.files(&[d])))).collect();
+    let union: BTreeSet<String> = each.iter().flatten().cloned().collect();
+    let both = said(&both);
+    let (more, less): (Vec<_>, Vec<_>) = (both.difference(&union).collect(), union.difference(&both).collect());
+    assert!(more.is_empty() && less.is_empty(), "{form:?}: together more {more:#?}, less {less:#?}");
+    // the script of a package has the root for its home, so a module there goes before the one beside the script
+    if form.root && form.is_package() && !form.script.whole {
+        return;
+    }
+    let plain = used(plain.clone());
+    for (d, alone) in form.names.iter().zip(&each) {
+        let alone = used(renamed(alone, d));
+        let (more, less): (Vec<_>, Vec<_>) = (alone.difference(&plain).collect(), plain.difference(&alone).collect());
+        assert!(more.is_empty() && less.is_empty(), "{form:?} {d}: more than the plain form {more:#?}, less {less:#?}");
     }
 }
 
@@ -240,8 +321,9 @@ fn a_name_a_package_beside_hands_on_is_the_name_it_hands_on() {
     }
 }
 
-/// A folder's own name is asked first, and a name only another folder holds goes there by the search path: the same script says
-/// a use of the other folder where the path is configured, and none where it is not.
+/// A folder's own name is asked first, and a name only another folder holds goes there by the search path, for the script that
+/// imports it and for one that only reaches it through another: the same script says a use of the other folder where the path is
+/// configured, and none where it is not.
 #[test]
 fn a_name_only_the_path_holds_goes_there() {
     let files = |configured: &str| {
@@ -253,15 +335,23 @@ fn a_name_only_the_path_holds_goes_there() {
             file("one/run.py", "from harness import harness\n\nharness().fit(1)\n"),
             file("two/harness.py", HARNESS),
             file("two/run.py", "from harness import harness\nfrom windowing import window\n\nharness().fit(1)\nwindow(1).width()\n"),
+            file("two/made.py", "from windowing import Window, window\n\n\ndef made() -> Window:\n    return window(1)\n"),
+            file("two/far.py", "from harness import harness\nfrom made import made\n\nharness().fit(1)\nmade().width()\n"),
         ]
     };
     let with = read(&files("\n[tool.ty.environment]\nextra-paths = [\"one\", \"two\"]\n"));
-    assert_eq!(between(&with, "two", "one"), [("two.run", "one.windowing.window"), ("two.run", "one.windowing.Window.width")]);
+    let crossing: BTreeSet<(&str, &str)> = between(&with, "two", "one").into_iter().collect();
+    for used in [("two.run", "window"), ("two.run", "Window.width"), ("two.made.made", "window"), ("two.far", "Window.width")] {
+        assert!(crossing.contains(&(used.0, format!("one.windowing.{}", used.1).as_str())), "{used:?}: {crossing:?}");
+    }
+    assert!(crossing.iter().all(|(_, to)| to.starts_with("one.windowing.")), "{crossing:?}");
     assert_eq!(between(&with, "one", "two"), []);
     let without = read(&files(""));
     assert_eq!((between(&without, "two", "one"), between(&without, "one", "two")), (vec![], vec![]));
     for own in [between(&with, "two", "two"), between(&without, "two", "two")] {
-        assert!(own.contains(&("two.run", "two.harness.harness")) && own.contains(&("two.run", "two.harness.Harness.fit")), "{own:?}");
+        for script in ["two.run", "two.far"] {
+            assert!(own.contains(&(script, "two.harness.harness")) && own.contains(&(script, "two.harness.Harness.fit")), "{own:?}");
+        }
     }
 }
 
@@ -323,65 +413,491 @@ fn a_folder_one_script_needs_answers_no_other() {
     assert_eq!(calls("three.run"), BTreeSet::from(["two.only.Only.by", "two.only.only"]));
 }
 
-/// A script that needs of two other folders what each holds, where both also hold a name of their own that each imports: no one
-/// search path names both right, so what Atlas says of it is right or nothing, never the other folder's.
-#[test]
-fn an_import_never_names_the_wrong_folder() {
-    let file = |p: &str, t: &str| (p.to_string(), t.to_string());
-    let left = "from windowing import Window, window\n\n\ndef made() -> Window:\n    return window(1)\n";
-    let g = read(&[
-        file(
-            "pyproject.toml",
-            "[project]\nname = \"course\"\nversion = \"0.1.0\"\n\n[tool.ty.environment]\nextra-paths = [\"one\", \"two\"]\n",
-        ),
-        file("one/windowing.py", WINDOWING),
-        file("one/left.py", left),
-        file("two/windowing.py", WINDOWING),
-        file("two/right.py", left),
-        file("three/run.py", "import left\nimport right\n\nleft.made().width()\nright.made().width()\n"),
-    ]);
-    assert_eq!((between(&g, "one", "two"), between(&g, "two", "one")), (vec![], vec![]));
-    assert!(between(&g, "one", "one").contains(&("one.left.made", "one.windowing.window")));
-    assert!(between(&g, "two", "two").contains(&("two.right.made", "two.windowing.window")));
+/// The project's manifest, with `paths` added to its search path.
+fn manifest(paths: &[&str]) -> (String, String) {
+    let added = if paths.is_empty() { String::new() } else { format!("\n[tool.ty.environment]\nextra-paths = {paths:?}\n") };
+    ("pyproject.toml".to_string(), format!("[project]\nname = \"course\"\nversion = \"0.1.0\"\n{added}"))
 }
 
-/// TypeScript: two folders with a module `utils`, imported relatively or by an alias each folder's configuration gives, say
-/// together what each says alone.
+fn file(path: &str, text: &str) -> (String, String) {
+    (path.to_string(), text.to_string())
+}
+
+/// A module of a folder that has a library's name is that module to every file of the folder, and to the files that only reach
+/// it through another, also where such a file needs the search path for another name: the program says what it says where the
+/// module has a name of its own.
 #[test]
-fn two_typescript_folders_are_the_union_of_each_alone() {
-    const UTILS: &str = "export class Harness {\n  fit(n: number): number {\n    return n\n  }\n}\n\nexport function harness(): Harness {\n  return new Harness()\n}\n";
-    let files = |present: &[&str], spec: &str, root: bool| {
-        let config = |to: &str| format!("{{\"compilerOptions\": {{\"baseUrl\": \".\", \"paths\": {{\"@/*\": [\"{to}\"]}}}}}}");
-        let mut out = vec![("package.json".to_string(), "{\"name\": \"course\", \"version\": \"1.0.0\"}".to_string())];
-        // the root's configuration gives the alias as well, and another folder by it
-        let shared = config(&format!("./{}/*", present[0]));
-        out.push(("tsconfig.json".to_string(), if root { shared } else { "{}".to_string() }));
-        for d in present {
-            out.push((format!("{d}/tsconfig.json"), config("./*")));
-            out.push((format!("{d}/utils.ts"), UTILS.to_string()));
-            let main = format!(
-                "import {{ harness }} from '{spec}'\n\nexport function main(): number {{\n  return harness().fit(1)\n}}\n\nmain()\n"
-            );
-            out.push((format!("{d}/main.ts"), main));
-        }
-        out
+fn a_module_with_a_librarys_name_is_the_one_beside_it() {
+    for paths in [vec![], vec!["one", "two", "shared"], vec!["shared", "two", "one"]] {
+        let named = |name: &str| {
+            let mut files = vec![manifest(&paths), file("shared/harness.py", HARNESS)];
+            for d in ["one", "two"] {
+                let made = format!("from {name} import Window, window\n\n\ndef made() -> Window:\n    return window(1)\n");
+                files.push(file(&format!("{d}/{name}.py"), WINDOWING));
+                files.push(file(&format!("{d}/frames.py"), &made));
+                let run = "from frames import made\nfrom harness import harness\n\nmade().width()\nharness().fit(1)\n";
+                files.push(file(&format!("{d}/run.py"), run));
+            }
+            read(&files)
+        };
+        let (own, library) = (named("shutters"), named("calendar"));
+        let own: BTreeSet<String> = said(&own).iter().map(|s| s.replace("shutters", "calendar")).collect();
+        assert!(own.contains("one.run -Calls-> one.calendar.Window.width"), "{own:#?}");
+        assert_eq!(own.contains("one.run -Calls-> shared.harness.Harness.fit"), !paths.is_empty(), "{own:#?}");
+        assert_eq!(said(&library), own, "{paths:?}");
+    }
+}
+
+/// What a file says of its own folder does not hang on what another folder holds that it imports from: where the two need the
+/// path for one name in two ways, the import across is what is lost.
+#[test]
+fn what_a_file_says_of_its_folder_is_its_own() {
+    let own = |name: &str| {
+        let made = format!("from {name} import Window, window\n\n\ndef made() -> Window:\n    return window(1)\n");
+        let run = "from calendar import window\nfrom left import made\n\nwindow(1).width()\nmade().width()\n";
+        let g = read(&[
+            manifest(&["one", "two"]),
+            file("one/calendar.py", WINDOWING),
+            file("one/run.py", run),
+            file(&format!("two/{name}.py"), WINDOWING),
+            file("two/left.py", &made),
+        ]);
+        assert!(said(&g).contains("one.run -Calls-> two.left.made"), "{:#?}", said(&g));
+        between(&g, "one", "one").into_iter().map(|(a, b)| format!("{a} {b}")).collect::<Vec<String>>()
     };
-    for spec in ["./utils", "@/utils"] {
-        for root in [false, true] {
-            for names in [["one", "two"], ["1_one", "2_two"]] {
-                let both = read(&files(&names, spec, root));
-                let each: BTreeSet<String> = names.iter().flat_map(|d| said(&read(&files(&[d], spec, root)))).collect();
-                assert_eq!(said(&both), each, "{spec} {root} {names:?}");
+    let apart = own("shutters");
+    assert!(apart.contains(&"one.run one.calendar.Window.width".to_string()), "{apart:?}");
+    assert_eq!(own("calendar"), apart);
+}
+
+/// Where no one search path names right what a file and its imports import, what Atlas says of it is right or nothing: all it
+/// says is what it says where the two folders share no name, and what it calls by the name an import binds is among that, since
+/// the rule knows the module whether ty finds it or not. A name a function binds itself, by a parameter or an assignment, is no
+/// import's.
+#[test]
+fn an_import_never_names_the_wrong_folder() {
+    for (imports, first, second) in [
+        ("import left\nimport right\n", "left.made", "right.made"),
+        ("import left as l\nimport right as r\n", "l.made", "r.made"),
+        ("from left import made\nfrom right import made as other\n", "made", "other"),
+    ] {
+        let named = |name: &str| {
+            let made = |name: &str| format!("from {name} import Window, window\n\n\ndef made() -> Window:\n    return window(1)\n");
+            let run = format!(
+                "{imports}\n\ndef first() -> int:\n    return {first}().width()\n\n\ndef second() -> int:\n    return {second}().width()\n\n\n\
+                 def handed(made) -> int:\n    return made().width()\n\n\n\
+                 def kept(pick) -> int:\n    made = pick\n    return made().width()\n\n\nfirst()\nsecond()\n"
+            );
+            read(&[
+                manifest(&["one", "two"]),
+                file("one/calendar.py", WINDOWING),
+                file("one/left.py", &made("calendar")),
+                file(&format!("two/{name}.py"), WINDOWING),
+                file("two/right.py", &made(name)),
+                file("three/run.py", &run),
+            ])
+        };
+        let apart: BTreeSet<String> = said(&named("shutters")).iter().map(|s| s.replace("shutters", "calendar")).collect();
+        let clash = said(&named("calendar"));
+        assert!(apart.contains("three.run.second -Calls-> two.calendar.Window.width"));
+        for by_name in ["three.run.first -Calls-> one.left.made", "three.run.second -Calls-> two.right.made"] {
+            assert!(apart.contains(by_name) && clash.contains(by_name), "{imports}{by_name}: {clash:#?}");
+        }
+        for own in ["three.run.handed -Calls-> ", "three.run.kept -Calls-> "] {
+            assert!(!apart.iter().chain(&clash).any(|s| s.starts_with(own)), "{imports}{own}: {clash:#?}");
+        }
+        for beside in ["one.left.made -Calls-> one.calendar.window", "two.right.made -Calls-> two.calendar.window"] {
+            assert!(clash.contains(beside), "{beside}: {clash:#?}");
+        }
+        let more: Vec<&String> = clash.difference(&apart).collect();
+        assert!(more.is_empty(), "{imports}{more:#?}");
+    }
+}
+
+/// The same where two names of one file ask the path for its places in another order: a library's name goes to what the
+/// configuration adds before the project's own root, any other to the root first. What the file says is what it says where only
+/// the files it names are there, or less: a module of the name in a folder above the file is not the one it imports, and a name
+/// it binds itself is no import's.
+#[test]
+fn a_file_no_path_is_right_for_says_nothing_wrong() {
+    let run = "import random\n\nimport thing\nfrom thing import window\n\n\ndef first() -> int:\n    return random.window(1).width()\n\n\n\
+               def second() -> int:\n    return thing.window(1).width()\n\n\ndef handed(window) -> int:\n    return window(1)\n\n\n\
+               def bound() -> int:\n    window = str\n    return window(1)\n\n\nfirst()\nsecond()\n";
+    let with = |files: &[&str]| {
+        let mut all = vec![manifest(&["ext"]), file("one/deep/run.py", run)];
+        all.extend(files.iter().map(|f| file(f, WINDOWING)));
+        said(&read(&all)).into_iter().filter(|s| s.starts_with("one.deep.run")).collect::<BTreeSet<String>>()
+    };
+    // a module of one file, or a package whose own file holds its code
+    for random in ["random", "random/__init__"] {
+        let of_random = format!("ext/{random}.py");
+        let named = with(&[&of_random, "src/thing.py"]);
+        let both = with(&[&of_random, "src/thing.py", "src/random.py", "ext/thing.py", "one/thing.py"]);
+        let first = format!("one.deep.run.first -Calls-> ext.{}.window", random.replace('/', "."));
+        for by_name in [first.as_str(), "one.deep.run.second -Calls-> src.thing.window"] {
+            assert!(named.contains(by_name) && both.contains(by_name), "{by_name}: {both:#?}");
+        }
+        let more: Vec<&String> = both.difference(&named).collect();
+        assert!(more.is_empty(), "{more:#?}");
+    }
+}
+
+/// An import whose file ty cannot find (it names no file from which a relative import counts where the file's own name is no
+/// Python name) costs a file what it says of that import, and nothing else.
+#[test]
+fn an_import_without_an_answer_costs_only_itself() {
+    let named = |name: &str| {
+        let text = "from windowing import window\n\nfrom .harness import harness\n\n\ndef study() -> int:\n    harness()\n    \
+                    return window(1).width()\n\n\nstudy()\n";
+        read(&[
+            manifest(&[]),
+            file("one/windowing.py", WINDOWING),
+            file("one/exercises/harness.py", HARNESS),
+            file(&format!("one/exercises/{name}.py"), text),
+        ])
+    };
+    let of = |g: &Graph| -> BTreeSet<String> {
+        let all = said(g).into_iter().map(|s| s.replace("2_study", "study"));
+        all.filter(|s| s.starts_with("one.exercises.study.") && s.contains("one.windowing.")).collect()
+    };
+    let (found, without) = (of(&named("study")), of(&named("2_study")));
+    assert!(found.contains("one.exercises.study.study -Calls-> one.windowing.Window.width"), "{found:#?}");
+    assert_eq!(without, found);
+}
+
+/// A script in a package that imports its neighbour by its short name finds it, and changes nothing of what the package's other
+/// files say, which import one another relatively.
+#[test]
+fn a_script_in_a_package_changes_nothing_of_the_package() {
+    for (d, marked) in [("one", false), ("one", true), ("1_one", false), ("1_one", true)] {
+        let with = |script: bool| {
+            let mut files = vec![
+                manifest(&[]),
+                file(&format!("{d}/exercises/__init__.py"), ""),
+                file(&format!("{d}/exercises/harness.py"), HARNESS),
+                file(&format!("{d}/exercises/study.py"), &STUDY.replace("HARNESS", ".harness")),
+                file(&format!("{d}/run.py"), "from exercises.study import study\n\nstudy().twice(1)\n"),
+            ];
+            files.extend(marked.then(|| file(&format!("{d}/__init__.py"), "")));
+            let own = "from harness import harness\n\nharness().fit(1)\n";
+            files.extend(script.then(|| file(&format!("{d}/exercises/own.py"), own)));
+            said(&read(&files))
+        };
+        let (script, others): (BTreeSet<String>, _) = with(true).into_iter().partition(|s| s.contains("exercises.own"));
+        assert!(script.contains(&format!("{d}.exercises.own -Calls-> {d}.exercises.harness.Harness.fit")), "{d} {marked}: {script:#?}");
+        let without = with(false);
+        assert!(without.contains(&format!("{d}.run -Calls-> {d}.exercises.study.Study.twice")), "{d} {marked}: {without:#?}");
+        assert_eq!(others, without, "{d} {marked}");
+    }
+}
+
+/// The ways to import a module by its name say the same of what its importer does with it, whether a file says its package is
+/// one or not: a call, a base class and a type go to the code of that module.
+#[test]
+fn every_way_to_import_a_module_names_the_same_code() {
+    let uses = |import: &str, by: &str| {
+        format!(
+            "{import}\n\n\nclass Own({by}.Study):\n    pass\n\n\ndef best(s: {by}.Study) -> int:\n    return s.twice(1)\n\n\n\
+             def main() -> None:\n    best({by}.study())\n\n\nmain()\n"
+        )
+    };
+    for names in [["one", "two"], ["1_one", "2_two"]] {
+        for marked in [true, false] {
+            let read = |import: &str, by: &str| {
+                let mut files = vec![manifest(&[])];
                 for d in names {
-                    let calls = between(&both, d, d);
-                    assert!(
-                        calls.iter().any(|(a, b)| a.ends_with("main.main") && b.ends_with("utils.Harness.fit")),
-                        "{spec} {root}: {calls:?}"
-                    );
+                    files.extend(marked.then(|| file(&format!("{d}/exercises/__init__.py"), "")));
+                    files.push(file(&format!("{d}/exercises/harness.py"), HARNESS));
+                    files.push(file(&format!("{d}/exercises/study.py"), &STUDY.replace("HARNESS", ".harness")));
+                    files.push(file(&format!("{d}/run.py"), &uses(import, by)));
                 }
+                said(&read(&files))
+            };
+            let from = read("from exercises import study", "study");
+            for (kind, of, to) in [("Calls", "main", "study"), ("Inherits", "Own", "Study"), ("Takes", "best", "Study")] {
+                let line = format!("{}.run.{of} -{kind}-> {}.exercises.study.{to}", names[1], names[1]);
+                assert!(from.contains(&line), "{marked} {line}: {from:#?}");
+            }
+            for (import, by) in [
+                ("from exercises import study as s", "s"),
+                ("import exercises.study", "exercises.study"),
+                ("import exercises.study as s", "s"),
+                ("import exercises.harness\nimport exercises.study", "exercises.study"),
+            ] {
+                let said = read(import, by);
+                let (more, less): (Vec<_>, Vec<_>) = (said.difference(&from).collect(), from.difference(&said).collect());
+                assert!(more.is_empty() && less.is_empty(), "{names:?} {marked} {import}: more {more:#?}, less {less:#?}");
             }
         }
     }
+}
+
+/// A stub answers for the module it describes and for no other of its name: a folder says the same whether another folder, or
+/// one of stubs, holds a stub of that name or not.
+#[test]
+fn a_stub_answers_only_for_the_module_it_describes() {
+    const STUB: &str = "class Other:\n    def height(self) -> int: ...\n\ndef window(n: int) -> Other: ...\n";
+    let with = |stub: &[&str]| {
+        let run = "from windowing import window\n\nwindow(1).width()\n";
+        let mut files = vec![manifest(&["typings", "one", "two"]), file("typings/kit.pyi", "")];
+        for d in ["one", "two"] {
+            files.extend([file(&format!("{d}/windowing.py"), WINDOWING), file(&format!("{d}/run.py"), run)]);
+        }
+        files.extend(stub.iter().map(|s| file(s, STUB)));
+        said(&read(&files)).into_iter().filter(|s| s.starts_with("two.")).collect::<BTreeSet<String>>()
+    };
+    let without = with(&[]);
+    assert!(without.contains("two.run -Calls-> two.windowing.Window.width"), "{without:#?}");
+    for stubs in [vec!["one/windowing.pyi"], vec!["typings/windowing.pyi"], vec!["one/windowing.pyi", "typings/windowing.pyi"]] {
+        assert_eq!(with(&stubs), without, "{stubs:?}");
+    }
+}
+
+/// A module the project only describes gives its importer the types it is described with, whichever way it is described: by a
+/// stub where the module would stand, in a folder of stubs, or in a package of stubs beside the code. That goes for a library's
+/// module and for one of the project's own.
+#[test]
+fn a_module_is_read_by_the_stub_that_describes_it() {
+    const STUB: &str = "from typing import TypeVar\n\nT = TypeVar(\"T\")\n\ndef keep(x: T) -> T: ...\n";
+    const RUN: &str = "from kit import keep\n\n\nclass Own:\n    def by(self) -> int:\n        return 1\n\n\nkeep(Own()).by()\n";
+    for (path, own) in [
+        ("one/kit.pyi", false),
+        ("one/kit/__init__.pyi", false),
+        ("kit.pyi", false),
+        ("typings/kit.pyi", false),
+        ("typings/kit/__init__.pyi", false),
+        ("typings/kit-stubs/__init__.pyi", false),
+        ("kit-stubs/__init__.pyi", false),
+        ("one/kit/__init__.pyi", true),
+        ("one/kit-stubs/__init__.pyi", true),
+    ] {
+        let mut files = vec![manifest(&["typings"]), file("typings/other.pyi", ""), file("one/run.py", RUN), file(path, STUB)];
+        // the project's own module, which without its stub does not say what it gives
+        files.extend(own.then(|| file("one/kit/__init__.py", "def keep(x):\n    return [x][0]\n")));
+        let said = said(&read(&files));
+        assert!(said.contains("one.run -Calls-> one.run.Own.by"), "{path}: {said:#?}");
+    }
+}
+
+/// The project `app` with `files`, in an environment that has the library `kit`, whose code lies in the folder `code`, and says
+/// where that is.
+fn with_kit(code: &str, files: Vec<(String, String)>) -> Graph {
+    let things = "class Thing:\n    def size(self) -> int:\n        return 1\n\n\ndef thing() -> Thing:\n    return Thing()\n";
+    let up = "../".repeat(SITE.split('/').count());
+    let environment = vec![
+        file("app/pyproject.toml", "[project]\nname = \"app\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n"),
+        file("app/.venv/pyvenv.cfg", "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n"),
+        file(&format!("{SITE}/_kit.pth"), &if code == SITE { String::new() } else { format!("{up}{code}\n") }),
+        file(&format!("{code}/kit/__init__.py"), "from .things import thing\n"),
+        file(&format!("{code}/kit/things.py"), things),
+    ];
+    read_at("app", &[environment, files].concat())
+}
+
+/// Where the environment of `app` keeps its libraries.
+const SITE: &str = if cfg!(windows) { "app/.venv/Lib/site-packages" } else { "app/.venv/lib/python3.13/site-packages" };
+
+/// The places a library's code may lie: with the others of the environment, in a folder of its own beside them, or beside the
+/// project.
+fn places_of_a_library() -> [String; 3] {
+    [SITE.to_string(), "app/.venv/more".to_string(), "kit/src".to_string()]
+}
+
+/// A library is the same wherever its code lies, whether the project's root holds a module of a name its folders hold too or
+/// not.
+#[test]
+fn a_library_is_the_same_wherever_its_code_lies() {
+    let run = "from kit import thing\nfrom windowing import window\n\nwindow(1).width()\nthing().size()\n";
+    for root in [false, true] {
+        let mut files: Vec<(String, String)> = root.then(|| file("app/windowing.py", WINDOWING)).into_iter().collect();
+        for d in ["one", "two"] {
+            files.extend([file(&format!("app/{d}/windowing.py"), WINDOWING), file(&format!("app/{d}/run.py"), run)]);
+        }
+        let [first, others @ ..] = places_of_a_library().map(|code| said(&with_kit(&code, files.clone())));
+        assert!(first.contains("one.run -Calls-> kit.things.Thing.size"), "{first:#?}");
+        for other in others {
+            assert_eq!(other, first, "{root}");
+        }
+    }
+}
+
+/// A name a library has, an installed one or the standard one, is not asked of a folder that is above the file and not on the
+/// search path; and a folder among the libraries that holds no package does not have the name it goes by.
+#[test]
+fn a_name_is_a_librarys_before_it_is_one_of_a_folder_above() {
+    let run =
+        "import calendar\nfrom kit import thing\nfrom windowing import window\n\nthing().size()\nwindow(1).width()\ncalendar.week()\n";
+    for code in places_of_a_library() {
+        let with = |more: &[(&str, &str)]| -> BTreeSet<String> {
+            let mut files = vec![file("app/one/windowing.py", WINDOWING), file("app/one/deep/run.py", run)];
+            files.extend(more.iter().map(|(path, text)| file(path, text)));
+            said(&with_kit(&code, files)).into_iter().filter(|s| s.starts_with("one.deep.run")).collect()
+        };
+        let plain = with(&[]);
+        for used in ["kit.things.Thing.size", "one.windowing.Window.width"] {
+            assert!(plain.contains(&format!("one.deep.run -Calls-> {used}")), "{code} {used}: {plain:#?}");
+        }
+        let thing = "def thing() -> int:\n    return 1\n";
+        assert_eq!(with(&[("app/one/kit.py", thing), ("app/one/calendar.py", CALENDAR)]), plain, "{code}");
+        assert_eq!(with(&[(&format!("{SITE}/windowing/notes.py"), "")]), plain, "{code}");
+    }
+}
+
+/// A folder of the project is on the path the same whether the configuration puts it there or the project's environment does, as
+/// for a package that is installed to be edited: also where the folders beside it share a name with the root.
+#[test]
+fn a_folder_is_on_the_path_whichever_way_the_project_says_it() {
+    let site = if cfg!(windows) { ".venv/Lib/site-packages" } else { ".venv/lib/python3.13/site-packages" };
+    let up = "../".repeat(site.split('/').count());
+    for kit in ["libs/kit", "my-libs/kit"] {
+        for root in [false, true] {
+            let project = |installed: bool| {
+                let run = "from windowing import window\nfrom thing import harness\n\nwindow(1).width()\nharness().fit(1)\n";
+                let named = if installed { String::new() } else { format!("\n[tool.ty.environment]\nextra-paths = [\"{kit}\"]\n") };
+                let mut files = vec![
+                    file("pyproject.toml", &format!("[project]\nname = \"a\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n{named}")),
+                    file(".venv/pyvenv.cfg", "home = /usr/bin\nversion_info = 3.13.0\ninclude-system-site-packages = false\n"),
+                    file(&format!("{site}/_kit.pth"), &if installed { format!("{up}{kit}\n") } else { String::new() }),
+                    file(&format!("{kit}/thing/__init__.py"), "from .harness import harness\n"),
+                    file(&format!("{kit}/thing/harness.py"), HARNESS),
+                ];
+                files.extend(root.then(|| file("windowing.py", WINDOWING)));
+                for d in ["one", "two"] {
+                    files.extend([file(&format!("{d}/windowing.py"), WINDOWING), file(&format!("{d}/run.py"), run)]);
+                }
+                said(&read(&files))
+            };
+            let configured = project(false);
+            assert!(configured.iter().any(|s| s.starts_with("one.run -Calls->") && s.ends_with(".fit")), "{configured:#?}");
+            assert!(configured.contains("two.run -Calls-> two.windowing.Window.width"), "{configured:#?}");
+            assert_eq!(project(true), configured, "{kit} {root}");
+        }
+    }
+}
+
+/// Tests in folders named as the package they test, or in a file of that name, say the same as tests in folders of other names:
+/// a path that does not hold the whole of the name a test imports is not the one the test runs with.
+#[test]
+fn tests_that_mirror_a_package_name_the_package() {
+    for src in ["", "src/"] {
+        let project = |mirror: &str| {
+            let text = "from shop.cart import window\n\n\ndef test_window() -> None:\n    assert window(1).width() == 1\n";
+            let mut files = vec![
+                manifest(&[]),
+                file(&format!("{src}shop/__init__.py"), ""),
+                file(&format!("{src}shop/cart.py"), WINDOWING),
+                file("tests/unit/test_cart.py", text),
+            ];
+            files.extend((!mirror.is_empty()).then(|| file(mirror, "")));
+            said(&read(&files)).into_iter().filter(|s| s.contains("test_window -")).collect::<BTreeSet<String>>()
+        };
+        let apart = project("");
+        assert!(apart.contains("tests.unit.test_cart.test_window -Calls-> shop.cart.Window.width"), "{apart:#?}");
+        for mirror in ["tests/shop.py", "tests/shop/__init__.py", "tests/unit/shop.py", "tests/unit/shop/__init__.py"] {
+            assert_eq!(project(mirror), apart, "{src:?} {mirror}");
+        }
+    }
+}
+
+/// No folder above the project is asked: what stands beside the project changes nothing of what it says.
+#[test]
+fn what_stands_beside_the_project_is_not_the_projects() {
+    let run = "from windowing import window\n\nwindow(1).width()\n";
+    let project = |under: &str| {
+        let at = |(path, text): (String, String)| (format!("{under}{path}"), text);
+        vec![at(manifest(&[])), at(file("one/windowing.py", WINDOWING)), at(file("one/run.py", run)), at(file("two/run.py", run))]
+    };
+    let alone = said(&read(&project("")));
+    let mut beside = project("app/");
+    beside.push(file("windowing.py", WINDOWING));
+    assert_eq!(said(&read_at("app", &beside)), alone);
+}
+
+/// How the configuration of a TypeScript folder has its aliases.
+#[derive(Clone, Copy, Debug)]
+enum Aliases {
+    /// It writes them.
+    Written,
+    /// It extends a file that writes them.
+    Extended,
+    /// It extends a list, of which an earlier file writes others and a later one extends the file that writes them.
+    Listed,
+    /// It extends one file that all folders extend, which counts them from the folder of the one that is asked.
+    Shared,
+    /// It writes them from the `baseUrl` of one it extends.
+    Based,
+}
+
+impl Aliases {
+    /// The configuration of the folder `d`, and the files beside the folder that it extends, for the alias `@/` of the folder.
+    fn files(&self, d: &str) -> Vec<(String, String)> {
+        let paths = |to: &str| format!("\"compilerOptions\": {{\"paths\": {{\"@/*\": [\"{to}/*\"]}}}}");
+        let file = |path: String, text: String| (path, format!("{{{text}}}"));
+        let extends = |of: &str| file(format!("{d}/tsconfig.json"), format!("\"extends\": {of}"));
+        match self {
+            Aliases::Written => vec![file(format!("{d}/tsconfig.json"), paths("."))],
+            Aliases::Extended => {
+                vec![extends(&format!("\"../tsconfig.{d}.json\"")), file(format!("tsconfig.{d}.json"), paths(&format!("./{d}")))]
+            }
+            Aliases::Listed => vec![
+                extends(&format!("[\"../tsconfig.none.json\", \"../tsconfig.of.{d}.json\"]")),
+                file("tsconfig.none.json".to_string(), paths("./nowhere")),
+                file(format!("tsconfig.of.{d}.json"), format!("\"extends\": \"./tsconfig.{d}.json\"")),
+                file(format!("tsconfig.{d}.json"), paths(&format!("./{d}"))),
+            ],
+            Aliases::Shared => {
+                vec![extends("\"../tsconfig.shared.json\""), file("tsconfig.shared.json".to_string(), paths("${configDir}"))]
+            }
+            Aliases::Based => vec![
+                file(format!("{d}/tsconfig.json"), format!("\"extends\": \"../tsconfig.base.json\", {}", paths(&format!("./{d}")))),
+                file("tsconfig.base.json".to_string(), "\"compilerOptions\": {\"baseUrl\": \".\"}".to_string()),
+            ],
+        }
+    }
+}
+
+/// A TypeScript program with the folders `present`, each a module `utils` and one that imports it as `spec`, with `aliases` for
+/// how its configuration has its aliases, and none where it has none. `root` says whether the root's configuration gives the
+/// alias as well, for the folder `one`.
+fn typescript(present: &[&str], spec: &str, aliases: Option<Aliases>, root: bool) -> Graph {
+    const UTILS: &str = "export class Harness {\n  fit(n: number): number {\n    return n\n  }\n}\n\nexport function harness(): Harness {\n  return new Harness()\n}\n";
+    let mut files = vec![("package.json".to_string(), "{\"name\": \"course\", \"version\": \"1.0.0\"}".to_string())];
+    let shared = "{\"compilerOptions\": {\"baseUrl\": \"./one\", \"paths\": {\"@/*\": [\"./*\"]}}}";
+    files.push(("tsconfig.json".to_string(), if root { shared } else { "{}" }.to_string()));
+    for d in present {
+        files.extend(aliases.map_or_else(|| vec![(format!("{d}/tsconfig.json"), "{}".to_string())], |a| a.files(d)));
+        files.push((format!("{d}/utils.ts"), UTILS.to_string()));
+        let main =
+            format!("import {{ harness }} from '{spec}'\n\nexport function main(): number {{\n  return harness().fit(1)\n}}\n\nmain()\n");
+        files.push((format!("{d}/main.ts"), main));
+    }
+    read(&files)
+}
+
+/// TypeScript: two folders with a module `utils`, imported relatively or by an alias each folder's configuration gives, say
+/// together what each says alone, and the same whichever way the configuration has the alias.
+#[test]
+fn two_typescript_folders_are_the_union_of_each_alone() {
+    let relative = said(&typescript(&["one", "two"], "./utils", None, false));
+    let uses = |g: &Graph, d: &str| between(g, d, d).iter().any(|(a, b)| a.ends_with("main.main") && b.ends_with("utils.Harness.fit"));
+    for aliases in [Aliases::Written, Aliases::Extended, Aliases::Listed, Aliases::Shared, Aliases::Based] {
+        for root in [false, true] {
+            let both = typescript(&["one", "two"], "@/utils", Some(aliases), root);
+            let each: BTreeSet<String> =
+                ["one", "two"].iter().flat_map(|d| said(&typescript(&[d], "@/utils", Some(aliases), root))).collect();
+            assert_eq!(said(&both), each, "{aliases:?} {root}");
+            assert_eq!(said(&both), relative, "{aliases:?} {root}");
+            assert!(uses(&both, "one") && uses(&both, "two"), "{aliases:?} {root}");
+        }
+    }
+}
+
+/// A folder's own configuration is the whole of what gives it aliases: where that has none and extends none, what the folder
+/// says is the same whether a configuration above it gives the alias or not.
+#[test]
+fn a_typescript_configuration_has_nothing_of_the_one_above_it() {
+    let (with, without) = (typescript(&["one", "two"], "@/utils", None, true), typescript(&["one", "two"], "@/utils", None, false));
+    assert_eq!(said(&with), said(&without));
 }
 
 /// Rust: two crates of one workspace that each hold a module `harness`, named from the crate's root or from the module beside

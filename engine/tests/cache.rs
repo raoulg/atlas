@@ -259,6 +259,55 @@ fn what_ty_says_of_a_library_is_kept_by_its_code_and_its_environment() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// What ty says of a library's file rests on the search path the project is read with, which the project's own files decide: a
+/// folder that holds a module of the library's import is on it or not by what the scripts beside it import, and the project's
+/// root is above a library installed in it whether it is on the path or not. Whichever of the project's states is read first,
+/// what is kept of the one is not taken for the other.
+#[test]
+fn what_ty_says_of_a_library_is_kept_by_the_search_path_it_is_read_with() {
+    const OWN: &str = "def size() -> int:\n    return 1\n";
+    const RUN: &str = "from helper import size\n\nsize()\n";
+    const ROWS: &str = "from rows import size\n\nsize()\n";
+    let manifest =
+        "[project]\nname = \"pyapp\"\nversion = \"0\"\nrequires-python = \">=3.13\"\n\n[tool.ty.environment]\nextra-paths = [\"one\"]\n";
+    // what is there in either state, what the one state has beside it, and whether the environment has a `helper`
+    for (there, more, installed) in [
+        // a place on the path holds a `helper`: `kit` takes it for its own, unless a folder with one of its own keeps it off the path
+        (vec![("one/helper.py", OWN)], vec![("two/helper.py", OWN), ("two/run.py", RUN)], true),
+        (vec![("helper.py", OWN)], vec![("two/helper.py", OWN), ("two/run.py", RUN)], true),
+        // the root is kept off the path by another name, and holds the `helper` that no place on the path does, or not
+        (vec![("rows.py", OWN), ("two/rows.py", OWN), ("two/run.py", ROWS)], vec![("helper.py", OWN)], false),
+    ] {
+        for order in [[true, false], [false, true]] {
+            let dir = scratch(&format!("path-{}-{}", there[0].0.len(), order[0]));
+            let repo = python(&dir);
+            if !installed {
+                std::fs::remove_file(site(&repo).join("helper.py")).unwrap();
+            }
+            // both folders are there in either state, so that no name at the top of the project tells the states apart by them
+            write(&repo, &[vec![("pyproject.toml", manifest), ("one/other.py", ""), ("two/other.py", "")], there.clone()].concat());
+            let opts = cached(&dir.join("cache"));
+            let mut seen = vec![];
+            for has_more in order {
+                match has_more {
+                    true => write(&repo, &more),
+                    false => more.iter().for_each(|(path, _)| std::fs::remove_file(repo.join(path)).unwrap_or(())),
+                }
+                let read = |o: &Options| {
+                    let g = atlas_engine::analyze(&repo, o).unwrap();
+                    let of = |e: &&atlas_engine::Edge| e.src == "kit.read_config";
+                    g.edges.iter().filter(of).map(|e| format!("{:?} {}", e.kind, e.dst)).collect::<Vec<_>>()
+                };
+                let kept = read(&opts);
+                assert_eq!(kept, read(&Options::default()), "{there:?} {order:?}");
+                seen.push(kept);
+            }
+            assert_ne!(seen[0], seen[1], "{there:?}: `kit` imports another file in the one than in the other");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+}
+
 /// One small program in each language, its manifest at the top of its repository, with a folder of
 /// documentation: its files, and a file of its code that a reader of the language lists where it is
 /// added. (A new folder at the top of a Python project is a module an import may find, a namespace

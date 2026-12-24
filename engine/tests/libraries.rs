@@ -172,6 +172,27 @@ fn what_lies_beyond_the_rounds_is_the_border_functions() {
     );
 }
 
+/// What a library's module holds that is no function or class of its code (a class it makes by a call) is the library's, by the
+/// library's name for it, whether the module is read as code or not.
+#[test]
+fn a_name_past_a_librarys_code_is_the_librarys_at_every_depth() {
+    let main = "from tally.rows import Base, load\n\n\nclass Own(Base):\n    pass\n\n\ndef main() -> Own:\n    load()\n    return Own()\n";
+    let rows = "def _made() -> type:\n    return type(\"Base\", (), {})\n\n\nBase = _made()\n\n\ndef load() -> int:\n    return 1\n";
+    let files: &[(&str, &str)] = &[
+        ("src/till/__init__.py", ""),
+        ("src/till/main.py", main),
+        ("site-packages/tally/__init__.py", ""),
+        ("site-packages/tally/rows.py", rows),
+    ];
+    let of = |libraries: usize| -> Vec<(EdgeKind, String)> {
+        let g = written("till", files, libraries);
+        g.edges.iter().filter(|e| e.src == "till.main.Own").map(|e| (e.kind, e.dst.clone())).collect()
+    };
+    let past = of(0);
+    assert!(past.iter().any(|(kind, to)| *kind == EdgeKind::Inherits && to.ends_with("tally.rows.Base")), "{past:?}");
+    assert_eq!(of(1), past);
+}
+
 /// The project `till`, which calls the library `tally`. Both write unions in place, over one module of the library and over
 /// two. The project calls into `tally.rows` and `tally.count`, which are read as code, and not into `tally.faults`, whose
 /// types are names past the code. The library names one of the unions (`Kept`), and three types stand in its unions alone:
