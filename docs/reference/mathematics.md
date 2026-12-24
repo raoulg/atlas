@@ -1949,16 +1949,16 @@ project's own roots), and then of the library. It is not asked of the folders in
 it runs, so an `app/logging.py` is no reason to take `import logging` from the standard library, unless the project itself puts
 `app` on the path. And a module the interpreter holds before any script runs (`sys`, `types`) is named by no file.
 
-That the environment has a library sends its name there. That it has none says nothing: a program may use a library that is not
-installed, and a fresh clone has no environment at all. So what the folders in 3 hold may still be a library's by name, and the
-code says which it is. The files of a folder with an `__init__.py` are written to be asked for by the package's name, and a
-script run in it by its path is the exception: `import requests` in `app/clients/weather.py` may be the library or
-`app/clients/requests.py`. So such a folder is asked only where it is on the project's search path or is the file's home. In a
-folder without one scripts are run, so it is asked, and what the importer takes says whether the answer is the project's:
-`from utils import load` is where `utils.py` defines a `load`, and `requests.get(..)` is not where `clients/requests.py` defines
-no `get` (an import there defines nothing). Until ty finds that definition, the import keeps the name it is written with. A name that
-the home or a folder on the search path holds is the project's by itself. So what a program says is the same whether its
-environment lacks a library or is not there, and a module that has the library's name changes nothing of it.
+That the environment has a library sends its name there. That it has none says nothing: a program may use a library that is
+not installed, and a fresh clone has no environment at all. So what the folders in 3 hold may still be a library's by name,
+and the code says which it is. The files of a folder with an `__init__.py` are written to be asked for by the package's name,
+and a script run in it by its path is the exception: `import requests` in `app/clients/weather.py` may be the library or
+`app/clients/requests.py`. So such a folder is asked only where it is on the project's search path or is the file's home. In
+a folder without one scripts are run, so it is asked, and what the importer takes says whether the answer is the project's:
+`from utils import load` is where `utils.py` defines a `load`, and `requests.get(..)` is not where `clients/requests.py`
+defines no `get` (an import there defines nothing). Until ty finds that definition, the import keeps the name it is written
+with. A name that the home or a folder on the search path holds is the project's by itself. So what a program says is the
+same whether its environment lacks a library or is not there, and a module that has the library's name changes nothing of it.
 
 *TypeScript.* A relative import is settled by the file's own folder; an alias (`@/utils`) by the nearest configuration above
 the file. A configuration has the aliases it writes, else those of the ones it `extends`, the last before the first, each
