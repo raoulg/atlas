@@ -581,6 +581,26 @@ fn an_import_without_an_answer_costs_only_itself() {
     assert_eq!(without, found);
 }
 
+/// What a function calls by the name an import binds does not hang on what another function imports by that name: a library that
+/// is not found is not taken for the project's own function, whether the module imports it or the function that calls it.
+#[test]
+fn a_name_two_imports_bind_is_not_taken_for_the_other() {
+    for main in [
+        "from fastlib import go\n\n\ndef main() -> int:\n    return go()\n",
+        "def main() -> int:\n    from fastlib import go\n\n    return go()\n",
+    ] {
+        let says = |other: &str| {
+            let helpers = format!("def {other}() -> int:\n    return 1\n");
+            let text = format!("{main}\n\ndef other() -> int:\n    from shop.helpers import {other}\n\n    return {other}()\n");
+            let files = [manifest(&[]), file("shop/__init__.py", ""), file("shop/helpers.py", &helpers), file("shop/a.py", &text)];
+            whole(&read(&files), "shop.a.main")
+        };
+        let apart = says("went");
+        assert!(apart.iter().any(|n| n["sites"][0]["not_followed"] == true), "{apart:#?}");
+        assert_eq!(says("go"), apart, "{main}");
+    }
+}
+
 /// A script in a package that imports its neighbour by its short name finds it where the package is configured, and changes
 /// nothing of what the package's other files say, which import one another relatively.
 #[test]

@@ -292,7 +292,8 @@ impl Facts {
 #[derive(Default, Debug)]
 pub struct Types {
     files: HashMap<String, Facts>,
-    /// The file each import of a file names, by the dotted name it is written with (`imports::Folders::named`).
+    /// The file each import of a file names that the project's search path holds, by the dotted name it is written with
+    /// (`imports::Folders::named`).
     imports: HashMap<String, HashMap<String, String>>,
     /// Whether an environment with libraries was found.
     pub environment: bool,
@@ -511,7 +512,8 @@ pub struct Ty {
     environment: bool,
     /// The project's own files, by their keys.
     own: HashSet<String>,
-    /// The file each import of an own file names, both by their keys, by the dotted name it is written with.
+    /// The file each import of an own file names that the project's search path holds, both by their keys, by the dotted name it is
+    /// written with.
     imports: HashMap<String, HashMap<String, String>>,
     said: RefCell<HashMap<String, Arc<Said>>>,
     /// The files ty panicked on, by their keys: read untyped, and asked about no more.

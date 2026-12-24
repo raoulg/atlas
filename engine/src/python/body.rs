@@ -1184,7 +1184,8 @@ impl<'a> Seen<'a> {
     /// What the name `f` reaches where all ty knows of its definition, `reached`, is an import: ty finds no file for what that
     /// import names. One in this file binds the name, and the project may hold the module (`imports::Folders::named`). One in
     /// another file (`clients/requests.py` with `from requests import get`, for `requests.get` beside it) defines nothing there,
-    /// so the name is what this file binds.
+    /// so the name is what this file binds. A module keeps one binding of a name: where its imports take the name from two modules,
+    /// the binding may be of the other, and nothing is said.
     fn imported(&self, f: TsNode, reached: &[crate::pytypes::Callee]) -> Option<Callee> {
         let own = crate::tree::path_str(&self.m.path);
         let by_import = |t: &Target| {
@@ -1196,7 +1197,13 @@ impl<'a> Seen<'a> {
         };
         let elsewhere = reached.iter().all(|c| !matches!(&c.target, Target::Here { file, .. } if *file == own));
         let held = |c: &Callee| matches!(c, Callee::Def(id) if self.store.nodes.contains_key(id));
-        self.bound(f).filter(|c| (elsewhere || held(c)) && reached.iter().all(|c| by_import(&c.target)))
+        let callee = self.bound(f).filter(|c| (elsewhere || held(c)) && reached.iter().all(|c| by_import(&c.target)))?;
+        let head = call_path(f, &self.m.src).first()?.clone();
+        let binds = |n: &TsNode| text(n.child_by_field_name("alias").unwrap_or(*n), &self.m.src) == head;
+        let imports = walk(self.m.tree.root_node(), &["import_from_statement"]);
+        let binding = imports.iter().filter(|s| field_children(**s, "name").iter().any(binds));
+        let modules: HashSet<&str> = binding.filter_map(|s| Some(text(s.child_by_field_name("module_name")?, &self.m.src))).collect();
+        (modules.len() < 2).then_some(callee)
     }
 
     /// What a dotted name reaches through what the module imports or defines. Where ty says nothing of the file, a name the
