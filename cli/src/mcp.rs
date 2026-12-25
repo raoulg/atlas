@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use atlas_engine::changes::{self, Changes};
 use atlas_engine::look::Look;
+use atlas_engine::outline::grouping::Grouping;
 use atlas_engine::outline::Outline;
 use atlas_engine::principles::Principle;
 use atlas_engine::repo::Repo;
@@ -177,10 +178,14 @@ fn tools() -> Value {
         },
         {
             "name": "outline",
-            "description": "What each block of a program is for, what it offers and what uses what: its packages, or the blocks inside a folder or a block, in the order they use one another. Each says the names the others reach it by with how often, how many of its functions are used from outside (the fewer, the more of it can be read as closed), the entries the world runs, the kinds of places it touches, and what it uses. Blocks that use one another are named with their links, the thinnest first, each with its file and line. Of more than 15 blocks the text says of each only what it is for and how much of it the others use; it ends with the block to open next, for `of`. Read it before the code of a program you do not know, and after a change that moves code between packages. As `mermaid` it is a flowchart for a page of documentation.",
+            "description": "What each block of a program is for, what it offers and what uses what: its packages, or the blocks inside a folder or a block, in the order they use one another. Each says the names the others reach it by with how often, how many of its functions are used from outside (the fewer, the more of it can be read as closed), the entries the world runs, the kinds of places it touches, and what it uses. Blocks that use one another are named with their links, the thinnest first, each with its file and line. Of more than 15 blocks the text says of each only what it is for and how much of it the others use; it ends with the block to open next, for `of`. Read it before the code of a program you do not know, and after a change that moves code between packages. With `groups`, a few names with the code each holds, it is the outline that follows from that grouping: where a level holds many blocks and the code names nothing between all of them and one, or to see what another division gives before any code is moved. What stands together is yours, and the lines, the interfaces, how open each group is and the order are the code's. As `mermaid` it is a flowchart for a page of documentation.",
             "inputSchema": { "type": "object", "properties": {
                 "path": path,
-                "of": { "type": "string", "description": "The blocks inside this one, by its name, its id or its folder; the rest of the program is one block around them. Default: the blocks the path holds." },
+                "of": { "type": "string", "description": "The blocks inside this one, by its name, its id or its folder; the rest of the program is one block around them. Default: the blocks the path holds. The name of a group shows what it holds." },
+                "groups": { "type": "array", "description": "A grouping: each group a `name` and what it `holds`, e.g. `[{\"name\": \"Runs\", \"holds\": [\"shop.orders\", \"shop.web.page\"]}]`. It holds parts, packages, modules (`x$` is a module's own code), classes and functions, by the ids `json` gives or by a name the outline prints, and groups written inside it; to move a piece is to name it in another group. A group is a block of the outline, in the smallest block of the code that all of it stands in, and what no group names stands as itself. Nothing is written or kept: give it again to ask more of it.", "items": { "type": "object", "properties": {
+                    "name": { "type": "string" },
+                    "holds": { "type": "array", "items": { "type": ["string", "object"] } },
+                }, "required": ["name", "holds"] } },
                 "as": { "type": "string", "enum": ["text", "json", "mermaid"], "description": "Default: text. `json` holds every name with who uses it and how often." },
             } },
             "annotations": read_only,
@@ -394,7 +399,8 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
         }
         "outline" => Asked::of(text("path"), opts).and_then(|folder| {
             let g = folder.graph(opts)?;
-            let o = Outline::of(&g, &crate::outline::asked(&g, &folder.at, text("of"))?);
+            let groups = args.get("groups").filter(|groups| !groups.is_null()).map(Grouping::of).transpose()?;
+            let o = Outline::of(&g, &crate::outline::asked(&g, &folder.at, text("of"), groups.as_ref())?);
             match text("as").unwrap_or("text") {
                 "text" => Ok(o.text(&Look::plain())),
                 "json" => serde_json::to_string_pretty(&o).map_err(|e| e.to_string()),
