@@ -623,6 +623,29 @@ fn a_module_opens_into_its_classes_its_functions_and_its_own_code() {
     assert!(functions > 500 && own > 50 && without > 50 && alone > 10, "the pairs hold modules of every kind: {met:?}");
 }
 
+/// Opened, a module says of its functions whether they stand in an order, in each language: on the clean side of the pair each is used by
+/// the one above it alone, and in the shortcut two of them call each other round, so none of the two can be read without the other. Closed
+/// the two sides are one: a use inside a block is no line.
+#[test]
+fn an_outline_of_functions_tells_an_order_from_a_round() {
+    for language in ["python", "rust", "typescript"] {
+        let p = common::pair(&format!("outline/opened/{language}"));
+        let opened = |g: &Graph| Outline::of(g, &Hierarchy::of(g).inside("rounds").expect("the module on the rounds"));
+        let (c, s) = (opened(&p.clean), opened(&p.shortcut));
+        assert_eq!(
+            names_of(&c.blocks).iter().collect::<BTreeSet<_>>(),
+            names_of(&s.blocks).iter().collect(),
+            "{language}: one set of functions"
+        );
+        assert!(c.cycles.is_empty() && c.layers.len() == 4, "{language}: {:?}", c.layers);
+        let [round] = s.cycles.as_slice() else { panic!("{language}: one round: {:?}", s.cycles) };
+        assert_eq!((round.blocks.len(), layer(&s, &round.blocks[0])), (2, layer(&s, &round.blocks[1])), "{language}: {:?}", s.layers);
+        let closed =
+            |g: &Graph| -> BTreeSet<(String, String, usize)> { top(g).lines.into_iter().map(|l| (l.from, l.to, l.uses)).collect() };
+        assert_eq!(closed(&p.clean), closed(&p.shortcut), "{language}: closed they are one");
+    }
+}
+
 /// A method stands where it is written: `drawn` in the module on drawing on both sides, which holds and offers that one function.
 /// The shortcut writes it on `Shape`, a type of another module, so it goes by its class and its own name there, and the module
 /// that holds the type offers the type and nothing of the drawing.

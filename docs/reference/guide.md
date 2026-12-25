@@ -55,7 +55,7 @@ To read a few parts of a program together, as you open files side by side, choos
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../img/beside-dark.png">
-  <img src="../img/beside-light.png" alt="Three modules of the sunspots program as columns: cli at the left of plot and series, which it uses; plot is opened into a list of its classes and its own code, and a strip below names what of the rest they use">
+  <img src="../img/beside-light.png" alt="Three modules of the sunspots program as columns: cli at the left of plot and series, which it uses; plot is opened into a list of its two classes, and a strip below names what of the rest they use">
 </picture>
 
 - **Choose a block** by the mark at its corner, or with ⌘-click (ctrl-click on Windows and Linux). They may stand at any level: a
