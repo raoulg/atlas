@@ -159,7 +159,7 @@ Read it from left to right:
   package in it to let it go, and one of the rest to add it. Click the rest to open it into
   the packages that hand the focus data or take data from it, and click one of those to add
   it to the focus. The state bar names the packages around the focus, the most exchanged
-  first, to add with one click.
+  first, to add with one click. A class or a function goes in focus and out of it the same way.
 - **A folder has its place in the flowchart**: in focus on its packages, or, where it is one part of a
   repository of several (a `backend` beside a `frontend`), that part alone. The Flowchart tab goes there from the
   folder's outline.

@@ -1743,7 +1743,7 @@ fn the_text_and_the_diagram_say_the_outline() {
 
 /// What a module of a drawn program holds, each with how it calls: two functions, and two classes with a method each, in an order that is not
 /// that of their names.
-const CALLERS: [&str; 4] = ["take", "give", "Zinc.run", "Alum.run"];
+const CALLERS: [&str; 4] = ["take", "give", "Zinc.melt", "Alum.add"];
 
 /// A program of small modules, drawn by its uses: each a call of the first function of a module by one of the `CALLERS` of another, or an
 /// import of a constant of it.
