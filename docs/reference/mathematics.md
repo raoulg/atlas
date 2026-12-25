@@ -2032,7 +2032,7 @@ other, and the weight of that line is the number of uses it stands for.
 **In Atlas.** An outline is the quotient of *uses* by a set of blocks. A block is a name and what it holds, given by the
 ids of the hierarchy (a part, a package, a package's own code, a module, a class); a piece of the code stands in the
 innermost of these that a block names. The outline asks nothing about where the blocks come from: a level of the
-hierarchy is one set of blocks, and a grouping someone proposes is another. The blocks are the values of one map, so no
+hierarchy is one set of blocks, and a level of a grouping someone gives is another (Grouping). The blocks are the values of one map, so no
 two go by one name and no piece stands in two: `web` beside `shop.web`, each by the fewest of its last names that tell
 it apart. A part and a package in it may share an id, so the hierarchy's id of a part is `part:shop`, beside `shop`, the
 package. Quotients compose: the outline of a coarser set of blocks is the outline of a finer one taken by the map
@@ -2071,6 +2071,88 @@ one that is not: a block of types or of constants holds no function another bloc
 is, `Pieces::by`, its quotient, and `Pieces::beside`, what names the rest; `Hierarchy`, the blocks a program has.
 `atlas-code outline` and the MCP tool `outline` give it as text, as data and as a
 diagram; the laws are asked of every program under the pairs in `engine/tests/outline.rs`.
+
+### Grouping
+**What.** A map from the pieces of a program to blocks, given by naming some of them. The program is a tree: a function stands
+in its module, the module in its package, the package in its part. A grouping puts nodes of its own into that tree, and what it
+gives is a tree again, whose levels are quotients of the same uses.
+**In Atlas.** A grouping is a list of groups, each a name and what it holds: ids of the program, or a group written inside it. What
+a group names stands in the group, and no longer where it stood. All else stands as the code says. An outline is of a level of a tree
+(Outline), so it is of a level of this one by the same rules: a line, an interface, how open a block is, its entries, what it touches,
+the order, the rest of the program and the way into a block are for a group what they are for a block of the code. To move a piece
+is to name it in another group. There is no second notion for it.
+
+*Where a group stands.* In the smallest block of the code that all it holds stands in. This follows from the picture: outside an
+opened block stands the picture it had closed (Refinement keeps what it does not refine), so a group of three modules of one package
+cannot appear outside that package. A group of pieces of two packages stands where those two stand beside one another, and each of
+the two is then without what the group took.
+
+In another group a group stands only where it is written in it. Someone may put `measure` in one group and one of its modules in
+another, to ask what follows when that module stands elsewhere than the rest. The smallest block that holds the module is `measure`,
+which stands in the first group; so the second stands beside the first, and where that stands in a third, beside the third, and so
+on up. A group written inside another stands in the smallest block of the code too, as far as the group around it reaches: grouping
+`measure` with `record` leaves a group of two modules of `measure` where it was, inside `measure`, when it is written in the new
+one. Where the group around it does not reach that block, it stands in that group itself.
+
+*It is a tree.* From a piece the way goes up: from what a group names to the group, from a group to where it stands, and from
+everything else to where the code puts it. The block all of a group stands in is, in the code's tree, strictly above each thing it
+names, and to stand beside another group is to stand higher still. So where the way has passed a group it goes on higher in the code
+than it left it, and it ends at the program. No grouping runs in circles, whatever it names, and none has to be refused for it.
+
+*What a group can name.* An id the outline gives: a part, a package, a package's or a module's own code, a module, a class or a
+function. A piece stands in the innermost of these that a group names, as it stands in the innermost id that a block names. A
+function is the smallest of them. A method stays with its class, since a class is the arrow it carries (Currying), and a variant
+with its sum. A constant stays with its module. The finest cut of an outline holds a function as a piece of its own exactly where a
+group names it: quotients compose, so to cut finer changes no line of a coarser set, nor the use the line is told by. A name an
+outline prints says as much as an id: of several blocks of one name the one that stands furthest out is meant, where there is one.
+
+The own code of a module, `x$`, is told from its classes inside the module alone (An outline as a picture). So a group that names it
+leaves the classes in the module. The own module of a package that holds others is a block of the package's level with all that is
+written in it, and a group that names it takes the classes along.
+
+*What is left.* A module without the functions and classes that groups took is what is left of it. It says without what, and where that
+is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. A block of which nothing
+is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it. A module's own
+code stands beside its classes also where no function is left in it, as the code has it for a module of classes alone.
+
+*Two maps.* The place says which level is drawn, the grouping what the levels are. Neither asks for the other, so they go in either
+order, and a group can be the place: opened, it shows what it holds, each as itself. A folder that is a block of the code is that
+block. Any other is all that lies in it, and so is one of whose block nothing is left: the largest blocks and groups that lie wholly
+inside it, and beside them what of its code stands in a group that does not.
+
+*What is the reader's and what is the code's.* The reader gives the names and what stands together. All that follows is a function of
+the code and the grouping: whoever asks, in whatever order the groups and what they hold are written, gets one outline. A group is
+told from a block of the code wherever it is said, by what it holds, each thing named from where the group stands (`record` and
+`measure.metrics`, of a group in `hpo`). It has no purpose, since no author wrote one, and that is no gap in the code. No word of an
+outline judges a grouping. Groups that use one another round are a cycle, as blocks are, and whether a division is a good one is
+another question. A grouping is no part of the graph, and a finding is a function of the graph alone (`check: Graph -> [Finding]`), so
+no grouping changes one. Atlas makes none, suggests none and keeps none.
+
+A line that runs back is marked where it runs against the flow of the code. A grouping says nothing of a flow, so a line that ends
+at a group is marked in no way; the use it is told by is said as of any line.
+
+What a grouping names may be gone while the code under it changes. An id that is of no block, class or function is named beside the
+outline with its group, and so is a name that several go by where none stands furthest out, and the rest is drawn. What is no map is
+refused: one id in two groups, or two groups of one name. So is a name that the outline has for something else, `the rest`.
+
+An outline is of one place, and a group may stand in another. A group that is not among the blocks is named beside them with the
+block it stands in; one of test code alone, which stands outside the outline of other code, as that; and one that holds nothing, or
+whose code other groups hold, as empty. So no group goes unsaid, and nobody takes a grouping for one that was not read.
+
+*The laws.* A group for each block of a level gives that level. Groups of groups, closed, are the quotient by the outer groups,
+since quotients compose. An opened group shows between its blocks the uses they have without it. Outside a block that holds all of a
+group's code nothing changes by the group, but that the block opens where it held no blocks. In a program of several parts the rest
+is told by what stands in each part, so a group that stands in a part is one of the blocks the rest is named by.
+
+And what Atlas says of a proposal holds of the code that carries it out: a program with a function grouped into another module, and
+the program in which it is written there, have the same pieces and the same uses between them, so their quotients are one. That law
+asks that each use stands where the code that has it stands. Some uses the graph has only as the import of a module (Uses): of a
+constant, of a class that is caught or asked about, of a member of an enum, of a function that decorates or is handed on as a value.
+Such a use stays with the module when the function that has it is grouped elsewhere, so of that function the law does not hold
+(#526).
+**Where.** `Grouping` (`outline/grouping.rs`), as it is given; `Tree` (`outline/tree.rs`), where each block stands, the one place a
+grouping changes anything; `Hierarchy::grouped`. `atlas-code outline --groups` and `groups` of the MCP tool `outline`. The laws are in
+`engine/tests/grouping.rs`, the pair is `engine/tests/pairs/grouping`.
 
 ### Interface of a block
 **What.** The image of the lines into a block: which of its elements something outside it uses.

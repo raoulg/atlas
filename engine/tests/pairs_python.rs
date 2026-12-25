@@ -4496,3 +4496,10 @@ fn composed_a_call_by_name_runs_on_the_graph_as_drawn_what_it_runs_on_the_graph_
     assert!(asked.contains("heads.library.Mixin.__call__ on heads.library.LibStop"), "the mixin's call is asked on LibStop: {asked:?}");
     assert!(differ.is_empty(), "a call by name runs on the graph as drawn what it runs on the graph as read:\n{}", differ.join("\n"));
 }
+
+/// The grouping pair: of two groups that stand in an order, one function in the other group makes a cycle, and the outline names its
+/// use (#527).
+#[test]
+fn a_grouping_tells_the_use_that_runs_back() {
+    common::a_grouping_tells_the_use_that_runs_back("python");
+}

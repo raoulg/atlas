@@ -149,7 +149,8 @@ impl Cut {
         }
         let at: HashMap<(usize, bool), usize> = held.keys().enumerate().map(|(i, k)| (*k, i)).collect();
         let piece = |((p, by_test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
-            frames: whole.frames[*p].clone(),
+            // the page has what a part holds by the outermost blocks of it (`parts`)
+            frames: whole.frames[*p].iter().filter(|id| !id.starts_with(PART)).cloned().collect(),
             test: *by_test,
             functions: nodes.iter().filter(|n| is_function(n)).count(),
             entries: nodes
@@ -163,7 +164,7 @@ impl Cut {
         // the uses between them, by the same split
         let home = |id: &str| Some(at[&(*whole.at.get(id)?, test(id))]);
         let mut between: BTreeMap<(usize, usize), Vec<Reliance>> = BTreeMap::new();
-        for u in whole.uses.values().flatten() {
+        for u in whole.uses.iter().map(|(.., u)| u) {
             if let (Some(a), Some(b)) = (home(u.src), home(u.dst)) {
                 between.entry((a, b)).or_default().push(*u);
             }
@@ -171,7 +172,7 @@ impl Cut {
         between.retain(|(a, b), _| a != b);
         let mut runs: BTreeMap<(usize, usize), BTreeSet<usize>> = BTreeMap::new();
         for by_test in [false, true] {
-            let uses = whole.uses.iter().map(|(k, us)| (*k, us.iter().filter(|u| test(u.src) == by_test).copied().collect())).collect();
+            let uses = whole.uses.iter().filter(|(.., u)| test(u.src) == by_test).copied().collect();
             let part = Pieces {
                 folder: whole.folder.clone(),
                 nodes: whole.nodes.clone(),
@@ -190,7 +191,7 @@ impl Cut {
         // the uses that say most, one of each pair, in one order over the program: by their kind, and those of a kind as the pieces
         // stand
         let mut first: HashMap<Reliance, usize> = HashMap::new();
-        for (i, u) in whole.uses.values().flatten().enumerate() {
+        for (i, u) in whole.uses.iter().map(|(.., u)| u).enumerate() {
             first.entry(*u).or_insert(i);
         }
         let mut most: Vec<((usize, usize), Telling)> = between.iter().filter_map(|(k, us)| Some((*k, whole.telling(g, us)?))).collect();

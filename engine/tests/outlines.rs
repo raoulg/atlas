@@ -15,7 +15,7 @@ use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::sight::Sight;
 use atlas_engine::story::{Start, Starts};
-use atlas_engine::{flow, Graph, Options};
+use atlas_engine::{flow, Graph, NodeKind, Options};
 use serde_json::{json, Value};
 
 mod common;
@@ -622,6 +622,27 @@ fn blocks_stand_beside_one_another_where_the_view_says_so() {
 #[test]
 fn an_outline_says_in_words_what_its_lines_say() {
     held(&["order", "openness", "glance", "rest", "panel"]);
+}
+
+/// What a piece stands in, as the page is handed it, is code: the classes around it, the module's own code, the module and the packages
+/// above it. A part is no frame: the page is told what each holds, since a part may go by the name of a package in it.
+#[test]
+fn a_piece_stands_in_code() {
+    for (name, g) in graphs() {
+        let of = |id: &str| g.node(id).map(|n| (n.kind, n.module.clone()));
+        for piece in Cut::of(g).pieces {
+            let own = piece.frames.iter().position(|id| id.ends_with('$')).unwrap_or_else(|| panic!("{name}: {:?}", piece.frames));
+            let module = piece.frames[own].trim_end_matches('$');
+            let above: Vec<String> =
+                module.match_indices('.').map(|(i, _)| module[..i].to_string()).chain([module.to_string()]).rev().collect();
+            assert_eq!(piece.frames[own + 1..], above, "{name}");
+            assert!(
+                piece.frames[..own].first().is_none_or(|id| of(id) == Some((NodeKind::Class, module.into()))),
+                "{name}: {:?}",
+                piece.frames
+            );
+        }
+    }
 }
 
 /// The outline of a place is of the whole program around it: whatever is asked for and opened, each end of each use stands in one
