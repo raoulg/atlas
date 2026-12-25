@@ -2288,3 +2288,10 @@ fn a_folder_no_one_box_stands_for_opens_on_the_overview() {
 fn a_module_opens_on_its_signature() {
     common::a_module_opens_on_its_signature("typescript", "src/stock/count.ts", "src/count.ts");
 }
+
+/// The grouping pair: of two groups that stand in an order, one function in the other group makes a cycle, and the outline names its
+/// use (#527).
+#[test]
+fn a_grouping_tells_the_use_that_runs_back() {
+    common::a_grouping_tells_the_use_that_runs_back("typescript");
+}

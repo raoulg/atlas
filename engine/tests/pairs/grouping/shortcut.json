@@ -1,0 +1,6 @@
+{
+  "groups": [
+    { "name": "Intake", "holds": ["desk", "reader", "surcharge"] },
+    { "name": "Pricing", "holds": ["parcel", "tariff"] }
+  ]
+}
