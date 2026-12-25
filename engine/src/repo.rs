@@ -71,7 +71,8 @@ pub struct Repo {
 impl Repo {
     /// A path of a repository as the file system resolves it, where it is there. Windows's own resolving writes it with the
     /// verbatim prefix (`\\?\`), below which no path written with `/` lies, as a node's file is: it is written without, as
-    /// every path is, wherever Windows takes it so.
+    /// every path is, but where Windows takes it only so: longer than 260 characters, with a name it keeps for itself
+    /// (`aux.py`), or on a network share. `below` compares the two spellings.
     pub fn resolved(path: &Path) -> Option<PathBuf> {
         dunce::canonicalize(path).ok()
     }

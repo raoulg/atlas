@@ -30,7 +30,7 @@ on:
 # a push stops the runs of the commits before it on the same branch: only the newest commit's run
 # says whether the branch is green
 concurrency:
-  group: ci-${{ github.ref }}-${{ inputs.ref }}
+  group: ci-${{ github.ref }}-${{ inputs.ref }}-${{ inputs.only }}-${{ inputs.tests }}
   cancel-in-progress: true
 
 jobs:
@@ -50,6 +50,8 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ !inputs.tests }}
       - run: cargo test --locked --no-fail-fast $TESTS
         shell: bash
         env:
@@ -58,7 +60,7 @@ jobs:
   # the casks and the nightly formula the tap jobs write, as Homebrew reads them: the release they name
   # and its checksums
   tap:
-    if: ${{ !inputs.only }}
+    if: ${{ !inputs.only && !inputs.tests }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,7 +70,7 @@ jobs:
 
   # the benchmark's corpus, its cards and a release's table, as perf.yml and the release pages read them
   bench:
-    if: ${{ !inputs.only }}
+    if: ${{ !inputs.only && !inputs.tests }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -77,7 +79,7 @@ jobs:
       - run: python3 tools/test_perf.py
 
   fmt:
-    if: ${{ !inputs.only }}
+    if: ${{ !inputs.only && !inputs.tests }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -90,7 +92,7 @@ jobs:
       - run: cargo fmt --manifest-path studio/src-tauri/Cargo.toml --check
 
   studio:
-    if: ${{ !inputs.only }}
+    if: ${{ !inputs.only && !inputs.tests }}
     strategy:
       fail-fast: false
       matrix:

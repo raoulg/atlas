@@ -1328,6 +1328,29 @@ fn places_a_path_written_another_way_is_the_same_place() {
     assert!(!saved.is_empty() && saved.iter().all(|p| !shown.contains(p)), "{saved:?} {shown:?}");
 }
 
+/// A crate's function that does what one of std's does is that one: a folder resolved by `dunce::canonicalize`, or by its other
+/// name `realpath`, is read from the disk where `std::fs::canonicalize` reads it, and the note in it is the same place. What
+/// only writes a path another way (`dunce::simplified`) names the same place and touches nothing itself.
+#[test]
+fn places_a_folder_a_crate_resolves_is_the_one_std_resolves() {
+    let resolved = |by: &str| {
+        let main = format!(
+            "use std::path::{{Path, PathBuf}};\n\nfn lies(dir: &Path) -> std::io::Result<PathBuf> {{\n    {by}\n}}\n\n\
+             fn show(dir: &Path) -> std::io::Result<String> {{\n    std::fs::read_to_string(lies(dir)?.join(\"note.txt\"))\n}}\n\n\
+             fn main() -> std::io::Result<()> {{\n    println!(\"{{}}\", show(Path::new(\"notes\"))?);\n    Ok(())\n}}\n"
+        );
+        let g = common::pair_with("spelled/rust", "clean", &[("src/main.rs", main)]);
+        let places = |f: &str| -> BTreeSet<String> { touches(&g, f, "disk_read").iter().map(|t| t.place().id).collect() };
+        (places("notes.lies"), places("notes.show"))
+    };
+    let std = resolved("std::fs::canonicalize(dir)");
+    assert!(!std.0.is_empty() && !std.1.is_empty(), "{std:?}");
+    for by in ["dunce::canonicalize(dir)", "dunce::realpath(dir)"] {
+        assert_eq!(resolved(by), std, "{by}");
+    }
+    assert_eq!(resolved("Ok(dunce::simplified(dir).to_path_buf())"), (BTreeSet::new(), std.1));
+}
+
 /// The kept pair, `kept/rust`: a note kept in a file in the folder `where.txt` names, read, and
 /// taken once. The clean side writes it whole beside its file and renames it in, and names the
 /// folder (`let folder = kept::notes_folder()?`); the shortcut writes it straight in and names
