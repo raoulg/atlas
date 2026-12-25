@@ -1885,20 +1885,30 @@ def main() -> None:
         assert_eq!(called(&run("shop.absent"), "one.run", "check"), [at("tools"), at("tools")]);
     }
 
-    /// A file is read with the places of what it leads to as with its own, also where a file elsewhere has another by one of the names.
+    /// A file is read with its own places and those of what it leads to, also where a file elsewhere has a place with another file by
+    /// one of the names, or with a package that hides one.
     #[test]
-    fn a_file_is_read_with_the_places_of_what_it_leads_to() {
+    fn a_file_is_read_with_its_places_whatever_the_others_have() {
         let lends = "from check import Check\n\n\ndef lend() -> Check:\n    return Check()\n";
         let go = "from brought import lend\n\n\ndef go_check() -> int:\n    return lend().by()\n";
-        let files = [
-            manifest(&[]),
-            file("one/run.py", &(append("tools") + "sys.path.append(str(Path(__file__).resolve().parents[1] / \"other\"))\n" + go)),
+        let found = |files: &[(String, String)], module: &str| {
+            called(&uses(&read(&[&[manifest(&[])], files].concat())), "one.run", module)[1].clone()
+        };
+        let another = [
+            file("one/run.py", &(append("tools") + &append("other") + go)),
             file("tools/brought.py", lends),
             file("other/check.py", &code("check")),
             file("two/run.py", &(append("also") + go)),
             file("also/brought.py", "def lend() -> int:\n    return 1\n"),
         ];
-        assert_eq!(called(&uses(&read(&files)), "one.run", "check")[1], BTreeSet::from(["other".to_string()]));
+        assert_eq!(found(&another, "check"), BTreeSet::from(["other".to_string()]));
+        let hides = [
+            file("one/run.py", &(append("tools") + &Takes::From.import("shop.cart") + &Takes::From.uses("shop.cart"))),
+            file("tools/shop/cart.py", &code("shop.cart")),
+            file("two/run.py", &(append("also") + "from shop import some\n")),
+            file("also/shop/__init__.py", "some = 1\n"),
+        ];
+        assert_eq!(found(&hides, "shop.cart"), BTreeSet::from(["tools".to_string()]));
     }
 
     /// A folder the code does not say is no place: one whose name is bound again, by whatever statement and wherever, one that hangs
