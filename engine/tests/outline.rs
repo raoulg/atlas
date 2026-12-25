@@ -578,13 +578,49 @@ fn an_unknown_block_is_refused_by_name() {
     assert!(said.contains("`ledger`") && ["desk", "parcels", "tariff"].iter().all(|b| said.contains(b)), "{said}");
 }
 
-/// A module opens into its classes and its own code beside them, the last of the levels a program has.
+/// Whether a piece of the code says something of the block it stands in: a definition, or a module in which a use starts or ends (`ends`) or
+/// that calls, touches the world or is run by it. A sum written in place is a class no module defines.
+fn says(n: &Node, ends: &HashSet<String>) -> bool {
+    match n.kind {
+        NodeKind::Module => ends.contains(&n.id) || !n.touches.is_empty() || !n.sites.is_empty() || n.entry.is_some(),
+        NodeKind::Class => n.id.starts_with(&format!("{}.", n.module)),
+        _ => true,
+    }
+}
+
+/// A module opens into its classes, its functions and its own code, the last of the levels a program has: each class and function that
+/// is written in no other of them is a block, in the order of the module, and the module's own code is one where something of it is left
+/// that says something (`says`). A module that holds neither is its own code.
 #[test]
-fn a_module_opens_into_its_classes_and_its_own_code() {
-    let g = post("python").shortcut;
-    let o = Outline::of(&g, &Hierarchy::of(&g).inside("post.tariff.table").expect("a module"));
-    let own: Vec<Vec<String>> = o.blocks.iter().filter(|b| !b.rest).map(|b| b.holds.clone()).collect();
-    assert_eq!(own, [vec!["post.tariff.table.Tariff".to_string()], vec!["post.tariff.table$".to_string()]]);
+fn a_module_opens_into_its_classes_its_functions_and_its_own_code() {
+    let (mut functions, mut own, mut without, mut alone) = (0, 0, 0, 0);
+    for (name, g) in graphs() {
+        let h = Hierarchy::of(g);
+        let ends: HashSet<String> =
+            counted(g, true).into_iter().filter(|(src, dst, ..)| src != dst).flat_map(|(src, dst, ..)| [src, dst]).collect();
+        let holds_modules = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
+        for m in g.nodes.iter().filter(|m| m.kind == NodeKind::Module && !m.library && !holds_modules(&m.id)) {
+            let inside = h.inside(&m.id).unwrap_or_else(|why| panic!("{name}: {why}"));
+            let code: Vec<&Node> = g.nodes.iter().filter(|n| !n.library && (n.id == m.id || n.module == m.id)).collect();
+            let test = |n: &Node| !inside.tests() && atlas_engine::test_code(n, |id| g.node(id));
+            let defines = |n: &&&Node| definition(g, n).is_some_and(|d| d == n.id);
+            let mut is: Vec<String> = code.iter().filter(defines).filter(|n| !test(n)).map(|n| n.id.clone()).collect();
+            let left = code.iter().filter(|n| definition(g, n).is_none() && !test(n)).any(|n| says(n, &ends));
+            if left || !code.iter().any(|n| definition(g, n).is_some()) {
+                is.push(format!("{}$", m.id));
+            }
+            let blocks: Vec<String> = inside.blocks().iter().flat_map(|b| b.holds.clone()).collect();
+            assert_eq!(blocks, is, "{name}, inside `{}`", m.id);
+            functions += blocks.iter().filter(|id| g.node(id).is_some_and(|n| n.kind == NodeKind::Function)).count();
+            match (blocks.last().is_some_and(|id| id.ends_with('$')), blocks.len()) {
+                (true, 1) => alone += 1,
+                (true, _) => own += 1,
+                (false, _) => without += 1,
+            }
+        }
+    }
+    let met = (functions, own, without, alone);
+    assert!(functions > 500 && own > 50 && without > 50 && alone > 10, "the pairs hold modules of every kind: {met:?}");
 }
 
 /// A method stands where it is written: `drawn` in the module on drawing on both sides, which holds and offers that one function.
@@ -677,16 +713,29 @@ fn graphs() -> &'static [(String, Graph)] {
 }
 
 /// The sets of blocks that say all of a program: its outermost level, the inside of each block of a level, and what each folder
-/// and file of it holds, with the rest around them.
+/// and file of it holds, with the rest around them; and of a module the blocks between it and what stands in it, its classes and all
+/// else as one.
 fn whole(g: &Graph) -> Vec<Blocks> {
     let h = Hierarchy::of(g);
     let mut out = vec![h.top()];
     out.extend(h.levels().iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).filter_map(|id| h.inside(id).ok()));
+    out.extend(out.iter().filter_map(|inside| of_classes(g, inside)).collect::<Vec<_>>());
     let files = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| Path::new(&n.file));
     let below = |p: &&Path| p.starts_with(&g.project_root);
     let places: BTreeSet<&Path> = files.flat_map(|f| f.ancestors().take_while(below).collect::<Vec<_>>()).collect();
     out.extend(places.into_iter().map(|place| h.folder(&|file| Path::new(file).starts_with(place))));
     out
+}
+
+/// Of a module opened, `inside`, the coarser set of its classes and one block of all else in it. None where the module has no functions.
+fn of_classes(g: &Graph, inside: &Blocks) -> Option<Blocks> {
+    let class = |b: &&Block| g.node(&b.holds[0]).is_some_and(|n| n.kind == NodeKind::Class);
+    let (classes, others): (Vec<&Block>, Vec<&Block>) = inside.blocks().iter().partition(class);
+    others.iter().find(|b| g.node(&b.holds[0]).is_some_and(|n| n.kind == NodeKind::Function))?;
+    let whole = classes.iter().map(|b| Block { name: b.holds[0].clone(), holds: b.holds.clone() });
+    let one = Block { name: "all else".into(), holds: others.iter().flat_map(|b| b.holds.clone()).collect() };
+    let rest = inside.rest().map_or(vec![], |rest| rest.holds.clone());
+    Some(Blocks::new(inside.of(), whole.chain([one]).collect(), rest, inside.tests()))
 }
 
 /// Every set of blocks a program has: each level of its picture, and the sets that say all of it.
@@ -708,10 +757,10 @@ fn on_every_program(law: impl Fn(&Graph, &Blocks) -> Result<(), String>) {
 }
 
 /// The blocks of a set are a cut of the program: no two go by one name, the rest of the program included, no id is held by two,
-/// and each module of the program stands in one of them but where it was not asked for: a test's, and what lies outside a level
-/// that is asked without its rest. A package's own module stands in a set where it holds code, or where a use starts or ends in
-/// it: a value it writes, a name it hands on, an import that names no more than the package. One with neither is no block, for
-/// it says nothing.
+/// and each module of the program, with each class and function in it, stands in one of them but where it was not asked for: a test's,
+/// and what lies outside a level that is asked without its rest. The own code of a module, of a package's as of one that is opened,
+/// stands in a set where it says something (`says`): a value it writes that others use, a name it hands on, a call it makes. One that
+/// says nothing is no block.
 #[test]
 fn a_set_of_blocks_cuts_the_program() {
     let mut broken = vec![];
@@ -737,16 +786,21 @@ fn a_set_of_blocks_cuts_the_program() {
             let below = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
             let bare = |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id);
             let ends = &ends[usize::from(blocks.tests())];
-            let door = |n: &Node| bare(n) && !ends.contains(&n.id);
-            let module = |n: &&Node| n.kind == NodeKind::Module && !n.library && (blocks.tests() || !n.test) && !door(n);
-            for n in g.nodes.iter().filter(module) {
+            // the own code of a module that says nothing: of a package's, and of one that stands in the set by what it holds
+            let opened = |m: &str| ids.iter().any(|id| g.node(id).is_some_and(|d| d.kind != NodeKind::Module && d.module == m));
+            let idle = |n: &Node| n.kind == NodeKind::Module && !says(n, ends) && (bare(n) || opened(&n.id));
+            let test = |n: &Node| !blocks.tests() && atlas_engine::test_code(n, |id| g.node(id));
+            let asked = |n: &&Node| !n.library && n.kind != NodeKind::External && (n.kind == NodeKind::Module || says(n, ends));
+            for n in g.nodes.iter().filter(asked).filter(|n| !test(n) && !idle(n)) {
                 if home(g, &blocks, &n.id).is_none() && (whole || inside(n)) {
                     broken.push(format!("{name}, inside `{}`: `{}` stands in none of {names:?}", blocks.of(), n.id));
                 }
             }
-            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)).filter(|n| bare(n)) {
-                own += 1;
-                if door(module) {
+            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)) {
+                own += usize::from(bare(module));
+                let code =
+                    g.nodes.iter().filter(|n| home(g, &blocks, &n.id).is_some_and(|b| holds(&blocks, b, &format!("{}$", module.id))));
+                if bare(module) && !says(module, ends) || opened(&module.id) && !code.into_iter().any(|n| !test(n) && says(n, ends)) {
                     broken.push(format!("{name}, inside `{}`: `{}$` stands for nothing", blocks.of(), module.id));
                 }
             }
@@ -998,20 +1052,31 @@ fn counted(g: &Graph, tests: bool) -> Vec<Use> {
         .collect()
 }
 
+/// Whether the block of `blocks` that goes by `name` holds `id`.
+fn holds(blocks: &Blocks, name: &str, id: &str) -> bool {
+    blocks.blocks().iter().chain(blocks.rest()).any(|b| b.name == name && b.holds.iter().any(|h| h == id))
+}
+
+/// The class or function of its own module that a piece of the code is written in, the outermost, by the names of ids: itself, where it is
+/// written in no other. None for a module, for a method of another module's class and for a sum written in place.
+fn definition<'g>(g: &'g Graph, n: &Node) -> Option<&'g str> {
+    let below = |up: &str| n.id.strip_prefix(up).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', ':']));
+    let defines = |d: &&Node| matches!(d.kind, NodeKind::Class | NodeKind::Function) && d.module == n.module && !d.library;
+    let around = g.nodes.iter().filter(defines).filter(|d| d.id.starts_with(&format!("{}.", d.module)) && below(&d.id));
+    around.map(|d| d.id.as_str()).min_by_key(|id| id.len())
+}
+
 /// The block of `blocks` a piece of the code stands in, worked out apart from the engine: the one that names the innermost of
-/// what the piece stands in. `pkg$` is the package's own module.
+/// what the piece stands in. `x$` is the own code of a module: beside the classes and functions in it, and of a package's module with
+/// all that is written there.
 fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
     let n = g.node(id)?;
     let module = if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() };
-    let class = if n.kind == NodeKind::Class { Some(n.id.as_str()) } else { n.cls.as_deref() };
-    let inner = class.filter(|c| g.node(c).is_some_and(|c| c.module == module));
+    let within = definition(g, n);
+    let package = || g.nodes.iter().any(|m| m.kind == NodeKind::Module && m.id.starts_with(&format!("{module}.")));
     let depth = |held: &str| match held.strip_suffix('$') {
-        Some(own) => (own == module).then_some(own.len() + 1),
-        None if inner.is_some_and(|c| c == held || c.starts_with(&format!("{held}.")) || c.starts_with(&format!("{held}::")))
-            && held.len() > module.len() =>
-        {
-            Some(held.len() + 1)
-        }
+        Some(own) => (own == module && (within.is_none() || package())).then_some(own.len() + 1),
+        None if within.is_some_and(|d| d == held) => Some(usize::MAX),
         None => (module == held || module.starts_with(&format!("{held}."))).then_some(held.len()),
     };
     let all = blocks.blocks().iter().chain(blocks.rest());
@@ -1088,7 +1153,7 @@ fn an_outline_is_the_quotient_of_the_uses() {
 /// that goes by itself where its class stands in another block goes by its class where one block holds both.
 #[test]
 fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
-    let refined = std::sync::atomic::AtomicUsize::new(0);
+    let (refined, functions) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
     on_every_program(|g, blocks| {
         let h = Hierarchy::of(g);
         // what a block holds that another block of the set names is that one's (a class beside its module's own code)
@@ -1099,6 +1164,8 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
             for id in &b.holds {
                 let inside = h.inside(id).map(|i| i.blocks().to_vec()).unwrap_or_default();
                 refined.fetch_add(inside.len(), std::sync::atomic::Ordering::Relaxed);
+                let function = |b: &&Block| g.node(&b.holds[0]).is_some_and(|n| n.kind == NodeKind::Function);
+                functions.fetch_add(inside.iter().filter(function).count(), std::sync::atomic::Ordering::Relaxed);
                 let mut inside: Vec<Vec<String>> = inside.into_iter().map(|i| i.holds).collect();
                 // the inside of a block leaves its test code out, which counts where the set asks for it
                 if inside.is_empty() || blocks.tests() {
@@ -1149,7 +1216,8 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
         }
         Ok(())
     });
-    assert!(refined.into_inner() > 100, "the levels have finer ones");
+    let (refined, functions) = (refined.into_inner(), functions.into_inner());
+    assert!(refined > 100 && functions > 100, "the levels have finer ones, down to the functions: {refined}, {functions}");
 }
 
 /// What enters a place is what the rest of the program uses of the blocks in it, the interface of the closed block; and what

@@ -159,8 +159,8 @@ struct Code<'g> {
     sets: BTreeMap<String, BTreeSet<&'g str>>,
 }
 
-/// A module's own code, where the module holds no others: it stands beside the classes and holds no blocks.
-fn beside_classes(g: &Graph, id: &str) -> bool {
+/// A module's own code, where the module holds no others: it stands beside the classes and functions and holds no blocks.
+fn beside_definitions(g: &Graph, id: &str) -> bool {
     let holds_modules = |own: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{own}.")));
     id.strip_suffix('$').is_some_and(|own| !holds_modules(own))
 }
@@ -193,7 +193,7 @@ impl<'g> Code<'g> {
             let mut ids: Vec<String> = at.match_indices('.').map(|(i, _)| at[..i].to_string()).chain([at.to_string()]).collect();
             ids.push(format!("part:{}", part_of(n)));
             ids.extend(around.map(|c| c.id.clone()));
-            if !beside_classes(g, &format!("{at}$")) || around.is_none_or(|c| c.kind != NodeKind::Class) {
+            if !beside_definitions(g, &format!("{at}$")) || around.is_none() {
                 ids.push(format!("{at}$"));
             }
             for id in ids {
@@ -267,7 +267,7 @@ impl<'g> Grouped<'g> {
         }
         let around = self.holder(group);
         let above: Vec<String> = self.code.above(&self.names(group)).into_iter().map(str::to_string).collect();
-        let mut at = above.into_iter().find(|id| !beside_classes(self.code.g, id));
+        let mut at = above.into_iter().find(|id| !beside_definitions(self.code.g, id));
         let place = loop {
             let Some(here) = at else { break around };
             let up = self.up_to(&here);
@@ -334,12 +334,14 @@ impl<'g> Grouped<'g> {
     }
 }
 
-/// What a group can name of a program: what an outline shows somewhere, and the functions.
+/// What a group can name of a program: what an outline shows somewhere, the inside of a module included.
 fn nameable(g: &Graph) -> Vec<String> {
     let several = g.parts.len() > 1;
-    let shown: HashSet<String> = Hierarchy::of(g).levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
+    let h = Hierarchy::of(g);
+    let shown: HashSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
+    let inside = |own: &str| h.inside(own).is_ok_and(|inside| inside.blocks().iter().any(|b| b.holds == [format!("{own}$")]));
     let named = |id: &String| match id.strip_suffix('$') {
-        Some(_) => shown.contains(id) || beside_classes(g, id),
+        Some(own) => shown.contains(id) || beside_definitions(g, id) && inside(own),
         None => !id.starts_with("part:") || several,
     };
     Code::of(g).sets.into_keys().filter(named).collect()
@@ -581,7 +583,7 @@ fn a_block_opened_shows_what_stands_in_it() {
         let h = grouped(g, grouping);
         let apart = Grouped::of(g, grouping);
         let ids: BTreeSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
-        for id in ids.into_iter().filter(|id| !beside_classes(g, id)) {
+        for id in ids.into_iter().filter(|id| !beside_definitions(g, id)) {
             let Ok(blocks) = h.inside(&id) else { continue };
             let Some(rest) = blocks.rest() else { continue };
             for n in g.own_code(blocks.tests()).values().filter(|n| does(n)) {
@@ -719,10 +721,7 @@ fn an_opened_group_shows_its_blocks_as_they_are() {
     let draw = (any::<Index>(), prop::collection::vec(any::<Index>(), 2..6));
     let asked = runner.run(&draw, |(program, names)| {
         let (name, g) = program.get(graphs());
-        // without a grouping a function is no block of an outline, and a module's own code no block without the classes beside it
-        let whole = |id: &String| !beside_classes(g, id) && g.node(id).is_none_or(|n| n.kind != NodeKind::Function);
-        let ids: Vec<String> = nameable(g).into_iter().filter(whole).collect();
-        let code = Code::of(g);
+        let (ids, code) = (nameable(g), Code::of(g));
         let mut holds: Vec<&String> = vec![];
         for id in names.iter().map(|i| i.get(&ids)) {
             // blocks that stand beside one another
@@ -863,10 +862,9 @@ fn a_group_and_what_it_took_are_told() {
                 }
                 let code = if b.group { apart.names(&id) } else { vec![id.as_str()] };
                 let was_in = |x: &str| code.iter().any(|h| apart.code.above(&[x]).contains(h));
-                // of a package's module opened, its own code never held its classes
+                // of a package's module opened, its own code never held what is written beside it
                 let opened = id.ends_with('$') && blocks.of() == id;
-                let class = |x: &str| opened && g.node(x).is_some_and(|n| n.kind == NodeKind::Class);
-                let gone: BTreeSet<&str> = named.iter().copied().filter(|x| was_in(x) && !class(x) && !apart.up(x).contains(&id)).collect();
+                let gone: BTreeSet<&str> = named.iter().copied().filter(|x| was_in(x) && !opened && !apart.up(x).contains(&id)).collect();
                 let told: BTreeSet<&str> = b.without.iter().map(|t| t.id.as_str()).collect();
                 if gone != told {
                     return wrong(format!("is without {gone:?}"));
@@ -888,9 +886,7 @@ fn a_group_and_what_it_took_are_told() {
                 }
                 let stands = |n: &&Node| apart.home(&blocks, &n.id) == Some(&b.name);
                 let used = o.lines.iter().any(|l| l.from == b.name || l.to == b.name);
-                // a module's own code is a block beside its classes, whether or not it holds a function
-                let beside = code.iter().any(|h| beside_classes(g, h)) || opened;
-                if !used && !beside && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n)) {
+                if !used && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n)) {
                     return wrong("has nothing left in it".into());
                 }
             }
@@ -1107,7 +1103,7 @@ fn a_name_is_understood_where_it_is_of_one_block() {
         for (name, id) in [
             ("tariff", "post.tariff"),
             ("tariff.table", "post.tariff.table"),
-            ("reader itself", "post.parcels.reader$"),
+            ("counter itself", "post.desk.counter$"),
             ("Tariff", "post.tariff.table.Tariff"),
             ("surcharge", "post.tariff.table.surcharge"),
         ] {
