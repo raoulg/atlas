@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use atlas_engine::{analyze, EntryKind, Options};
 
 fn named(files: &[&Path]) -> Options {
-    Options { named: files.iter().map(|f| std::fs::canonicalize(f).unwrap()).collect(), ..Options::default() }
+    Options { named: files.iter().map(|f| f.to_path_buf()).collect(), ..Options::default() }
 }
 
 #[test]
@@ -16,10 +16,11 @@ fn a_named_file_is_read_where_git_ignores_it() {
         g.nodes.iter().any(|n| n.id == "drafts.scratch" && n.entry.as_ref().map(|e| e.kind) == Some(EntryKind::Script))
     };
     assert!(!has(&analyze(&repo, &named(&[])).unwrap()), "an ignored file is not read unless it is named");
-    assert!(
-        has(&analyze(&repo, &named(&[&repo.join("drafts/scratch.py")])).unwrap()),
-        "a named file is read as one of its project's scripts"
-    );
+    let file = repo.join("drafts/scratch.py");
+    for written in [file.clone(), repo.join("src/../drafts/scratch.py"), std::fs::canonicalize(&file).unwrap()] {
+        let g = analyze(&repo, &named(&[&written])).unwrap();
+        assert!(has(&g), "a named file is read as one of its project's scripts, however it is written: {}", written.display());
+    }
 
     // outside any project, the project is the files named, not their folder
     let dir = std::env::temp_dir().join(format!("atlas-named-{}", std::process::id()));

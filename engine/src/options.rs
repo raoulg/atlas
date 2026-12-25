@@ -15,7 +15,7 @@ pub struct Options {
     /// a round a call, a composition at the round of the step that calls it, being its body; what lies
     /// beyond is the effect of the function at the border.
     pub libraries: usize,
-    /// Files named on the command line, canonical: each is read as one of its project's scripts
+    /// Files named on the command line, however each is written: each is read as one of its project's scripts
     /// or notebooks, even where git ignores it.
     pub named: Vec<PathBuf>,
     /// The Python package directory, when discovery picks the wrong one.

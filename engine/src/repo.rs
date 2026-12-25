@@ -106,8 +106,7 @@ impl Repo {
         std::fs::write(path, text)
     }
 
-    /// Read the listing of `dir`, and the files of `named` (canonical) under it, wherever git
-    /// ignores them.
+    /// Read the listing of `dir`, and the files of `named` under it, wherever git ignores them.
     pub fn read(dir: &Path, named: &[PathBuf]) -> Result<Repo> {
         let mut files = BTreeSet::new();
         let mut dirs = BTreeSet::new();
@@ -130,7 +129,7 @@ impl Repo {
         }
         let mut listed = BTreeSet::new();
         if let Some(d) = Repo::resolved(dir) {
-            for f in named {
+            for f in named.iter().filter_map(|f| Repo::resolved(f)) {
                 if let Ok(rel) = f.strip_prefix(&d) {
                     listed.insert(rel.to_path_buf());
                     files.insert(rel.to_path_buf());

@@ -4,7 +4,8 @@ name: ci
 # nightly for the commit it builds, which it builds only once these are green. A push to next runs
 # none: a round's integrating agent runs the suite before it lands, and the nightly asks the three
 # platforms once a night. By hand it can ask one platform alone (`only`), where one night's run was red
-# on that one: `gh workflow run ci.yml --ref <branch> -f only=windows-latest`.
+# on that one, and there the tests that were red alone (`tests`):
+# `gh workflow run ci.yml --ref <branch> -f only=windows-latest -f tests="-p atlas-engine --test named"`.
 on:
   push:
     branches: [main]
@@ -13,6 +14,10 @@ on:
     inputs:
       only:
         description: "Run the tests on this platform alone (windows-latest, macos-latest, ubuntu-latest)"
+        type: string
+        default: ""
+      tests:
+        description: "Run these tests alone, as cargo test is told them (-p atlas-engine --test named)"
         type: string
         default: ""
   workflow_call:
@@ -45,7 +50,10 @@ jobs:
           node-version: 22
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --locked --no-fail-fast
+      - run: cargo test --locked --no-fail-fast $TESTS
+        shell: bash
+        env:
+          TESTS: ${{ inputs.tests }}
 
   # the casks and the nightly formula the tap jobs write, as Homebrew reads them: the release they name
   # and its checksums

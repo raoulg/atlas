@@ -211,7 +211,7 @@ fn a_diff_opens_where_the_folder_does() {
     git(&["commit", "-q", "-m", "a shop"]);
     let (count, basket) = (repo.join("src/shop/stock/count.py"), repo.join("src/shop/sales/basket.py"));
     let edited = |file: &PathBuf, from: &str, to: &str| {
-        let text = std::fs::read_to_string(file).unwrap();
+        let text = std::fs::read_to_string(file).unwrap().replace("\r\n", "\n");
         assert!(text.contains(from), "{}: {text}", file.display());
         std::fs::write(file, text.replace(from, to)).unwrap();
     };

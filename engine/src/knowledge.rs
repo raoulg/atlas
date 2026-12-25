@@ -2330,6 +2330,8 @@ pub const RUST_PATH_FUNCTIONS: &[(&str, &str, PathFn)] = &[
     // `..` taken out (`a/./b/../c` is `a/c`): the same place, written another way
     ("path", "absolute", PathFn::Same),
     ("fs", "canonicalize", PathFn::Same),
+    ("dunce", "canonicalize", PathFn::Same),
+    ("dunce", "simplified", PathFn::Same),
     ("path_clean", "clean", PathFn::Same),
     ("env", "current_dir", PathFn::Here),
     ("env", "home_dir", PathFn::Home),

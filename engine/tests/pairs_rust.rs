@@ -1308,14 +1308,14 @@ fn places_a_path_a_type_builds_is_the_path_written_out() {
 
 /// The spelled pair, `spelled/rust`: a note kept in a folder the caller names however it likes
 /// (`./data/../notes`), and shown again from `notes/note.txt`. The clean side writes the folder once
-/// with the libraries that say what they do to a path (`std::path::absolute`, `path_clean::clean`);
-/// the shortcut takes its `.` and `..` out in a loop of its own.
+/// with the libraries that say what they do to a path (`std::path::absolute`, `path_clean::clean`), and shows the note from
+/// the folder as the file system resolves it (`dunce::canonicalize`); the shortcut takes its `.` and `..` out in a loop of its own.
 fn spelled(side: &str) -> Graph {
     analyze(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/spelled/rust").join(side), &Options::default()).unwrap()
 }
 
 /// A term written out in full is the place itself, however the code spells it (`docs/reference/mathematics.md`,
-/// "Paths as terms"): a path a library makes absolute or writes without its `.` and `..` is the place its term names,
+/// "Paths as terms"): a path a library makes absolute, resolves or writes without its `.` and `..` is the place its term names,
 /// so the note `save` writes is the note `show` reads, one place. A loop of the program's own is not evaluated: what
 /// it gives is not said, the gap the code leaves, and no place `save` writes is the one `show` reads.
 #[test]
