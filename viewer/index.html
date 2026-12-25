@@ -2054,11 +2054,7 @@ async function renderOutline(mine) {
   const lightLine = id => { const L = lineOf(id); if (L) show(standsFor(O, L)); };
   const dark = () => { g.classList.remove("focus"); ug.replaceChildren(); unfolded.clear(); g.querySelectorAll(".on").forEach(x => x.classList.remove("on")); };
   // the box a symbol of the code stands in: its block, else the smallest opened one around it
-  const homeOf = id => {
-    if (nodeEls.has(id)) return id;
-    const n = byId.get(id), of = n && (n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module);
-    return of ? outlineHome(O, of) : null;
-  };
+  const homeOf = id => (nodeEls.has(id) ? id : byId.has(id) ? outlineHome(O, id) : null);
   // a line that is picked, or the line of the picture that stands for it, lies over the others it runs along
   const mark = id => { const L = lineOf(id), e = edgeEls.find(e => e.id === id) || edgeEls.find(e => standsFor(O, links.get(e.id).line).includes(L)); if (e) for (const x of e.els) { x.classList.add("selected"); x.parentNode.appendChild(x); } };
   Object.assign(OUTLINE, {homeOf, lineOf, mark, pointAt: id => { if (!pinned.size) { dark(); lightLine(id); } }, letGo: () => { if (!pinned.size) dark(); }});
@@ -2218,7 +2214,7 @@ function showChosen() {
   if (!on) return;
   const button = (cls, text, title, act) => { const b = chosenEl.appendChild(html("button", cls, text)); b.type = "button"; b.title = title; b.onclick = act; return b; };
   for (const [id, name] of namedApart([...chosen])) button("who", `${name} ✕`, "let go of it", () => choose(id));
-  oneMore(chosenEl, "type the name of a package, a module or a class", id => chosen.add(id), showChosen);
+  oneMore(chosenEl, "type the name of a package, a module, a class or a function", id => chosen.add(id), showChosen);
   const go = button("go", "beside one another", chosen.size < 2 ? "choose one more" : "these blocks as columns, with the rest of the program around them", () => besides([...chosen]));
   go.disabled = chosen.size < 2;
   button("none", "none", "let go of them all (Esc)", () => { chosen.clear(); showChosen(); });
@@ -2310,18 +2306,19 @@ const lineCard = (L, a, b) => {
   return d;
 };
 const blockCard = (b, title) => {
-  const d = html("div", "f"), shown = b.interface.slice(0, 8);
+  const d = html("div", "f"), fn = functionOf(b), offers = fn ? [] : b.interface, shown = offers.slice(0, 8);
   d.append(html("div", "q", title));
   d.append(html("div", "what", b.doc || NO_PURPOSE));
+  if (fn) d.append(html("div", "oline", signatureSaid(fn)));
   for (const n of shown) d.append(html("div", "oline", `${n.name} ${n.uses}`));
-  if (b.interface.length > shown.length) d.append(html("div", "what", `+ ${b.interface.length - shown.length}`));
+  if (offers.length > shown.length) d.append(html("div", "what", `+ ${offers.length - shown.length}`));
   d.append(html("div", "what", usedSaid(b)));
   return d;
 };
 // where a name an outline says is found in the code: a constant or an alias is no piece of the graph, and stands in its module
 const whereOf = n => (n.kind ? n.id : n.id.slice(0, n.id.lastIndexOf(".")));
 // the block or the line that is picked, marked in the picture: of a symbol the block it stands in, as the outline has no box of its own
-// for a function
+// for a method
 function markSelected() {
   const g = scene.node();
   g.querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
@@ -2353,6 +2350,8 @@ function selectBlock(b) {
   insp.appendChild(html("div", "eyebrow", b.rest ? "the rest of the program" : "block"));
   insp.appendChild(html("h1", "name", b.rest ? LABEL.rest : named(b.key)));
   if (b.id) insp.appendChild(html("div", "path", b.id.replace(/^part:/, "")));
+  const fn = functionOf(b);
+  if (fn) insp.appendChild(html("div", "sig", definedAs(fn)));
   if (!b.rest) { insp.appendChild(html("p", b.doc ? "doc" : "doc none", b.doc || NO_PURPOSE)); insp.appendChild(html("p", "said", usedSaid(b))); }
   const buttons = html("div", "links"), button = (text, what, act) => { const x = html("button", "fn", text); x.title = what; x.onclick = act; buttons.appendChild(x); };
   if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
@@ -2364,13 +2363,15 @@ function selectBlock(b) {
   const names = html("div", "links");
   for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
   if (b.interface.some(n => !n.kind)) names.appendChild(html("p", "said", "a constant or an alias counts by the modules that import it"));
-  insp.appendChild(section("offers", b.interface.length, names));
+  if (!fn) insp.appendChild(section("offers", b.interface.length, names));
   const {uses, usedBy} = linesOf(OUTLINE.lines, b.key);
   if (uses.length) insp.appendChild(section("uses", uses.length, lineList(uses, "to")));
   if (usedBy.length) insp.appendChild(section("used by", usedBy.length, lineList(usedBy, "from")));
-  if (b.open.of) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
+  if (b.open.of && !fn) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
   for (const w of b.entries) insp.appendChild(section(startsSaid(w).replace(/^\d+ /, ""), w.labels.length, words(w.labels)));
   for (const t of b.touches) { const s = section(t.kind, t.places.length, words(t.places)); s.querySelector("h3").insertAdjacentHTML("afterbegin", glyphSvg(t.glyph)); insp.appendChild(s); }
+  const code = fn && codeBlock(fn);
+  if (code) insp.appendChild(section("code", null, code));
   insp.scrollTop = 0;
 }
 const words = list => { const d = html("div", "links"); for (const w of list) d.appendChild(html("span", "word", w)); return d; };
@@ -2432,7 +2433,7 @@ function crumbs() {
     path.appendChild(html("span", "sep", "›"));
     focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = outlined && !blockAsked(u) ? "no code goes by this name now: let go of it" : "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
   }
-  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module or a class, to set it beside these", id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }, again(() => {}));
+  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module, a class or a function, to set it beside these", id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }, again(() => {}));
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }
   const lbl = t => folds.appendChild(html("span", "lbl", t));
   const chip = (text, undo) => { const b = html("button", null, text + " ✕"); b.title = "undo"; b.onclick = () => { undo(); render(); }; folds.appendChild(b); };
@@ -2598,6 +2599,7 @@ function selectPlace(pid, label) {
   if (first) { const c = codeBlock({file: first.n.file, span: [Math.max(1, first.t.line - 3), first.t.line + 4]}, first.t.line); if (c) insp.appendChild(section(`${short(first.n.id)} · line ${first.t.line}`, null, c)); }
   insp.scrollTop = 0;
 }
+const definedAs = n => `${{rust: "fn", typescript: "function"}[langOf(n)] || "def"} ${n.name}${signatureSaid(n)}`;
 function select(id, extra) {
   selected = id; const n = byId.get(id); if (!n) return;
   if (D.served) report();
@@ -2612,9 +2614,7 @@ function select(id, extra) {
   const es = [...(out.get(id) || []), ...(inn.get(id) || [])];
   const outK = k => es.filter(e => e.src === id && e.kind === k).map(e => e.dst), inK = k => es.filter(e => e.dst === id && e.kind === k).map(e => e.src);
   if (n.kind === "function" || n.kind === "method") {
-    const [kw, arrow] = {rust: ["fn", " -> "], typescript: ["function", ": "]}[langOf(n)] || ["def", " -> "];
-    const param = p => (p.rest ? "…" : "") + p.name + (p.type ? ": " + p.type : "");
-    insp.appendChild(html("div", "sig", `${kw} ${n.name}(${(n.params || []).map(param).join(", ")})${n.returns ? arrow + n.returns.written : ""}`));
+    insp.appendChild(html("div", "sig", definedAs(n)));
     if (n.cls) insp.appendChild(section("method of", null, linkList([n.cls])));
   } else if (n.kind === "class") {
     insp.appendChild(html("div", "sig", `class ${n.name}(${(n.bases || []).join(", ")})`));
@@ -2733,7 +2733,7 @@ function legend() {
   if (!legendHelp) return;
   const help = html("div", "help");
   help.innerHTML = view === "outline"
-    ? `<span class="k">block = a package, a module or a class · what its author wrote it is for · the names the others use, the most used first · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down, between columns to the right · a line that runs back, or under blocks side by side, is of blocks that use one another; the alert colour is the thinnest link of such a cycle</span>`
+    ? `<span class="k">block = a package, a module, a class or a function · what its author wrote it is for · the names the others use, the most used first, or a function's signature · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down, between columns to the right · a line that runs back, or under blocks side by side, is of blocks that use one another; the alert colour is the thinnest link of such a cycle</span>`
     : view === "plaat"
     ? `<span class="k">left: what the route finds and uses · right: what it leaves · between steps: what one leaves for a later one · from X ⇄ and into X ⇄: one place it uses and changes · ?: the code does not say which way · boxes with a coloured strip are types in memory; (n): click to open it into the n types it stands for and holds</span><span class="k">pill = a step, from what it takes to what it hands on · ▸ opens it into a frame · a frame's title closes it · one of: alternatives, each branch in its own colour (the overrides a call may run, or the arms of an if, a match or an or-else) · dashed: happens inside a closed step · dotted: a result handed back</span>`
     : view === "types"
@@ -2816,15 +2816,14 @@ async function lightIn(id) {
   if (await shown()) return;
   for (const r of routes.slice(0, 8)) if (await shown(r)) return;
 }
-// in the outline a symbol is found at its block: the package, the module or the class it is, or the one it is written in. The
-// blocks around it open; one the place does not hold is found in the whole program. It says which box that is
+// in the outline a symbol is found at its block: the package, the module, the class or the function it is, or the one it is written in.
+// The blocks around it open; one the place does not hold is found in the whole program. It says which box that is
 async function jumpToBlock(n) {
-  const of = n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module;
+  const of = n.kind === "module" ? n.id : blockAround(n.id);
   if (testCode(n)) V.tests = true;
   for (let level = 0; level < 64; level++) {
-    const O = outlineOf(), own = [...O.frames.values()].find(F => F.id === of && F.key), b = [...O.blocks.values()].find(b => !b.rest && b.holds.some(h => idStandsIn(of, h) || h === of + "$"));
-    if (own || (b && (b.id === of || !b.opens || !withinOutline(b.id).has(of)))) {
-      const key = own ? own.key : b.key;
+    const O = outlineOf(), key = [...O.frames.values()].find(F => F.id === of && F.key)?.key ?? outlineHome(O, n.id), b = O.blocks.get(key);
+    if (key && !(b?.opens && b.id !== of && withinOutline(b.id).has(of))) {
       await render();
       select(n.id);
       setTimeout(() => centre(key), SETTLED);

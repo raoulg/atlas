@@ -1,14 +1,16 @@
 // The outline the page draws, as data: `node outlines.mjs PLAN_JS ASKED_JSON` reads a list of programs, each the page's data
 // and the views it is asked for, and prints for each view what the model says of it (`outlineOf` in `viewer/plan.js`): every
 // block by what it holds, the lines between them, and each frame with its own lines and its order. Of a program that names `places` it prints the kind of each
-// (`worldKindOf`). `engine/tests/outlines.rs` compares both with the engine's.
+// (`worldKindOf`), and of one that asks for its `pieces` what each piece of the finest cut stands in. `engine/tests/outlines.rs`
+// compares these with the engine's and with the graph.
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, outlineOf, focusBlocks, worldKindOf};";
-const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views, places}) => {
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, outlineOf, focusBlocks, worldKindOf};";
+const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views, places, pieces}) => {
   const M = new Function("D", "window", model)(data, {});
   if (places) return places.map(M.worldKindOf);
+  if (pieces) return M.CUT.pieces.map(p => p.frames);
   return views.map(view => {
     // a coordinate the outline does not read leaves it as it is: a route shown before, and what is open in it
     Object.assign(M.V, {route: data.nodes.find(n => n.entry)?.id || null, kind: "script", errors: true, receivers: true, compact: true, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true, beside: !!view.beside});

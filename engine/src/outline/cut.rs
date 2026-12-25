@@ -29,18 +29,19 @@ pub struct Cut {
     /// The blocks that hold test code alone, and those that hold no code: a Makefile's targets.
     pub tests: BTreeSet<String>,
     pub bare: BTreeSet<String>,
-    /// What the author wrote a block is for.
+    /// What the author wrote a part is for. What any other block is for stands with its node in the graph.
     pub docs: BTreeMap<String, String>,
     /// How many blocks a reader oversees at a glance (`GLANCE`): above it a picture gives the names alone.
     pub glance: usize,
 }
 
-/// A class, or what a module holds beside its classes; its test code is a piece of its own, so that leaving the tests out is a
+/// A class, a function, or what a module holds beside them; its test code is a piece of its own, so that leaving the tests out is a
 /// fiber of the same cut.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Piece {
-    /// What it stands in, the innermost first (`Pieces::frames`).
-    pub frames: Vec<String>,
+    /// The class, the function or the module's own code it is, by its id. What that stands in follows from the id and the graph
+    /// (`standsAt` in `viewer/plan.js`).
+    pub id: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
     /// How many functions it holds.
@@ -149,8 +150,7 @@ impl Cut {
         }
         let at: HashMap<(usize, bool), usize> = held.keys().enumerate().map(|(i, k)| (*k, i)).collect();
         let piece = |((p, by_test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
-            // the page has what a part holds by the outermost blocks of it (`parts`)
-            frames: whole.frames[*p].iter().filter(|id| !id.starts_with(PART)).cloned().collect(),
+            id: whole.frames[*p][0].clone(),
             test: *by_test,
             functions: nodes.iter().filter(|n| is_function(n)).count(),
             entries: nodes
@@ -244,15 +244,11 @@ impl Cut {
         let bare = without(true);
         let tests = without(false).difference(&bare).cloned().collect();
         // a part is for what the one package it holds is for, else for what the package of its name is
-        let doc = |id: &str| {
-            let of = match parts.get(id).map(Vec::as_slice) {
-                Some([one]) => one,
-                Some(held) => held.iter().find(|held| named(held) == id)?,
-                None => id.trim_end_matches('$'),
-            };
-            node(of).map(|n| n.doc.clone())
+        let doc = |(part, held): (&String, &Vec<String>)| {
+            let of = if let [one] = held.as_slice() { Some(one) } else { held.iter().find(|held| named(held) == *part) };
+            Some((part.clone(), node(of?)?.doc.clone()))
         };
-        let docs = known.iter().filter_map(|id| Some((id.to_string(), doc(id).filter(|d| !d.is_empty())?))).collect();
+        let docs = parts.iter().filter_map(doc).collect();
         Cut {
             pieces,
             uses,

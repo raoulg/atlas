@@ -158,7 +158,7 @@ function random(data) {
       for (const m of inside[p]) {
         const classes = some(upTo(4)).map(c => `${m}.C${c}`);
         if (classes.length) inside[m] = [...classes, `${m}$`];
-        for (const id of classes.length ? inside[m] : [m]) pieces.push({frames: [id, m, p].filter((f, i, all) => all.indexOf(f) === i), functions: upTo(4)});
+        for (const id of classes.length ? inside[m] : [m]) pieces.push({id, functions: upTo(4)});
       }
     }
     const pairs = new Map(some(upTo(pieces.length * (nth % 3 ? 2 : 6)) + 1).map(() => [upTo(pieces.length), upTo(pieces.length)]).filter(([a, b]) => a !== b && (nth % 2 || a < b)).map(([a, b]) => [`${a}>${b}`, [a, b]]));
