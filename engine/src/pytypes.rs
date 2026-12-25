@@ -51,9 +51,10 @@ use ty_python_semantic::{
 
 use crate::cache::{Cache, Check, Imports};
 use crate::environment::Environment;
+use crate::python::imports::Span;
 use crate::repo::Repo;
 
-use disk::{on_disk, shown_as, Disk};
+use disk::{shown_as, Disk};
 
 /// Where a definition lives: in the project, at its name, or in a library's module.
 #[derive(Clone, Debug, PartialEq)]
@@ -525,6 +526,8 @@ pub struct Ty {
     /// The places ty looks for a module in, in its order, but the standard library: where a
     /// library's code is found by its name.
     pub places: Environment,
+    /// How the own files are read, until the folders the code puts on the path are known (`put`).
+    paths: beside::Paths,
 }
 
 /// Where what ty says of an installed library's file is kept: under everything ty finds the
@@ -591,9 +594,9 @@ impl Ty {
         let (environment, env) = (setup.environment, setup.env.clone());
         let places = Environment::new(setup.places().into_iter().filter(|(_, w)| *w != Whose::Standard).map(|(p, _)| p).collect());
         let own: Vec<SystemPathBuf> = asked(own).into_iter().map(|(p, _)| p).collect();
-        let read = db.read_beside(repo, at, &setup, &own);
+        let (paths, read) = db.read_beside(repo, at, &setup, &own);
         // what ty says of a library's file it says by the search path it reads most files with
-        setup.search = read.search;
+        setup.search = paths.search.clone();
         let kept = cache.map(|c| Kept::new(c, setup));
         let own = own.iter().map(|p| key(p.as_std_path())).collect();
         let failed = RefCell::new(read.untyped);
@@ -608,28 +611,34 @@ impl Ty {
             kept,
             env,
             places,
+            paths,
         })
+    }
+
+    /// The folders the own files put on the path Python looks for a module in, each by its file and where that writes it.
+    pub(crate) fn puts(&self) -> Vec<(PathBuf, Span)> {
+        self.paths.puts()
+    }
+
+    /// Have the own files find what the folders `put` hold, each beside the file that puts it on the path.
+    pub(crate) fn put(&mut self, put: &[(PathBuf, PathBuf)]) {
+        if put.is_empty() {
+            return;
+        }
+        for path in self.db.put(&mut self.paths, put, &mut self.imports) {
+            self.said.borrow_mut().remove(&keyed_as(&path));
+        }
     }
 
     /// Ask about `files`, with `project` the files Atlas reads: a call into one of them goes to
     /// its definition there, a call elsewhere into a library's module.
     pub fn read(&self, files: &[(String, PathBuf)], project: &[(String, PathBuf)]) -> Types {
         let names = keyed(project);
-        let here = Here { names: &names, libs: RefCell::default() };
-        let mut out = Types { files: HashMap::new(), imports: HashMap::new(), environment: self.environment, libs: vec![] };
-        let mut classes = vec![];
-        for (path, name) in asked(files) {
-            if let Some(imports) = self.imports.get(&key(path.as_std_path())) {
-                let named = imports.iter().filter_map(|(import, file)| Some((import.clone(), names.get(file)?.clone())));
-                out.imports.insert(name.clone(), named.collect());
-            }
-            let Some(said) = self.said(&path) else { continue };
-            out.files.insert(name.clone(), here.facts(&said));
-            // a library read as code is not the project's to change: what it overrides is not asked
-            if self.own.contains(&key(path.as_std_path())) {
-                classes.extend(self.classes(&path, &name));
-            }
-        }
+        let mut out = self.say(files, project);
+        // a library read as code is not the project's to change: what it overrides is not asked
+        let own =
+            asked(files).into_iter().filter(|(path, name)| out.files.contains_key(name) && self.own.contains(&key(path.as_std_path())));
+        let classes: Vec<Class> = own.flat_map(|(path, name)| self.classes(&path, &name)).collect();
         let mut broken: HashMap<String, Option<Vec<Broken>>> = HashMap::new();
         for o in overrides(&classes, &names) {
             let path = classes.iter().find(|c| c.file == o.file).map(|c| &c.path);
@@ -645,6 +654,23 @@ impl Ty {
                 if let Some((_, at, file)) = base {
                     f.breaks.insert(o.at, Target::Here { file: file.clone(), at: *at });
                 }
+            }
+        }
+        out
+    }
+
+    /// `read`, but for what the methods override.
+    pub(crate) fn say(&self, files: &[(String, PathBuf)], project: &[(String, PathBuf)]) -> Types {
+        let names = keyed(project);
+        let here = Here { names: &names, libs: RefCell::default() };
+        let mut out = Types { files: HashMap::new(), imports: HashMap::new(), environment: self.environment, libs: vec![] };
+        for (path, name) in asked(files) {
+            if let Some(imports) = self.imports.get(&key(path.as_std_path())) {
+                let named = imports.iter().filter_map(|(import, file)| Some((import.clone(), names.get(file)?.clone())));
+                out.imports.insert(name.clone(), named.collect());
+            }
+            if let Some(said) = self.said(&path) {
+                out.files.insert(name, here.facts(&said));
             }
         }
         out.libs = here.libs.into_inner().into_iter().map(|(path, module)| (module, path)).collect();
@@ -776,7 +802,7 @@ impl Ty {
                     .secondary_annotations()
                     .filter_map(|a| {
                         let UnifiedFile::Ty(f) = a.get_span().file() else { return None };
-                        Some((key(on_disk(f.path(db).as_system_path()?).as_std_path()), a.get_span().range()?))
+                        Some((key(db.system.on_disk(f.path(db).as_system_path()?).as_std_path()), a.get_span().range()?))
                     })
                     .collect();
                 Some(Broken { signature, bases })
@@ -1361,6 +1387,8 @@ struct TyDb {
     programs: RwLock<Vec<Arc<ProgramSettings>>>,
     /// Which program each own file is read as, by its place in `programs`, and which any other file is.
     reads: OnceLock<(HashMap<File, usize>, usize)>,
+    /// The own files that ty reads by another path than theirs.
+    shown: HashMap<SystemPathBuf, SystemPathBuf>,
 }
 
 impl TyDb {
@@ -1370,13 +1398,14 @@ impl TyDb {
         // ty finds the project's modules on disk by itself: what it may find there are the files
         // Python imports under the project
         repo.rests_on(at, SOURCES);
-        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![] };
+        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![], holding: vec![] };
         let vendored = ty_vendored::file_system().clone();
         let mut db = TyDb {
             storage: salsa::Storage::new(None),
             version: PythonVersionWithSource::default(),
             programs: RwLock::default(),
             reads: OnceLock::new(),
+            shown: HashMap::new(),
             system,
             vendored,
             files: Files::default(),
@@ -1403,7 +1432,7 @@ impl TyDb {
 
     /// The file at `path` as ty reads it.
     fn file(&self, path: &SystemPath) -> Option<File> {
-        system_path_to_file(self, shown_as(path)).ok()
+        system_path_to_file(self, self.shown.get(path).cloned().unwrap_or_else(|| shown_as(path))).ok()
     }
 
     /// The program numbered `n`.
@@ -1668,9 +1697,9 @@ impl<'db> Reader<'_, 'db> {
         let file = range.file();
         let (key, path) = match file.path(self.db) {
             FilePath::System(p) => {
-                let p = on_disk(p).as_std_path();
-                let k = self.keys.borrow_mut().entry(p.to_path_buf()).or_insert_with(|| key(p)).clone();
-                (Some(k), Some(p.to_path_buf()))
+                let p = self.db.system.on_disk(p).into_owned().into_std_path_buf();
+                let k = self.keys.borrow_mut().entry(p.clone()).or_insert_with(|| key(&p)).clone();
+                (Some(k), Some(p))
             }
             _ => (None, None),
         };

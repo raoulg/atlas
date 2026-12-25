@@ -1977,6 +1977,8 @@ pub struct TestConventions {
     pub files: &'static [&'static str],
     /// The files the runner collects tests from.
     pub collects: &'static [&'static str],
+    /// The file the runner loads before each test of its folder and below, by its name: a file no import names.
+    pub shares: Option<&'static str>,
     /// The names of the functions it collects from such a file, by how they start; none where it
     /// collects by a mark alone.
     pub functions: &'static [&'static str],
@@ -2045,6 +2047,7 @@ fn matches_name(pattern: &str, name: &str) -> bool {
 pub const PYTEST: TestConventions = TestConventions {
     files: &["test_*.py", "*_test.py", "conftest.py", "**/tests/**", "**/test/**"],
     collects: &["test_*.py", "*_test.py"],
+    shares: Some("conftest.py"),
     functions: &["test"],
     classes: &["Test"],
     marks: &[],
@@ -2056,6 +2059,7 @@ pub const PYTEST: TestConventions = TestConventions {
 pub const CARGO_TEST: TestConventions = TestConventions {
     files: &["tests/**"],
     collects: &["**"],
+    shares: None,
     functions: &[],
     classes: &[],
     marks: &["test", "tokio::test", "async_std::test"],
@@ -2066,6 +2070,7 @@ pub const CARGO_TEST: TestConventions = TestConventions {
 pub const JS_TESTS: TestConventions = TestConventions {
     files: &["*.test.*", "*.spec.*", "**/__tests__/**", "test/**", "tests/**"],
     collects: &["*.test.*", "*.spec.*", "**/__tests__/**"],
+    shares: None,
     functions: &[],
     classes: &[],
     marks: &["it", "test"],
@@ -2379,6 +2384,31 @@ pub const PYTHON_PATH_FUNCTIONS: &[(&str, &str, PathFn)] = &[
     ("posixpath", "join", PathFn::Join),
     ("ntpath", "join", PathFn::Join),
 ];
+
+/// What Python's path functions and methods make of a path where the folder the program runs in is known, by the library module ty
+/// finds the call goes into (or one above it) and their name. `PathFn::Same` is the path from that folder on.
+pub const PYTHON_RUN_PATHS: &[(&str, &str, PathFn)] = &[
+    ("pathlib", "cwd", PathFn::Here),
+    ("os", "getcwd", PathFn::Here),
+    ("pathlib", "resolve", PathFn::Same),
+    ("pathlib", "absolute", PathFn::Same),
+    ("posixpath", "abspath", PathFn::Same),
+    ("posixpath", "realpath", PathFn::Same),
+    ("posixpath", "normpath", PathFn::Same),
+    ("posixpath", "dirname", PathFn::Parent),
+    ("ntpath", "abspath", PathFn::Same),
+    ("ntpath", "realpath", PathFn::Same),
+    ("ntpath", "normpath", PathFn::Same),
+    ("ntpath", "dirname", PathFn::Parent),
+];
+
+/// The list Python looks for a module in.
+pub const PYTHON_PATH: &str = "sys.path";
+
+/// The functions that put a folder on `PYTHON_PATH`, or a list of them: what each is a function of, its name, and which of its
+/// arguments it puts there. The list added to with `+=`, or set to one with folders in it, says the same.
+pub const PYTHON_PATH_ADDS: &[(&str, &str, usize)] =
+    &[(PYTHON_PATH, "insert", 1), (PYTHON_PATH, "append", 0), (PYTHON_PATH, "extend", 0), ("site", "addsitedir", 0)];
 
 /// Python's methods of a path, by the library module ty finds the call goes into (or one above it)
 /// and their name: pathlib's, and importlib's for what a package ships

@@ -3,18 +3,21 @@
 //! parameters hold their declared defaults (`@click.option(.., default=..)`).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::path::Path;
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
 use super::module::{call_path, dotted, Module, WRAPPERS};
-use crate::pytypes::{FileArg, Param, Target, Types};
+use crate::pytypes::{Facts, FileArg, Param, Target, Types};
 use crate::tree::{beneath, named_children, path_str, text, unquote, walk};
 
 use crate::knowledge::{self, PathAttribute, PathFn, PathMethod};
-use crate::paths::{applied, bound as named_by, cross, each, environment_named, held_by, hole, lit, or_else, parent, union, Summaries};
+use crate::paths::{
+    applied, bound as named_by, chosen, cross, each, environment_named, held_by, hole, lit, or_else, parent, render, union, Summaries, MAX,
+};
 pub(super) use crate::paths::{Built, Seg};
 
 /// How deep one frame's own expression is followed: a function's, a parameter's default, the value
@@ -25,16 +28,35 @@ const DEPTH: u32 = 40;
 
 /// Evaluates paths in the modules of one project.
 pub(super) struct Eval<'a> {
-    by_file: HashMap<String, &'a Module>,
+    by_file: Rc<HashMap<String, &'a Module>>,
     types: &'a Types,
     root: &'a Path,
+    /// The run of the program the paths are read for, where they are read for one (`folders`).
+    run: Option<Run<'a>>,
+    /// The files whose types that run asks for and that are not there.
+    missed: RefCell<BTreeSet<String>>,
     /// What each expression read in a frame of its own gives (a function's returns, a parameter's default, the value a
     /// function gives an attribute, a constant), a term of that frame's parameters, made once in that frame.
     summaries: Summaries,
+    /// What the bindings of a name give it, as far as they are read, by the first of them (`defined`).
+    bound: RefCell<HashMap<usize, Vec<Built>>>,
     /// What a function sets an attribute of the object it runs on to, where that is no parameter of
     /// its own (`self.root = Path("shelves") / name`), by the function's id and the attribute's: a term
     /// of its parameters, which its callers complete (`Callers::holds`).
     fields: RefCell<HashMap<(String, String), Vec<Built>>>,
+}
+
+/// One run of a program: the project's root and the folder the program runs in, by their paths on disk. Every path is read whole
+/// in it, so that the folder above one is that folder.
+#[derive(Clone, Copy)]
+struct Run<'a> {
+    root: &'a Path,
+    at: &'a Path,
+}
+
+/// Whether the code says the path `b` itself: nothing in it is an input or a value the code does not decide.
+fn said(b: &Built) -> bool {
+    b.iter().all(|s| matches!(s, Seg::Lit(_) | Seg::Package(_)))
 }
 
 /// Where an expression is evaluated: its module, and the function it is in with that function's
@@ -62,30 +84,75 @@ impl<'a, 't> At<'a, 't> {
 impl<'a> Eval<'a> {
     pub fn new(modules: &'a IndexMap<String, Module>, types: &'a Types, root: &'a Path) -> Self {
         Eval {
-            by_file: modules.values().map(|m| (path_str(&m.path), m)).collect(),
+            by_file: Rc::new(modules.values().map(|m| (path_str(&m.path), m)).collect()),
             types,
             root,
+            run: None,
+            missed: RefCell::default(),
             summaries: Summaries::default(),
+            bound: RefCell::default(),
             fields: RefCell::default(),
         }
     }
 
-    /// The module's file, by its path in the project.
+    /// The folders the expression at `range` of `m` may be in a run of the program in the folder `at`, where `root` is the project's,
+    /// both by their paths on disk, as far as the code says them; none where it may be more than a value keeps. With the files whose
+    /// types were asked for and are not there.
+    pub fn folders(&self, m: &Module, range: (usize, usize), root: &'a Path, at: &'a Path) -> (Vec<PathBuf>, BTreeSet<String>) {
+        let Some(e) = m.tree.root_node().descendant_for_byte_range(range.0, range.1) else { return Default::default() };
+        let read = Eval {
+            by_file: self.by_file.clone(),
+            run: Some(Run { root, at }),
+            missed: RefCell::default(),
+            summaries: Summaries::default(),
+            bound: RefCell::default(),
+            fields: RefCell::default(),
+            ..*self
+        };
+        let scope = enclosing_def(e);
+        let params: Vec<String> =
+            scope.map(|d| parameters(d, &m.src, in_class(d)).into_iter().map(|(n, _)| n).collect()).unwrap_or_default();
+        let values: Vec<Built> = read.of(At { m, scope, params: &params }, e, 0).iter().flat_map(chosen).collect();
+        let whole = values.iter().filter(|b| values.len() < MAX && said(b)).map(|b| PathBuf::from(render(&read.whole(b)))).collect();
+        (whole, read.missed.into_inner())
+    }
+
+    /// The path `b` whole, in the run it is read for: from the folder the program runs in where it is relative, and without its
+    /// `.` and `..`.
+    fn whole(&self, b: &Built) -> Built {
+        match self.run.filter(|_| said(b)) {
+            Some(run) => lit(&path_str(&path_clean::clean(run.at.join(render(b))))),
+            None => b.clone(),
+        }
+    }
+
+    /// The module's file, by its path in the project, and in a run of the program by its path on disk.
     fn file(&self, m: &Module) -> String {
-        m.path.strip_prefix(self.root).map(path_str).unwrap_or_else(|_| path_str(&m.path))
+        let file = m.path.strip_prefix(self.root).unwrap_or(&m.path);
+        self.run.map_or_else(|| path_str(file), |run| path_str(&run.root.join(file)))
+    }
+
+    /// What ty says of the module's file.
+    fn facts(&self, m: &Module) -> Option<&'a Facts> {
+        let file = path_str(&m.path);
+        let facts = self.types.of(&file);
+        if facts.is_none() && self.run.is_some() {
+            self.missed.borrow_mut().insert(file);
+        }
+        facts
     }
 
     fn def(&self, m: &Module, e: TsNode) -> Option<Target> {
-        self.types.of(&path_str(&m.path))?.def((e.start_byte(), e.end_byte())).cloned()
+        self.facts(m)?.def((e.start_byte(), e.end_byte())).cloned()
     }
 
     fn signature<'s>(&'s self, m: &Module, f: TsNode) -> Option<&'s [Param]> {
-        self.types.of(&path_str(&m.path))?.signature((f.start_byte(), f.end_byte()))
+        self.facts(m)?.signature((f.start_byte(), f.end_byte()))
     }
 
     /// Whether calling `f` reaches a method of `pathlib`.
     fn of_pathlib(&self, m: &Module, f: TsNode) -> bool {
-        self.types.of(&path_str(&m.path)).map_or(false, |x| {
+        self.facts(m).map_or(false, |x| {
             x.callees((f.start_byte(), f.end_byte()))
                 .iter()
                 .any(|c| matches!(&c.target, Target::Lib(m) if knowledge::PATH_LIBRARIES.contains(&m.as_str())))
@@ -94,7 +161,7 @@ impl<'a> Eval<'a> {
 
     /// Whether ty types the value `e` as the class `class` of the library `lib`.
     fn of_class(&self, m: &Module, e: TsNode, lib: &str, class: &str) -> bool {
-        self.types.of(&path_str(&m.path)).and_then(|x| x.value((e.start_byte(), e.end_byte()))).map_or(false, |v| {
+        self.facts(m).and_then(|x| x.value((e.start_byte(), e.end_byte()))).map_or(false, |v| {
             v.names.iter().any(|n| n == class)
                 && v.classes.iter().any(|c| matches!(c, Target::Lib(x) if x == lib || x.starts_with(&format!("{lib}."))))
         })
@@ -102,7 +169,7 @@ impl<'a> Eval<'a> {
 
     /// Whether calling `f` reaches a function of the library `lib`, in its module or below it.
     fn of_library(&self, m: &Module, f: TsNode, lib: &str) -> bool {
-        self.types.of(&path_str(&m.path)).map_or(false, |x| {
+        self.facts(m).map_or(false, |x| {
             x.callees((f.start_byte(), f.end_byte()))
                 .iter()
                 .any(|c| matches!(&c.target, Target::Lib(m) if m == lib || m.starts_with(&format!("{lib}."))))
@@ -118,6 +185,13 @@ impl<'a> Eval<'a> {
             return Some(PathFn::Join);
         }
         function().map(|(_, _, k)| *k)
+    }
+
+    /// What the library's path function or method `f`, named `name`, makes of a path in the run it is read for, where it is read
+    /// for one and ty finds the call goes into that library (knowledge::PYTHON_RUN_PATHS).
+    fn run_path(&self, m: &Module, f: TsNode, name: &str) -> Option<PathFn> {
+        self.run?;
+        knowledge::PYTHON_RUN_PATHS.iter().find(|(lib, n, _)| *n == name && self.of_library(m, f, lib)).map(|(_, _, k)| *k)
     }
 
     /// The path function calling `f` is, as the evaluator reads the call: where ty finds the call
@@ -151,7 +225,7 @@ impl<'a> Eval<'a> {
     /// Whether calling `f`, named `name`, reaches a library's function that gives the directory a
     /// package ships its files in (knowledge::PACKAGE_FILES): in the library's module or below it.
     fn gives_package_files(&self, m: &Module, f: TsNode, name: &str) -> bool {
-        self.types.of(&path_str(&m.path)).map_or(false, |x| {
+        self.facts(m).map_or(false, |x| {
             x.callees((f.start_byte(), f.end_byte())).iter().any(|c| match &c.target {
                 Target::Lib(module) => knowledge::PACKAGE_FILES
                     .iter()
@@ -170,7 +244,7 @@ impl<'a> Eval<'a> {
     }
 
     fn callee_def(&self, m: &Module, f: TsNode) -> Option<(String, usize)> {
-        let facts = self.types.of(&path_str(&m.path))?;
+        let facts = self.facts(m)?;
         facts.callees((f.start_byte(), f.end_byte())).iter().find_map(|c| match &c.target {
             Target::Here { file, at } => Some((file.clone(), *at)),
             Target::Lib(_) => None,
@@ -747,7 +821,7 @@ impl<'a> Eval<'a> {
     fn parsed(&self, at: At, obj: TsNode, name: &str, depth: u32) -> Option<Vec<Built>> {
         let Target::Here { file, at: offset } = self.def(at.m, obj)? else { return None };
         let m = *self.by_file.get(&file)?;
-        let facts = self.types.of(&file)?;
+        let facts = self.facts(m)?;
         let assigned = m.tree.root_node().descendant_for_byte_range(offset, offset)?.parent().filter(|p| p.kind() == "assignment")?;
         let right = assigned.child_by_field_name("right")?;
         let value = facts.value((right.start_byte(), right.end_byte()))?;
@@ -787,10 +861,26 @@ impl<'a> Eval<'a> {
         None
     }
 
-    /// The values of what a name or attribute is defined as.
+    /// The values of what a name or attribute is defined as. Read for a run, a name that is bound more than once may be what each of
+    /// its bindings gives it, where one that is made of the name itself is made of what those before it give (`ROOT = ROOT.parent`).
     fn defined(&self, at: At, e: TsNode, depth: u32) -> Option<Vec<Built>> {
         let Target::Here { file, at: offset } = self.def(at.m, e)? else { return None };
-        self.follow(at, &file, offset, depth)
+        let bound = if self.run.is_some() { bindings(self.by_file.get(&file)?, offset)? } else { vec![] };
+        if bound.len() < 2 {
+            return self.follow(at, &file, offset, depth);
+        }
+        let of = bound[0].id();
+        if let Some(before) = self.bound.borrow().get(&of) {
+            return Some(before.clone());
+        }
+        self.bound.borrow_mut().insert(of, vec![]);
+        for n in &bound {
+            let gives = self.follow(at, &file, n.start_byte(), 0).unwrap_or_else(|| vec![hole("value")]);
+            let mut known = self.bound.borrow_mut();
+            let before = known.remove(&of).unwrap_or_default();
+            known.insert(of, union(before, gives));
+        }
+        self.bound.borrow().get(&of).cloned()
     }
 
     /// What the definition whose name is written at `offset` in `file` holds: an assignment's
@@ -994,6 +1084,15 @@ impl<'a> Eval<'a> {
                 return receiver();
             }
         }
+        // a path function that says more of the one run the path is read for
+        if let Some(kind) = self.run_path(at.m, f, last) {
+            let handed = || positional.first().map_or_else(receiver, |a| self.of(at, *a, depth + 1));
+            return match kind {
+                PathFn::Here => vec![self.whole(&vec![])],
+                PathFn::Parent => handed().iter().map(parent).collect(),
+                _ => handed().iter().map(|b| self.whole(b)).collect(),
+            };
+        }
         // a library's path function, where ty finds the call goes into that library
         if let Some(kind) = self.path_function(at.m, f, last) {
             match kind {
@@ -1063,8 +1162,7 @@ impl<'a> Eval<'a> {
         }
         // a file a call opens where ty picks none of its signatures (it is handed a value ty does
         // not type) is at what the call is handed first, as the opening's touch is
-        let opened =
-            || self.types.of(&path_str(&at.m.path)).and_then(|x| x.value((c.start_byte(), c.end_byte()))).is_some_and(|v| v.open_file());
+        let opened = || self.facts(at.m).and_then(|x| x.value((c.start_byte(), c.end_byte()))).is_some_and(|v| v.open_file());
         if let Some(a) = positional.first().filter(|_| self.signature(at.m, f).is_none() && opened()) {
             return self.of(at, *a, depth + 1);
         }
@@ -1102,7 +1200,7 @@ impl<'a> Eval<'a> {
 
     /// Whether calling `f` reaches a function of a library whose values are doors (`knowledge::PYTHON_DOORS`).
     fn of_doors(&self, m: &Module, f: TsNode) -> bool {
-        self.types.of(&path_str(&m.path)).map_or(false, |x| {
+        self.facts(m).map_or(false, |x| {
             x.callees((f.start_byte(), f.end_byte())).iter().any(|c| {
                 matches!(&c.target, Target::Lib(l) if knowledge::PYTHON_DOORS.iter().any(|(lib, _, _)| *lib == super::module::package_of(l)))
             })
@@ -1193,6 +1291,21 @@ fn captured<'t>(e: TsNode<'t>, name: &str, src: &[u8]) -> Option<TsNode<'t>> {
         x = c.parent();
     }
     None
+}
+
+/// Each place at which the scope of the name written at `offset` in `m` binds that name by itself; none where a function binds it
+/// for the module (`global ROOT`), so that what it is hangs on the calls.
+fn bindings(m: &Module, offset: usize) -> Option<Vec<TsNode<'_>>> {
+    const BINDS: &[(&str, &str)] = &[("assignment", "left"), ("for_statement", "left"), ("named_expression", "name")];
+    let (root, own) = (m.tree.root_node(), m.tree.root_node().descendant_for_byte_range(offset, offset)?);
+    let is_name = |n: &TsNode| text(*n, &m.src) == text(own, &m.src);
+    let scope = |n: TsNode| enclosing_def(n).map(|d| d.id());
+    let binds = |n: &TsNode| {
+        let of = n.parent().and_then(|p| p.child_by_field_name(BINDS.iter().find(|(kind, _)| *kind == p.kind())?.1));
+        is_name(n) && of.is_some_and(|of| of.id() == n.id()) && scope(*n) == scope(own)
+    };
+    let elsewhere = walk(root, &["global_statement"]).into_iter().flat_map(named_children).any(|n| is_name(&n));
+    (!elsewhere).then(|| walk(enclosing_def(own).unwrap_or(root), &["identifier"]).into_iter().filter(binds).collect())
 }
 
 /// The id the graph knows a function by: its module, the classes around it, its name. A
