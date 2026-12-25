@@ -1669,6 +1669,7 @@ pub const PROBES: &[&str] = &[
     "is_dir",
     "is_symlink",
     "canonicalize",
+    "realpath",
     "metadata",
     "symlink_metadata",
     "existsSync",

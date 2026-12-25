@@ -1329,7 +1329,7 @@ fn places_a_path_written_another_way_is_the_same_place() {
 }
 
 /// A crate's function that does what one of std's does is that one: a folder resolved by `dunce::canonicalize`, or by its other
-/// name `realpath`, is read from the disk where `std::fs::canonicalize` reads it, and the note in it is the same place. What
+/// name `realpath`, is looked at on the disk where `std::fs::canonicalize` looks, and the note in it is the same place. What
 /// only writes a path another way (`dunce::simplified`) names the same place and touches nothing itself.
 #[test]
 fn places_a_folder_a_crate_resolves_is_the_one_std_resolves() {
@@ -1340,7 +1340,8 @@ fn places_a_folder_a_crate_resolves_is_the_one_std_resolves() {
              fn main() -> std::io::Result<()> {{\n    println!(\"{{}}\", show(Path::new(\"notes\"))?);\n    Ok(())\n}}\n"
         );
         let g = common::pair_with("spelled/rust", "clean", &[("src/main.rs", main)]);
-        let places = |f: &str| -> BTreeSet<String> { touches(&g, f, "disk_read").iter().map(|t| t.place().id).collect() };
+        let read = |t: &&Touch| (t.place().id, format!("{:?}", atlas_engine::effects::fs_op(&t.op)));
+        let places = |f: &str| -> BTreeSet<(String, String)> { touches(&g, f, "disk_read").iter().map(read).collect() };
         (places("notes.lies"), places("notes.show"))
     };
     let std = resolved("std::fs::canonicalize(dir)");
