@@ -74,7 +74,7 @@ pub fn environment(repo: &Repo) -> Vec<crate::cache::Check> {
     let mut out = vec![];
     for dir in root.ancestors().map(|a| a.join(knowledge::NODE_PACKAGES)) {
         out.push(crate::cache::Check::Tree(dir.clone()));
-        let Ok(real) = std::fs::canonicalize(&dir) else { continue };
+        let Some(real) = crate::repo::Repo::resolved(&dir) else { continue };
         out.extend(linked(&real, &root).into_iter().map(crate::cache::Check::Tree));
     }
     out
@@ -94,7 +94,7 @@ fn linked(dir: &Path, root: &Path) -> Vec<PathBuf> {
     }
     packages
         .into_iter()
-        .filter_map(|p| std::fs::canonicalize(&p).ok().filter(|real| real.is_dir() && !real.starts_with(dir) && !real.starts_with(root)))
+        .filter_map(|p| crate::repo::Repo::resolved(&p).filter(|real| real.is_dir() && !real.starts_with(dir) && !real.starts_with(root)))
         .collect()
 }
 

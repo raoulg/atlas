@@ -613,8 +613,8 @@ door's caller names is the hole of its parameter, `Disk(load.path)` for `pd.read
 `to.write_bytes(..)`, one construct drawn alike. Only a file no term of the code names (a stream handed in, a value
 Atlas does not follow) is known by its format, `File(*.json)`, since nothing else is known of it; a pattern the term
 does not write is never made of the format, which would claim every such file below it. So a library's function that writes a path another way without moving it is the
-identity on terms: made absolute (`std::path::absolute`, `pathlib`'s `absolute` and `resolve`) or with its `.` and
-`..` taken out (`path_clean::clean`), it is the place it was handed (`knowledge::RUST_PATH_FUNCTIONS`, the pair
+identity on terms: made absolute (`std::path::absolute`, `pathlib`'s `absolute` and `resolve`), resolved by the file system
+(`std::fs::canonicalize`, `dunce::canonicalize`) or with its `.` and `..` taken out (`path_clean::clean`), it is the place it was handed (`knowledge::RUST_PATH_FUNCTIONS`, the pair
 `spelled`). A loop of the program's own over a path's parts is code Atlas does not evaluate, and what it gives is not
 said. A database opened on a file is named by that file's term, as any file is,
 however the code builds its path (`Path("data") / kind / "counts.db"` and `f"data/{kind}/counts.db"`

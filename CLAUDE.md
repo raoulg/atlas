@@ -228,7 +228,8 @@ Two long-lived branches and one release train. Everything else is a short-lived 
   and Windows on every push to `main` and in the nightly, for the commit it builds; a push to `next`
   runs no CI, so a fault on one platform shows as a red nightly the next morning, and is fixed then: a test that writes files builds them as the platform lays them out (a virtual
   environment keeps its packages in `Lib\site-packages` on Windows) and compares paths as `Path`s,
-  never as strings with `/`.
+  never as strings with `/`. Git writes a subject's files there with `\r\n`: a test that looks in the text of one for more
+  than a line reads it with `.replace("\r\n", "\n")`.
 - The viewer's model, `viewer/plan.js` (the routes, the finest plan of a route, its quotient and the oracle), is a
   function of the page's data that touches no document: the page inlines it, and `engine/tests/plans.rs` runs it in
   node (node on the `PATH`; CI installs it). There every route of every program under `engine/tests/pairs` and

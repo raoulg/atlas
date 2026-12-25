@@ -237,7 +237,7 @@ fn what_a_tool_says_of_a_folder_is_what_the_program_says_there() {
     let out = std::env::temp_dir().join(format!("atlas-mcp-folders-{}.html", std::process::id()));
     let subjects = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../engine/tests"));
     for subject in ["fixture", "pairs/folders/python/clean", "pairs/folders/typescript/clean"] {
-        let root = std::fs::canonicalize(subjects.join(subject)).unwrap();
+        let root = atlas_engine::repo::Repo::real(&subjects.join(subject));
         let view = |id: u64, folder: &std::path::Path, view: Value| {
             call(id, "view", json!({ "path": root.join(folder), "view": view, "out": out }))
         };

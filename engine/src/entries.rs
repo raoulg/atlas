@@ -139,7 +139,7 @@ pub fn mark_scripts(repo: &Repo, store: &mut GraphBuilder, project_root: Option<
 pub fn mark_tests(store: &mut GraphBuilder, runner: &knowledge::TestConventions, roots: &[PathBuf]) {
     let below = |file: &str| {
         let file = Path::new(file);
-        roots.iter().filter_map(|r| file.strip_prefix(r).ok()).min_by_key(|rel| rel.components().count()).map(Path::to_path_buf)
+        roots.iter().filter_map(|r| crate::repo::below(file, r)).min_by_key(|rel| rel.components().count())
     };
     let mut collected: HashSet<String> = HashSet::new();
     for n in store.nodes.values_mut().filter(|n| n.kind == NodeKind::Module && !n.library && !n.file.is_empty()) {

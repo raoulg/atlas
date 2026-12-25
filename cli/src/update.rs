@@ -12,6 +12,7 @@ use std::sync::mpsc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use atlas_engine::cache::Cache;
+use atlas_engine::repo::Repo;
 
 const DAY: u64 = 24 * 60 * 60;
 const API: &str = "https://api.github.com/repos/raoulg/atlas";
@@ -159,7 +160,7 @@ pub fn begin() -> Check {
     if let Some((_, _, latest)) = &cached {
         if let Some(line) = newer(&this, latest) {
             // the executable as installed, not the link on the PATH that points to it (`/opt/homebrew/bin/atlas-code`)
-            let exe = std::env::current_exe().map(|e| std::fs::canonicalize(&e).unwrap_or(e)).unwrap_or_default();
+            let exe = std::env::current_exe().map(|e| Repo::real(&e)).unwrap_or_default();
             let how = upgrade(&exe, this.nightly(), cfg!(windows));
             eprintln!("{line}. Upgrade with: {how}\n(ATLAS_NO_UPDATE_CHECK=1 silences this)");
         }

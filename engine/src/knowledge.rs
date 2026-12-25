@@ -1669,6 +1669,7 @@ pub const PROBES: &[&str] = &[
     "is_dir",
     "is_symlink",
     "canonicalize",
+    "realpath",
     "metadata",
     "symlink_metadata",
     "existsSync",
@@ -1722,8 +1723,8 @@ pub const RUST_FS_WRITES: &[&str] = &[
 pub const RUST_MESSAGES: &[&str] = &["expect", "expect_err", "context"];
 pub const RUST_PATH_READS: &[&str] = &["exists", "try_exists", "is_file", "is_dir", "read_dir", "canonicalize", "symlink_metadata"];
 pub const RUST_FILE_TREES: &[&str] = &["walkdir", "WalkDir", "ignore", "glob", "notify", "git2", "gix"];
-/// A crate's type whose function opens the file at the path it is handed first, and which way:
-/// csv's readers and writers, plotters' image backends.
+/// A crate's type, or the crate itself, whose function goes to the file at the path it is handed first, and which way:
+/// csv's readers and writers, plotters' image backends, and dunce's `std::fs::canonicalize` under its two names.
 pub const RUST_FILE_OPENERS: &[(&str, &str, Dir)] = &[
     ("ReaderBuilder", "from_path", Dir::Read),
     ("Reader", "from_path", Dir::Read),
@@ -1731,6 +1732,8 @@ pub const RUST_FILE_OPENERS: &[(&str, &str, Dir)] = &[
     ("Writer", "from_path", Dir::Write),
     ("BitMapBackend", "new", Dir::Write),
     ("SVGBackend", "new", Dir::Write),
+    ("dunce", "canonicalize", Dir::Read),
+    ("dunce", "realpath", Dir::Read),
 ];
 pub const RUST_COMMAND: &str = "Command";
 pub const RUST_SCREEN_MACROS: &[&str] = &["println", "print", "eprintln", "eprint"];
@@ -2330,6 +2333,9 @@ pub const RUST_PATH_FUNCTIONS: &[(&str, &str, PathFn)] = &[
     // `..` taken out (`a/./b/../c` is `a/c`): the same place, written another way
     ("path", "absolute", PathFn::Same),
     ("fs", "canonicalize", PathFn::Same),
+    ("dunce", "canonicalize", PathFn::Same),
+    ("dunce", "realpath", PathFn::Same),
+    ("dunce", "simplified", PathFn::Same),
     ("path_clean", "clean", PathFn::Same),
     ("env", "current_dir", PathFn::Here),
     ("env", "home_dir", PathFn::Home),

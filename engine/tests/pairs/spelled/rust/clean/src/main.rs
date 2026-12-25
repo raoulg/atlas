@@ -1,6 +1,7 @@
 //! A note kept in a folder the caller names however it likes (`./data/../notes`), and shown again.
 //! The folder is written once by the libraries that say what they do to a path: made absolute by
-//! the standard library, its `.` and `..` taken out by `path-clean`.
+//! the standard library, its `.` and `..` taken out by `path-clean`. Where the note is shown from is resolved by
+//! `dunce`, which writes it on Windows as other paths are written.
 
 use std::fs;
 use std::io;
@@ -18,7 +19,7 @@ fn save(dir: &Path, text: &str) -> io::Result<()> {
 }
 
 fn show() -> io::Result<String> {
-    fs::read_to_string("notes/note.txt")
+    fs::read_to_string(dunce::canonicalize("notes")?.join("note.txt"))
 }
 
 fn main() -> io::Result<()> {

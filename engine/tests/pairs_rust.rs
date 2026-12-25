@@ -1308,14 +1308,14 @@ fn places_a_path_a_type_builds_is_the_path_written_out() {
 
 /// The spelled pair, `spelled/rust`: a note kept in a folder the caller names however it likes
 /// (`./data/../notes`), and shown again from `notes/note.txt`. The clean side writes the folder once
-/// with the libraries that say what they do to a path (`std::path::absolute`, `path_clean::clean`);
-/// the shortcut takes its `.` and `..` out in a loop of its own.
+/// with the libraries that say what they do to a path (`std::path::absolute`, `path_clean::clean`), and shows the note from
+/// the folder as the file system resolves it (`dunce::canonicalize`); the shortcut takes its `.` and `..` out in a loop of its own.
 fn spelled(side: &str) -> Graph {
     analyze(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/spelled/rust").join(side), &Options::default()).unwrap()
 }
 
 /// A term written out in full is the place itself, however the code spells it (`docs/reference/mathematics.md`,
-/// "Paths as terms"): a path a library makes absolute or writes without its `.` and `..` is the place its term names,
+/// "Paths as terms"): a path a library makes absolute, resolves or writes without its `.` and `..` is the place its term names,
 /// so the note `save` writes is the note `show` reads, one place. A loop of the program's own is not evaluated: what
 /// it gives is not said, the gap the code leaves, and no place `save` writes is the one `show` reads.
 #[test]
@@ -1326,6 +1326,30 @@ fn places_a_path_written_another_way_is_the_same_place() {
     assert_eq!(places(&c, "notes.save", "disk_write"), places(&c, "notes.show", "disk_read"));
     let (saved, shown) = (places(&s, "notes.save", "disk_write"), places(&s, "notes.show", "disk_read"));
     assert!(!saved.is_empty() && saved.iter().all(|p| !shown.contains(p)), "{saved:?} {shown:?}");
+}
+
+/// A crate's function that does what one of std's does is that one: a folder resolved by `dunce::canonicalize`, or by its other
+/// name `realpath`, is looked at on the disk where `std::fs::canonicalize` looks, and the note in it is the same place. What
+/// only writes a path another way (`dunce::simplified`) names the same place and touches nothing itself.
+#[test]
+fn places_a_folder_a_crate_resolves_is_the_one_std_resolves() {
+    let resolved = |by: &str| {
+        let main = format!(
+            "use std::path::{{Path, PathBuf}};\n\nfn lies(dir: &Path) -> std::io::Result<PathBuf> {{\n    {by}\n}}\n\n\
+             fn show(dir: &Path) -> std::io::Result<String> {{\n    std::fs::read_to_string(lies(dir)?.join(\"note.txt\"))\n}}\n\n\
+             fn main() -> std::io::Result<()> {{\n    println!(\"{{}}\", show(Path::new(\"notes\"))?);\n    Ok(())\n}}\n"
+        );
+        let g = common::pair_with("spelled/rust", "clean", &[("src/main.rs", main)]);
+        let read = |t: &&Touch| (t.place().id, format!("{:?}", atlas_engine::effects::fs_op(&t.op)));
+        let places = |f: &str| -> BTreeSet<(String, String)> { touches(&g, f, "disk_read").iter().map(read).collect() };
+        (places("notes.lies"), places("notes.show"))
+    };
+    let std = resolved("std::fs::canonicalize(dir)");
+    assert!(!std.0.is_empty() && !std.1.is_empty(), "{std:?}");
+    for by in ["dunce::canonicalize(dir)", "dunce::realpath(dir)"] {
+        assert_eq!(resolved(by), std, "{by}");
+    }
+    assert_eq!(resolved("Ok(dunce::simplified(dir).to_path_buf())"), (BTreeSet::new(), std.1));
 }
 
 /// The kept pair, `kept/rust`: a note kept in a file in the folder `where.txt` names, read, and
