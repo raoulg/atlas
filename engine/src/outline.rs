@@ -141,8 +141,8 @@ pub struct Outline {
     /// in one layer. The rest of the program is in none.
     pub layers: Vec<Vec<String>>,
     pub cycles: Vec<Cycle>,
-    /// The way on: of the blocks that hold blocks, the one that holds the most, as `Hierarchy::inside` takes it. None where no
-    /// block holds any.
+    /// The way on: of the blocks that hold blocks and are not the place itself, the one that holds the most, as `Hierarchy::inside`
+    /// takes it. A package's own module is a block of the place it is, opened. None where no other block holds any.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<String>,
 }
@@ -711,7 +711,7 @@ impl Outline {
             without: lacks,
             unknown: asked.groups.unknown.clone(),
             elsewhere: program.elsewhere(asked),
-            next: most.iter().find_map(|(_, b)| program.way_into(b)),
+            next: most.iter().filter(|(_, b)| program.id(b).as_ref() != Some(&asked.of)).find_map(|(_, b)| program.way_into(b)),
             blocks: order.iter().map(|b| outlined(*b)).collect(),
             lines: lines
                 .iter()
@@ -938,10 +938,7 @@ impl Outline {
     /// where the groups stand that are no block here.
     fn beside_the_blocks(&self) -> Vec<String> {
         let without = Some(without(&self.without, GLANCE, ("Without ", "."))).filter(|said| !said.is_empty());
-        let unknown = self.unknown.iter().map(|u| match u.several.len() {
-            0 => format!("No block, class or function goes by `{}`, which the group {} names.", u.id, u.group),
-            n => format!("`{}`, which the group {} names, is the name of {n} of them: {}.", u.id, u.group, listed(&u.several)),
-        });
+        let unknown = self.unknown.iter().map(Unknown::said);
         let elsewhere = self.elsewhere.iter().map(|e| {
             let (s, stands) = if e.groups.len() > 1 { ("s", "stand") } else { ("", "stands") };
             let (groups, opens) = (format!("group{s} {}", listed(&e.groups)), together(&format!("`--of {}` opens", word(&e.of))));
@@ -1164,6 +1161,8 @@ pub struct Hierarchy<'g> {
     places: Folders<'g>,
     /// The modules of the program's own, each with its part.
     modules: Vec<(&'g Node, String)>,
+    /// What stands in each of these, the module itself first, in the order of the graph.
+    code: HashMap<&'g str, Vec<&'g Node>>,
     /// What a use starts or ends in, each with whether one of no test does.
     ends: HashMap<&'g str, bool>,
     /// The packages whose own module holds no code and is an end of a use.
@@ -1217,8 +1216,12 @@ impl<'g> Hierarchy<'g> {
         let bare = bare.map(|(module, _)| *module).collect();
         let first = units.tops.first().map_or("", |(part, _)| part.as_str());
         let part = |n: &Node| if n.part.is_empty() { first.to_string() } else { n.part.clone() };
-        let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| (n, part(n))).collect();
-        Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, ends, bare }
+        let modules: Vec<_> = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| (n, part(n))).collect();
+        let mut code: HashMap<&str, Vec<&Node>> = modules.iter().map(|(n, _)| (n.id.as_str(), vec![*n])).collect();
+        for n in g.nodes.iter().filter(|n| n.kind != NodeKind::Module && !n.library) {
+            code.entry(&n.module).and_modify(|held| held.push(n));
+        }
+        Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare }
     }
 
     /// The blocks `held` of the place `of`, `rest` around them.
@@ -1325,16 +1328,16 @@ impl<'g> Hierarchy<'g> {
 
     /// The classes and functions written in the module `module`, in its order, each with what is written in it.
     fn defined<'a>(&'a self, module: &'a str) -> impl Iterator<Item = &'g Node> + 'a {
-        let own = move |n: &&Node| !n.library && n.module == module;
-        self.g.nodes.iter().filter(own).filter(|n| self.tree.within(&n.id, module) == [n.id.as_str()])
+        let code = self.code.get(module).into_iter().flatten().copied();
+        code.filter(move |n| self.tree.within(&n.id, module) == [n.id.as_str()])
     }
 
     /// Whether the own code `x$` of a module is a block beside the classes and functions in it: where it holds something, or holds all there
     /// is, since the module holds none of these.
     fn stands_beside(&self, id: &str, tests: bool) -> bool {
         let module = id.trim_end_matches('$');
-        let own = |n: &&Node| (n.id == module || n.module == module) && self.tree.piece(n).1.is_none();
-        self.g.nodes.iter().filter(own).any(|n| self.does(n, tests)) || self.defined(module).next().is_none()
+        let mut code = self.code.get(module).into_iter().flatten();
+        code.any(|n| self.tree.piece(n).1.is_none() && self.does(n, tests)) || self.defined(module).next().is_none()
     }
 
     /// Whether groups took all of the block `id`: no code that does something stands in it.
@@ -1653,9 +1656,9 @@ impl<'g> Hierarchy<'g> {
         own(modules.filter(|id| !id.starts_with(PART) && goes_by(id) && is_block(id)).collect())
     }
 
-    /// Of `ids`, which go by one name, the one that stands furthest out, where there is one.
+    /// Of `ids`, which go by one name, the one that stands furthest out, where there is one: the one whose id has the fewest names.
     fn outermost_of(&self, ids: Vec<String>) -> Vec<String> {
-        let depth = |id: &String| self.tree.written(id).len();
+        let depth = |id: &String| std::iter::successors(Some(id.as_str()), |id| above(id)).count();
         let least = ids.iter().map(depth).min();
         match ids.iter().filter(|id| Some(depth(id)) == least).collect::<Vec<_>>().as_slice() {
             [one] => vec![one.to_string()],

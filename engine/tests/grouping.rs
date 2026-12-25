@@ -56,20 +56,20 @@ fn manifest(language: &str) -> Files {
     files.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect()
 }
 
-/// A package whose own module holds a class and functions that use one another, beside a module that uses them and is used.
+/// A package whose own module holds a class, functions that use one another and a constant, beside a module that uses them and is used.
 fn own_module(language: &str) -> Graph {
     let (own, beside) = match language {
         "python" => (
-            "class Till:\n    def add(self, x: int) -> int:\n        return price(x)\n\n\ndef price(x: int) -> int:\n    return 2 * x\n\n\ndef total(x: int) -> int:\n    from pack.stock import count\n\n    return Till().add(x) + price(x) + count(x)\n",
-            "from pack import Till, price\n\n\ndef count(x: int) -> int:\n    return price(x)\n\n\ndef sold(x: int) -> int:\n    return Till().add(x)\n",
+            "RATE = 2\n\n\nclass Till:\n    def add(self, x: int) -> int:\n        return price(x)\n\n\ndef price(x: int) -> int:\n    return 2 * x\n\n\ndef total(x: int) -> int:\n    from pack.stock import count\n\n    return Till().add(x) + price(x) + count(x)\n",
+            "from pack import RATE, Till, price\n\n\ndef count(x: int) -> int:\n    return RATE * price(x)\n\n\ndef sold(x: int) -> int:\n    return Till().add(x)\n",
         ),
         "rust" => (
-            "pub mod stock;\n\npub struct Till;\n\nimpl Till {\n    pub fn add(&self, x: i32) -> i32 {\n        price(x)\n    }\n}\n\npub fn price(x: i32) -> i32 {\n    2 * x\n}\n\npub fn total(x: i32) -> i32 {\n    Till.add(x) + price(x) + stock::count(x)\n}\n",
-            "use crate::{price, Till};\n\npub fn count(x: i32) -> i32 {\n    price(x)\n}\n\npub fn sold(till: &Till, x: i32) -> i32 {\n    till.add(x)\n}\n",
+            "pub mod stock;\n\npub const RATE: i32 = 2;\n\npub struct Till;\n\nimpl Till {\n    pub fn add(&self, x: i32) -> i32 {\n        price(x)\n    }\n}\n\npub fn price(x: i32) -> i32 {\n    2 * x\n}\n\npub fn total(x: i32) -> i32 {\n    Till.add(x) + price(x) + stock::count(x)\n}\n",
+            "use crate::{price, Till, RATE};\n\npub fn count(x: i32) -> i32 {\n    RATE * price(x)\n}\n\npub fn sold(till: &Till, x: i32) -> i32 {\n    till.add(x)\n}\n",
         ),
         _ => (
-            "import { count } from \"./stock.js\";\n\nexport class Till {\n  add(x: number): number {\n    return price(x);\n  }\n}\n\nexport function price(x: number): number {\n  return 2 * x;\n}\n\nexport function total(x: number): number {\n  return new Till().add(x) + price(x) + count(x);\n}\n",
-            "import { price, Till } from \"./index.js\";\n\nexport function count(x: number): number {\n  return price(x);\n}\n\nexport function sold(x: number): number {\n  return new Till().add(x);\n}\n",
+            "import { count } from \"./stock.js\";\n\nexport const RATE = 2;\n\nexport class Till {\n  add(x: number): number {\n    return price(x);\n  }\n}\n\nexport function price(x: number): number {\n  return 2 * x;\n}\n\nexport function total(x: number): number {\n  return new Till().add(x) + price(x) + count(x);\n}\n",
+            "import { price, RATE, Till } from \"./index.js\";\n\nexport function count(x: number): number {\n  return RATE * price(x);\n}\n\nexport function sold(x: number): number {\n  return new Till().add(x);\n}\n",
         ),
     };
     let (at, to) = match language {
@@ -1208,6 +1208,43 @@ fn a_name_means_the_outermost_of_its_blocks() {
     let h = Hierarchy::of(&g);
     assert_eq!(h.inside("study"), h.inside("pack.study"));
     assert!(h.inside("page").expect_err("two blocks").contains("pack.shop.page"));
+    // what a package writes in its own module is a name of the package, and stands further out than what a module of it writes
+    for language in ["python", "rust", "typescript"] {
+        let g = twice(language);
+        let h = grouped(&g, &one("Runs", &["Config"]));
+        let level = h.levels().into_iter().find(|l| l.of() == "Runs").expect("the group has a level");
+        assert_eq!(level.blocks().iter().flat_map(|b| b.holds.clone()).collect::<Vec<_>>(), ["pack.Config"], "{language}");
+        // of two that stand as far out none is meant, and it is said that they are two
+        let why = Hierarchy::grouped(&g, &one("Runs", &["load"])).err().expect("two functions go by the name");
+        assert!(
+            ["`load`", "Runs", "2 of them", "pack.web.load", "pack.shop.load"].iter().all(|word| why.contains(word)),
+            "{language}: {why}"
+        );
+        assert!(!why.contains("No block"), "{language}: {why}");
+    }
+}
+
+/// A package that writes a class in its own module, with two modules that each write a class of that name and a function of one other.
+fn twice(language: &str) -> Graph {
+    let (own, module, at): (&str, &str, [&str; 3]) = match language {
+        "python" => (
+            "class Config:\n    def told(self) -> int:\n        return 1\n",
+            "class Config:\n    def told(self) -> int:\n        return 2\n\n\ndef load() -> Config:\n    return Config()\n",
+            ["pack/__init__.py", "pack/web.py", "pack/shop.py"],
+        ),
+        "rust" => (
+            "pub mod shop;\npub mod web;\n\npub struct Config;\n\nimpl Config {\n    pub fn told(&self) -> i32 {\n        1\n    }\n}\n",
+            "pub struct Config;\n\nimpl Config {\n    pub fn told(&self) -> i32 {\n        2\n    }\n}\n\npub fn load() -> Config {\n    Config\n}\n",
+            ["src/lib.rs", "src/web.rs", "src/shop.rs"],
+        ),
+        _ => (
+            "export class Config {\n  told(): number {\n    return 1;\n  }\n}\n",
+            "export class Config {\n  told(): number {\n    return 2;\n  }\n}\n\nexport function load(): Config {\n  return new Config();\n}\n",
+            ["src/index.ts", "src/web.ts", "src/shop.ts"],
+        ),
+    };
+    let files = at.map(|file| (file.to_string(), if file == at[0] { own } else { module }.to_string()));
+    written(&manifest(language).into_iter().chain(files).collect())
 }
 
 // ---------- a proposal, and the code that carries it out ----------

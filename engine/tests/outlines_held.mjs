@@ -58,7 +58,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
   }
   if (views.length) saying(M, name, views, data);
   for (const view of besides) if (view.beside) keeping(M, name, view);
-  naming(M, name);
+  naming(M, name, data);
   signing(M, name, data);
   for (const view of views) named(M, name, () => start(view));
   start({});
@@ -178,10 +178,12 @@ function telling(M, O, at) {
   if (/use one another/.test(said) !== !!rounds) wrong(`${rounds} blocks use one another round`);
   if (/else /.test(said) !== (!!rounds && /each uses only/.test(said))) wrong(`${rounds} blocks use one another round`);
   if (/follows no use/.test(said) !== (inner.length > 1 && !(beside ? [place] : orders).some(F => F.lines))) wrong(`there are ${orders.map(F => F.lines)} lines`);
-  // a block that is shown without what it holds, since that is a block of its own, says so
+  // a block that is shown without what it holds, since that is a block of its own, says so; the own code of a package's module does not
+  // where that module is what is opened, since there it stands beside what is written in the module and holds none of it
   const inside = (k, b) => k !== b && (M.withinOutline(b).has(k) || M.codeOf(b).some(h => M.idStandsIn(k, h))), top = O.frames.get("").names, without = M.outlineSays(O).filter(t => / is shown without /.test(t));
+  const isOpened = b => b.endsWith("$") && M.V.focus.size < 2 && !!CUT.inside[b]?.includes(b) && O.place.blocks.every(k => CUT.inside[b].includes(k));
   for (const b of O.place.blocks) {
-    const apart = O.place.blocks.filter(k => inside(k, b)), out = apart.filter(k => !apart.some(a => inside(k, a))), told = without.filter(t => t.startsWith(`${top.get(b)} is shown without `));
+    const apart = isOpened(b) ? [] : O.place.blocks.filter(k => inside(k, b)), out = apart.filter(k => !apart.some(a => inside(k, a))), told = without.filter(t => t.startsWith(`${top.get(b)} is shown without `));
     if (told.length !== (out.length ? 1 : 0) || (out.length && !(out.length > 2 ? told[0].includes(` and ${out.length - 2} more,`) : out.every(k => told[0].includes(top.get(k)))))) say("order", `${at}: ${out} of ${b} stand apart, and it says ${JSON.stringify(without)}`);
   }
   // how open a card says a block is, is how open the block is; and a block the others use never reads as one they do not
@@ -218,7 +220,13 @@ function telling(M, O, at) {
     if (!same([uses.length, usedBy.length], ["from", "to"].map(end => O.lines.filter(l => l[end] === k).length)) || uses.some(l => l.from !== k) || usedBy.some(l => l.to !== k)) say("panel", `${at}: the lines of ${k}`);
     if ([uses, usedBy].some(ls => ls.some((l, i) => i && l.uses > ls[i - 1].uses))) say("panel", `${at}: a thin line of ${k} stands before a thick one`);
   }
-  for (const b of inner) for (const h of b.holds) if (M.outlineHome(O, h.replace(/\$$/, "")) !== b.key && !(h.endsWith("$") || O.frames.size > 1)) say("panel", `${at}: ${h} is looked for in ${M.outlineHome(O, h)}`);
+  // a piece of the code is looked for in the block it stands in, and where that is not drawn in the innermost opened one around it; a
+  // module as the piece that is its own code
+  const boxes = new Map([...[...O.frames.values()].filter(F => F.key).flatMap(F => M.codeOf(F.id).map(h => [h, F.key])), ...inner.flatMap(b => b.holds.map(h => [h, b.key]))]);
+  for (const p of CUT.pieces) {
+    const is = p.frames.map(f => boxes.get(f)).find(Boolean) ?? null, home = M.outlineHome(O, p.id.replace(/\$$/, ""));
+    if (home !== is) say("panel", `${at}: ${p.id} is looked for in ${home} and stands in ${is}`);
+  }
 }
 // The rows the blocks of a frame stand in say of each that it uses only what stands below it, however narrow the window
 function standing(M, O, at) {
@@ -297,9 +305,12 @@ function keeping({V, CUT, blockAsked, viewData, drawnData, takeView, viewSaid, a
 
 // A name asked for is one block: a part, a package, a module, a class, and a package the picture passes through, which is what stands in
 // it. So a view of as many names has at most as many columns, and as many where no two hold the same code
-function naming({V, CUT, UNITS, blockAsked, blockFrom, blockNames, askedAs, outlinePlace, codeOf, takeView}, name) {
+function naming({V, CUT, UNITS, blockAsked, blockFrom, blockNames, askedAs, outlinePlace, codeOf, takeView}, name, data) {
+  const modules = new Set(data.nodes.filter(n => n.kind === "module").map(n => n.id));
   const tops = UNITS.tops.flatMap(([, units]) => units), around = tops.flatMap(id => { const steps = id.replace(/\$$/, "").split("."); return steps.map((_, i) => steps.slice(0, i + 1).join(".")); });
   const names = [...new Set([...around, ...(Object.keys(CUT.parts).length ? UNITS.tops.map(([part]) => part) : []), ...Object.keys(CUT.parts), ...blockNames().map(b => askedAs(b.id))])].sort();
+  // a module's own code is a block by its name where it is one, and is the module where it is none
+  for (const m of new Set(Object.values(CUT.inside).flat().filter(id => modules.has(id)))) for (const n of [m, `${m}$`]) if (blockAsked(n) !== (CUT.known.has(n) ? n : m)) say("names", `${name}: ${n} is asked for, and it is ${blockAsked(n)}`);
   const none = names.filter(n => !blockAsked(n) || !CUT.known.has(blockAsked(n)));
   if (none.length) say("names", `${name}: ${none} name no block`);
   const sets = [names.slice(0, 12), ...names.flatMap((n, i) => [[n, names[(i + 1) % names.length]], [n, names[(i * 7 + 3) % names.length], names[(i * 5 + 1) % names.length]]])];

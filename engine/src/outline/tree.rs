@@ -8,6 +8,7 @@ use std::rc::Rc;
 use serde::Serialize;
 
 use super::grouping::{Group, Grouping, Held};
+use super::listed;
 use crate::model::{self, Graph, Node, NodeKind};
 
 // ---------- the ids of blocks ----------
@@ -64,6 +65,16 @@ pub struct Unknown {
     pub several: Vec<String>,
 }
 
+impl Unknown {
+    pub(super) fn said(&self) -> String {
+        let Unknown { id, group, several } = self;
+        match several.len() {
+            0 => format!("No block, class or function goes by `{id}`, which the group {group} names."),
+            n => format!("`{id}`, which the group {group} names, is the name of {n} of them: {}.", listed(several)),
+        }
+    }
+}
+
 /// What a grouping changes of the tree the code is: nothing where none is given.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Groups {
@@ -87,11 +98,9 @@ impl Groups {
         out.unknown.sort();
         out.empty.sort();
         if out.holds.is_empty() {
-            let gone: Vec<String> = out.unknown.iter().map(|u| format!("`{}` (`{}`)", u.id, u.group)).collect();
-            let gone = if gone.is_empty() { "it holds none".into() } else { format!("none goes by {}", gone.join(", ")) };
-            return Err(format!(
-                "Nothing is left of the grouping. It is to hold blocks, classes and functions of the program, and {gone}."
-            ));
+            let gone: Vec<String> = out.unknown.iter().map(Unknown::said).collect();
+            let gone = if gone.is_empty() { "It names none.".into() } else { gone.join(" ") };
+            return Err(format!("Nothing is left of the grouping, which is to hold blocks, classes and functions of the program. {gone}"));
         }
         Ok(out)
     }

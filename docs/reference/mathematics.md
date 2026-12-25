@@ -2120,6 +2120,9 @@ function. A piece stands in the innermost of these that a group names, as it sta
 function is the smallest of them. A method stays with its class, since a class is the arrow it carries (Currying), and a variant
 with its sum. A constant stays with its module. A name an
 outline prints says as much as an id: of several blocks of one name the one that stands furthest out is meant, where there is one.
+How far out one stands is how many names its id has. A function stands in its module and the module in its package, and a
+package's own module is the package: what that writes (`shop.Config`) is a name of the package, as its modules are, and stands
+further out than what one of these writes (`shop.web.Config`).
 
 The own code of a module, `x$`, stands in the module beside its classes and functions (Outline). So a group that names it
 leaves these in the module. The own module of a package that holds others is a block of the package's level with all that is
@@ -2181,7 +2184,9 @@ a block offers the rest of the program what it offers closed, each name by the o
 The names stand in one order, for whoever reads them, as text or in the picture: by how often they are used; among those used
 equally often, by how much a use of them says, what is called, built or extended first, then a type that is taken, given or
 held, then what only an import names (`cells` before `BLUE`); and then by name. A link is told by the use that says most in
-the same sense.
+the same sense. Of uses that say as much it is the first, by the modules and the classes they stand in, a module's functions with
+its own code, and then as the code has them: what a function is called says nothing of it, so the finer cut changes nothing the
+coarser one says.
 
 The *openness* of a block is how much of it the interface lets through: of the functions the block holds, those another
 block runs, by a call or by building a class, which runs the initializer that fills in the value, the class's own or a
@@ -2255,7 +2260,8 @@ every use. So the own module of a package that holds no code is a block of the o
 of the flowchart. Each reads the name of a package as those of its own blocks that stand in it, and the folder of the package as
 its name. A place goes over by its name, which the view keeps whichever of the two is drawn. The flowchart reads the name as the
 smallest set of its blocks that holds it: a package's own module without a box is the package around it, which also stands for its
-blocks beside it in the focus, a class of one function is that function (Currying), and every other name is itself. The way back needs no inverse, since the name was kept: the outline
+blocks beside it in the focus, a class of one function is that function (Currying), and every other name is itself. The outline reads a name of no block alike: the own code
+of a module (`orders$`), where nothing of it is left beside the classes and functions, is the module. The way back needs no inverse, since the name was kept: the outline
 is of the same block. Going over loses the block from sight and never from the view, and the flowchart says in its title what it
 draws.
 

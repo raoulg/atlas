@@ -981,11 +981,7 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
             }
             let value = via.filter(|_| kind == EdgeKind::Imports).map(|v| format!("{dst}.{v}"));
             let class = g.node(&dst).and_then(|n| n.cls.clone()).filter(|c| home(g, blocks, c) == Some(to));
-            let rank = match kind {
-                EdgeKind::Imports => 2,
-                EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
-                _ => 0,
-            };
+            let rank = rank(kind);
             let most = ranks.entry((value.or(class).unwrap_or(dst), from)).or_insert(rank);
             *most = rank.min(*most);
         }
@@ -1039,6 +1035,16 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
         }
         Ok(())
     });
+}
+
+/// How little a use says: what is called, built or extended says most, then a type that is taken, given or held, then what only an
+/// import names.
+fn rank(kind: EdgeKind) -> u8 {
+    match kind {
+        EdgeKind::Imports => 2,
+        EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
+        _ => 0,
+    }
 }
 
 /// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
@@ -1342,7 +1348,7 @@ fn opening_a_block_gives_finer_ones() {
 }
 
 /// The way on opens the block that holds the most functions of those that hold blocks, and there is none only where no block holds
-/// any.
+/// any. It goes further in: the place itself, which a package's own module has among its blocks when it is opened, is no way on.
 #[test]
 fn the_way_on_opens_the_block_that_holds_the_most() {
     let ways = std::sync::atomic::AtomicUsize::new(0);
@@ -1354,7 +1360,9 @@ fn the_way_on_opens_the_block_that_holds_the_most() {
             [one] => Some(one.clone()),
             _ => g.parts.iter().map(|p| &p.id).find(|id| **id == b.name).map(|id| format!("part:{id}")),
         };
-        let most = o.blocks.iter().filter(|b| !b.rest && whole(b).is_some_and(|id| several(&id))).map(|b| b.open.of).max();
+        let further = |id: &String| h.inside(id).is_ok_and(|inside| inside.of() != blocks.of() || inside.blocks() != blocks.blocks());
+        let on = |b: &&Outlined| !b.rest && whole(b).is_some_and(|id| several(&id) && further(&id));
+        let most = o.blocks.iter().filter(on).map(|b| b.open.of).max();
         let Some(next) = &o.next else {
             return most.map_or(Ok(()), |of| Err(format!("no way on, where a block of {of} functions holds blocks")));
         };
@@ -1362,7 +1370,7 @@ fn the_way_on_opens_the_block_that_holds_the_most() {
         let opened = h.inside(next).map_err(|why| format!("`{next}` opens nothing: {why}"))?;
         let from = o.blocks.iter().find(|b| Some(b.open.of) == most && b.name == *next || whole(b).as_deref() == Some(next));
         match from {
-            Some(b) if several(next) && Some(b.open.of) == most && !opened.blocks().is_empty() => Ok(()),
+            Some(b) if several(next) && Some(b.open.of) == most && !opened.blocks().is_empty() && further(next) => Ok(()),
             _ => Err(format!("`{next}` is not the block that holds the most of {:?}", names_of(&o.blocks))),
         }
     });
@@ -1518,7 +1526,9 @@ fn a_class_holds_no_blocks() {
 
 /// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the other. An
 /// import tells it only where nothing but imports cross. The file, from the folder that holds the program, and the line are where the using
-/// code stands. The links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles
+/// code stands. Of the uses that say as much it is the first of the cut by classes, in which a module's functions are of its own code: so the
+/// outline inside a module, folded back, tells its lines by the uses the module does, and a finer cut changes nothing a coarser one says.
+/// The links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles
 /// have a tie for the thinnest, and how many links only imports cross.
 fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usize), String> {
     let (mut ties, mut imports) = (0, 0);
@@ -1530,6 +1540,15 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
                 .filter(|(a, b, ..)| home(g, blocks, a) == Some(&l.from) && home(g, blocks, b) == Some(&l.to))
                 .collect();
             let only_imports = crossing.iter().all(|u| u.2 == EdgeKind::Imports);
+            // the pieces of the cut by classes, a module's own code before its classes
+            let piece = |id: &str| {
+                let n = g.node(id).unwrap();
+                let class = |d: &&Node| d.kind == NodeKind::Class && d.module == n.module && !d.library;
+                let below = |d: &&Node| n.id == d.id || n.id.strip_prefix(&d.id).is_some_and(|rest| rest.starts_with(['.', ':']));
+                let module = if n.kind == NodeKind::Module { &n.id } else { &n.module };
+                (module.clone(), g.nodes.iter().filter(class).filter(below).map(|d| d.id.clone()).max_by_key(String::len))
+            };
+            let first = crossing.iter().min_by_key(|u| (rank(u.2), piece(&u.0), piece(&u.1)));
             imports += usize::from(only_imports);
             let tells = |(src, dst, kind, via): &Use| {
                 let (user, used) = (g.node(src).unwrap(), g.node(dst).unwrap());
@@ -1552,6 +1571,9 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
             };
             if l.uses != crossing.len() || !crossing.iter().any(tells) {
                 return Err(format!("{l:?} is told by none of {crossing:?}"));
+            }
+            if !first.is_some_and(tells) {
+                return Err(format!("{l:?} is not told by {first:?}, the first of {crossing:?}"));
             }
         }
         let fewest = c.links.iter().map(|l| l.uses).min();

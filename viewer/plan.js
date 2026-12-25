@@ -4102,8 +4102,8 @@ const orderSaid = O => {
   return [linked(place) ? "" : NO_USE.columns, said && order ? `${said}; else ${order}` : said || order].filter(Boolean).join("; ");
 };
 // Which blocks are shown without all they hold, since some of it is asked for as a block of its own: `metrics` where its class
-// `Repeats` stands beside it
-const withoutSaid = O => O.place.blocks.flatMap(b => {
+// `Repeats` stands beside it. The own code of the module that is opened never held what is written beside it
+const withoutSaid = O => O.place.blocks.filter(b => !O.place.through.includes(b)).flatMap(b => {
   const apart = O.place.blocks.filter(k => standsWithin(k, b)), names = O.frames.get("").names, out = apart.filter(k => !apart.some(a => standsWithin(k, a))).map(k => names.get(k)), one = out.length === 1;
   const listed = out.length > 2 ? `${out.slice(0, 2).join(", ")} and ${out.length - 2} more` : out.join(" and ");
   return out.length ? [`${names.get(b)} is shown without ${listed}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
