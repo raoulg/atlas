@@ -1173,7 +1173,9 @@ fn an_outline_is_the_quotient_of_the_uses() {
 /// Quotients compose: the outline of a coarser set of blocks is the quotient of that of a finer one. Each block of a level is
 /// refined into the blocks inside it, which are all of it: the lines, names and functions of the finer outline, taken together
 /// by the block they refine, are the coarser one's, and none is left out. A name is refined as a block is: a method
-/// that goes by itself where its class stands in another block goes by its class where one block holds both.
+/// that goes by itself where its class stands in another block goes by its class where one block holds both. So the lines of a closed
+/// module are the sum of those of its classes, its functions and its own code, and its outline by its classes and one block for all
+/// else is the image of the one inside it (`of_classes`).
 #[test]
 fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
     let (refined, functions) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
