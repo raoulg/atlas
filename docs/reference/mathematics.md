@@ -1942,20 +1942,25 @@ run, but it says a good deal of it.
    followed: not which line runs first, nor whether a branch is taken, nor what the program has loaded before. Those only say
    which of two files has a name, and an added place has a name only where no other place does.
    - *Which files have the place.* `sys.path` is one list for the whole program, and a program is a file with all it leads to.
-     So a folder a file adds is a place for each file that leads to that file, and for all that those lead to. In such a program
-     the folder it starts in is on the path as well. So each file that leads to such a line gives two places more: its home, and
-     its own folder, where it starts when it is run by its path. A file leads to the files its imports name, and a test to the
-     `conftest.py` of its folder and of those above. A `context.py` imported for its line needs no rule of its own. A place
-     brings uses, uses bring files into the program, and those may add places. Each step only adds, so there is a least set that
-     is closed under them, the same in whatever order one goes (Who makes a path whole: a monotone formula). In that set a name
-     that several places hold leads to each of their files.
+     So a folder a file adds is a place for each file that leads to that file, and for all that those lead to. A file leads to
+     the files its imports name, `context.py` in `from .context import shop` as any other. It leads to what runs before it as
+     well: the `__init__.py` of each package it stands in, and for a test the `conftest.py` of its folder and of those above.
+     The folder a program starts in is no such place: any file may be started, so it says nothing of the files that are loaded
+     from elsewhere. A place brings uses, uses bring files into the program, and those may add places. Each step only adds, so
+     there is a least set that is closed under them, the same in whatever order one goes (Who makes a path whole: a monotone
+     formula). In that set a name that several places hold leads to each of their files.
+   - *A file that has what is taken.* `from transformers import GPT2Model` is not answered by a `transformers` in an added
+     folder that has no `GPT2Model`: Python would stop there with an error, so another is meant, a library that may not be
+     installed. A module has a name where its code defines or imports it or a module below it is called so, and it may have any
+     with a star import, a `__getattr__` or `globals()`.
    - *Two files, no answer.* A program has one package by a name, so all that a file asks for by one first name is asked of one
      place. Where more than one of the places holds a file by those names, the code does not say which without its order. They
      stay open: no answer is better than the wrong file. So a second line can leave open what the first brings.
    - *The folder* is a path the code builds, read as every path is (`python/paths.rs`). A value that may be several folders gives
      them all, and each is a place. A relative one is counted from the file's own folder and from the project's root, whichever
-     has it. One built of what the code does not say (an environment variable, an argument) is no place, nor is one outside the
-     project. Every way to write that a folder goes on the list says one thing (`knowledge::PYTHON_PATH_ADDS`).
+     has it. One built of what the code does not say (an environment variable, an argument, a name that is bound again) is no
+     place, nor is one outside the project, nor any of a value that may be more than Atlas keeps of one. Every way to write that a
+     folder goes on the list says one thing (`knowledge::PYTHON_PATH_ADDS`).
 
    With `insert(0, d)` Python asks `d` before the file's own folder. Where both hold the name, Atlas has the file's own: which
    one a run finds hangs on the order in which the program runs.
@@ -2000,16 +2005,18 @@ with another file, with one that puts its home first and no other folder. An ans
 import ty finds nothing for, a name the search path holds is the project's still, so what the file calls by it is known,
 though not what it gives. And a file for which every path answers some name with another file is read without its types.
 
-The places a file has because of the code (5) stand above the project for ty, in one folder: what they hold between
-them, without a name that two of them have. ty looks last in the folders above the importing file, so nothing that
-stands there takes the place of what the file finds without it, and files share a path whatever their places hold. A
-lesson more that puts a folder of its own on the path, with the module names every lesson has, asks for no path more.
-The one thing such a folder can hide is a portion: a package with an `__init__.py` goes before a folder of its name that
-has none, wherever the two stand. A file from which it takes an answer is read without it.
+The places a file has because of the code (5) stand after all others on the path ty reads it with, the libraries among them,
+as the folders do that its environment names. Only what ty finds above the file, off the path, it asks for later still: a
+file that has a name from there which a place holds too is read with the folders above it before its places. Files share a
+path with the places of them all where none of those answers a name for another file, and otherwise a file has one with its
+own. For ty each path is a program by itself, which infers again what its files reach, the types of the libraries among
+it: lessons that each put a folder on the path with the module names every lesson has cost one such reading each. A place
+may also answer what the rule leaves open: a name that two places hold, or one that the file it holds has not. No path says
+what the rule says then, and the file is read without the places: what it calls by a name it takes from there is known,
+though not what that gives.
 **Where.** `python/imports.rs`, the rule, with what the code adds in `Folders::put`; `python/paths.rs`, the folder a
-line writes (`Eval::folders`); `pytypes/beside.rs`, the search paths ty reads with (`TyDb::read_beside`, `TyDb::put`),
-and `pytypes/disk.rs`, the folders above the project (`Held`); `typescript/compiled.rs`, the aliases of a configuration.
-Held in `engine/tests/beside.rs`.
+line writes (`Eval::folders`); `pytypes/beside.rs`, the search paths ty reads with (`TyDb::read_beside`, `TyDb::put`);
+`typescript/compiled.rs`, the aliases of a configuration. Held in `engine/tests/beside.rs`.
 
 ### Uses
 **What.** A relation between the pieces of the program's own code: `a` uses `b` where the code of `a` names `b`.
