@@ -1741,11 +1741,17 @@ fn the_text_and_the_diagram_say_the_outline() {
     on_every_program(|g, blocks| says_the_outline(&Outline::of(g, blocks)));
 }
 
-/// A program of small modules, drawn by its uses: each a call of the function of a module, or an import of a constant of it.
-fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
+/// What a module of a drawn program holds, each with how it calls: two functions, and two classes with a method each, in an order that is not
+/// that of their names.
+const CALLERS: [&str; 4] = ["take", "give", "Zinc.run", "Alum.run"];
+
+/// A program of small modules, drawn by its uses: each a call of the first function of a module by one of the `CALLERS` of another, or an
+/// import of a constant of it.
+fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, Option<usize>)>) -> Graph {
     let module = |i: usize| format!("m{i}");
     let node = |id: String, kind: NodeKind, i: usize| Node {
         name: id.rsplit('.').next().unwrap_or_default().to_string(),
+        cls: if kind == NodeKind::Method { id.rsplit_once('.').map(|(class, _)| class.to_string()) } else { None },
         id,
         kind,
         module: module(i),
@@ -1766,14 +1772,21 @@ fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
         line,
         hands_on: false,
     };
-    let nodes = (0..modules).flat_map(|i| [node(module(i), NodeKind::Module, i), node(format!("m{i}.f{i}"), NodeKind::Function, i)]);
-    let holds = (0..modules).map(|i| line(module(i), format!("m{i}.f{i}"), EdgeKind::Contains, None, None));
-    let uses = uses.iter().filter(|(a, b, _)| a != b && *a.max(b) < modules).map(|&(a, b, call)| {
-        if call {
-            line(format!("m{a}.f{a}"), format!("m{b}.f{b}"), EdgeKind::Calls, None, None)
-        } else {
-            line(module(a), module(b), EdgeKind::Imports, Some(format!("C{b}")), Some(10 * a as u32 + 2))
-        }
+    let holds = |i: usize| {
+        CALLERS.iter().flat_map(move |name| match name.split_once('.') {
+            Some((class, _)) => vec![(format!("m{i}.{class}"), NodeKind::Class), (format!("m{i}.{name}"), NodeKind::Method)],
+            None => vec![(format!("m{i}.{name}"), NodeKind::Function)],
+        })
+    };
+    let nodes = (0..modules)
+        .flat_map(|i| [node(module(i), NodeKind::Module, i)].into_iter().chain(holds(i).map(move |(id, kind)| node(id, kind, i))));
+    let holds = (0..modules).flat_map(|i| holds(i).map(move |(id, _)| line(module(i), id, EdgeKind::Contains, None, None)));
+    // the graph has the uses by who uses, in the order they are written
+    let mut uses: Vec<_> = uses.iter().filter(|(a, b, _)| a != b && *a.max(b) < modules).collect();
+    uses.sort_by_key(|(a, b, by)| (a, by, b));
+    let uses = uses.into_iter().map(|&(a, b, by)| match by {
+        Some(by) => line(format!("m{a}.{}", CALLERS[by]), format!("m{b}.{}", CALLERS[0]), EdgeKind::Calls, None, None),
+        None => line(module(a), module(b), EdgeKind::Imports, Some(format!("C{b}")), Some(10 * a as u32 + 2)),
     });
     Graph {
         root: "subject".into(),
@@ -1785,12 +1798,12 @@ fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
 }
 
 proptest! {
-    /// Of any program, whatever uses what in it and however many blocks it has: each link is told by a use that crosses it, and
-    /// the text and the diagram say what the outline has, a cycle of many links and a set of many blocks too.
+    /// Of any program, whatever uses what in it and however many blocks it has: each link is told by a use that crosses it, the first of
+    /// the cut by classes, and the text and the diagram say what the outline has, a cycle of many links and a set of many blocks too.
     #[test]
     fn a_drawn_program_is_told_and_said(
         modules in 1..22usize,
-        uses in proptest::collection::btree_set((0..6usize, 0..6usize, any::<bool>()), 0..24),
+        uses in proptest::collection::btree_set((0..6usize, 0..6usize, proptest::option::of(0..CALLERS.len())), 0..24),
     ) {
         let g = drawn(modules, &uses);
         let held: Vec<Block> = (0..modules).map(|i| Block { name: format!("m{i}"), holds: vec![format!("m{i}")] }).collect();
