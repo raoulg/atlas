@@ -109,7 +109,7 @@ impl<'a> Eval<'a> {
         let params: Vec<String> =
             scope.map(|d| parameters(d, &m.src, in_class(d)).into_iter().map(|(n, _)| n).collect()).unwrap_or_default();
         let values: Vec<Built> = read.of(At { m, scope, params: &params }, e, 0).iter().flat_map(chosen).collect();
-        let folders = values.iter().filter(|_| values.len() < MAX).map(|b| PathBuf::from(render(&read.whole(b)))).collect();
+        let folders = values.iter().filter(|b| values.len() < MAX && said(b)).map(|b| PathBuf::from(render(&read.whole(b)))).collect();
         (folders, read.missed.into_inner())
     }
 

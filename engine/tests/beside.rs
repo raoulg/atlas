@@ -1943,6 +1943,8 @@ def main() -> None:
         for line in [
             "sys.path.append(os.environ[\"TOOLS\"])\n",
             "sys.path.append(sys.argv[1] + \"/tools\")\n",
+            "import argparse\nparser = argparse.ArgumentParser()\nparser.add_argument(\"--tools\", default=\"tools\")\n\
+             args = parser.parse_args()\nsys.path.append(str(Path(__file__).resolve().parents[1] / args.tools))\n",
             &each("\"tools\", \"a\", \"b\", \"c\", \"other\""),
         ] {
             assert_eq!(program(line), found(&[]), "{line}");
