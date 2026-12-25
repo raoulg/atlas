@@ -1321,14 +1321,13 @@ impl<'g> Hierarchy<'g> {
         self.ends.get(id.trim_end_matches('$')).is_some_and(|own| *own || tests)
     }
 
-    /// Whether groups took all of the block `id`: no class, function or group stands in it, and no module that does something itself or in
+    /// Whether groups took all of the block `id`: no class or function stands in it, and no module that does something itself or in
     /// which a use starts or ends. A module's own code stands beside its classes also where it holds no function, as it does in the code.
     fn is_emptied(&self, id: &str, tests: bool) -> bool {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().all(|id| self.is_emptied(id, tests));
         }
-        let holds = |group: &String| self.tree.stands_in(group, id) && !self.is_emptied(group, tests);
-        if self.tree.taken(id, false).is_empty() || self.tree.groups().any(holds) {
+        if self.tree.taken(id, false).is_empty() {
             return false;
         }
         let does = |n: &Node| !n.touches.is_empty() || !n.sites.is_empty() || n.entry.is_some() || self.is_end(&n.id, tests);
@@ -1353,7 +1352,7 @@ impl<'g> Hierarchy<'g> {
         for id in self.tree.groups().filter(|id| !drawn.contains(id)) {
             let at = self.tree.way(id).get(1).cloned().unwrap_or_default();
             let away = match at {
-                _ if self.is_emptied(id, true) => only(Away::Empty),
+                at if self.is_emptied(id, true) || self.is_emptied(&at, true) => only(Away::Empty),
                 _ if asked.passed.contains(id) => only(Away::Opened),
                 at if !asked.tests && !self.counts(id, false) => (Away::Test, at, opens(id)),
                 at => (Away::There, at.clone(), opens(&at)),
