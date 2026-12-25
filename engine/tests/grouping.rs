@@ -138,7 +138,7 @@ fn graphs() -> &'static [(String, Graph)] {
         let dirs = common::programs(&["outline", "parts", "layers", "folders"].map(|d| pairs.join(d)));
         let read = |dir: PathBuf| {
             let g = analyze_repo(&[dir.clone()], &Options::default()).unwrap_or_else(|e| panic!("reads {}: {e}", dir.display()));
-            (dir.strip_prefix(&pairs).unwrap_or(&dir).to_string_lossy().into_owned(), g)
+            (dir.strip_prefix(&pairs).unwrap_or(&dir).to_string_lossy().replace('\\', "/"), g)
         };
         let mut read: Vec<_> = std::thread::scope(|s| {
             let threads: Vec<_> = dirs.into_iter().map(|dir| s.spawn(move || read(dir))).collect();
