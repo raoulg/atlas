@@ -18,6 +18,7 @@ use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use atlas_engine::flow::{self, Side, Step};
+use atlas_engine::outline::{Hierarchy, Outline};
 use atlas_engine::principles::{check, Finding};
 use atlas_engine::{analyze, Both, EdgeKind, EntryKind, Graph, NodeKind, Options, Touch, World};
 
@@ -4495,4 +4496,31 @@ fn composed_a_call_by_name_runs_on_the_graph_as_drawn_what_it_runs_on_the_graph_
     }
     assert!(asked.contains("heads.library.Mixin.__call__ on heads.library.LibStop"), "the mixin's call is asked on LibStop: {asked:?}");
     assert!(differ.is_empty(), "a call by name runs on the graph as drawn what it runs on the graph as read:\n{}", differ.join("\n"));
+}
+
+/// The pair `onpath`: a shop's `limits` needs the largest order there may be. On the clean side that stands in a package of the
+/// shop, `rules`, which the shop and its tools both import, so the outline has an order: the tools, what they use of the shop,
+/// and the rules below. The shortcut keeps it in a tool and has `limits` put the folder of the tools on `sys.path` to reach it,
+/// while a tool uses `limits`: the two use one another, and the link that makes the round is the one `limits` has to the tool.
+#[test]
+fn onpath_a_folder_the_code_puts_on_the_path_shows_the_round_it_makes() {
+    let at = |side: &str| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/onpath/python").join(side);
+    let side = |s: &str| analyze(&at(s), &Options::default()).expect("the pair parses");
+    let (clean, shortcut) = (side("clean"), side("shortcut"));
+    let outline = |g: &Graph| Outline::of(g, &Hierarchy::of(g).top());
+    let (ordered, round) = (outline(&clean), outline(&shortcut));
+
+    // the same use on both sides, of what `limits` imports, and the same use of `limits` by a tool
+    assert!(edge(&clean, "shop.store.limits.allowed", "shop.rules.order.most", EdgeKind::Calls));
+    assert!(edge(&shortcut, "shop.store.limits.allowed", "tools.check_order.most", EdgeKind::Calls));
+    assert!([&clean, &shortcut].iter().all(|g| edge(g, "tools.report.main", "shop.store.limits.allowed", EdgeKind::Calls)));
+
+    assert!(ordered.cycles.is_empty(), "the clean side has an order: {:?}", ordered.cycles);
+    let layer = |name: &str| ordered.layers.iter().position(|l| l.iter().any(|b| b == name)).unwrap_or_else(|| panic!("{name} is a block"));
+    assert!(layer("tools") < layer("store") && layer("store") < layer("rules"), "{:?}", ordered.layers);
+
+    let [cycle] = round.cycles.as_slice() else { panic!("the shortcut has one round: {:?}", round.cycles) };
+    assert_eq!(cycle.blocks, ["limits", "tools"]);
+    let link = round.lines.iter().find(|l| l.from == "limits" && l.to == "tools").expect("the link that makes the round is a line");
+    assert_eq!(link.names.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["tools.check_order.most"]);
 }
