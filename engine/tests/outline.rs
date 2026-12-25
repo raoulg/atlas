@@ -339,7 +339,8 @@ impl Doors {
         let clean = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs").join(&pair).join("clean");
         let mut files = vec![(self.tariff.0, format!("{}{body}", self.tariff.1))];
         for (file, edits) in self.past.iter().filter(|_| past) {
-            let text = std::fs::read_to_string(clean.join(file)).expect("reads a file of the pair");
+            // git may lay the pair out with the platform's line ends
+            let text = std::fs::read_to_string(clean.join(file)).expect("reads a file of the pair").replace("\r\n", "\n");
             let edited = edits.iter().fold(text, |text, (at_door, inside)| {
                 assert!(text.contains(at_door), "{file} says {at_door:?}");
                 text.replace(at_door, inside)

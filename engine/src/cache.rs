@@ -282,7 +282,7 @@ impl Check {
 
     /// The same check of the path as the file system resolves it, where it is there.
     fn resolved(self) -> Check {
-        let canonical = |p: &PathBuf| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone());
+        let canonical = |p: &PathBuf| crate::repo::Repo::real(p);
         match &self {
             Check::Var(_) => self,
             Check::File(p) => Check::File(canonical(p)),

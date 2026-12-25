@@ -116,6 +116,7 @@ name = "atlas-engine"
 version = "0.75.0"
 dependencies = [
  "anyhow",
+ "dunce",
  "ignore",
  "indexmap",
  "path-clean",

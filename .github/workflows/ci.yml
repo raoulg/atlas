@@ -3,12 +3,18 @@ name: ci
 # The tests on three platforms: on every push to main, on a pull request, by hand, and called by the
 # nightly for the commit it builds, which it builds only once these are green. A push to next runs
 # none: a round's integrating agent runs the suite before it lands, and the nightly asks the three
-# platforms once a night.
+# platforms once a night. By hand it can ask one platform alone (`only`), where one night's run was red
+# on that one: `gh workflow run ci.yml --ref <branch> -f only=windows-latest`.
 on:
   push:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Run the tests on this platform alone (windows-latest, macos-latest, ubuntu-latest)"
+        type: string
+        default: ""
   workflow_call:
     inputs:
       ref:
@@ -27,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: ${{ fromJSON(inputs.only && format('["{0}"]', inputs.only) || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -44,6 +50,7 @@ jobs:
   # the casks and the nightly formula the tap jobs write, as Homebrew reads them: the release they name
   # and its checksums
   tap:
+    if: ${{ !inputs.only }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -53,6 +60,7 @@ jobs:
 
   # the benchmark's corpus, its cards and a release's table, as perf.yml and the release pages read them
   bench:
+    if: ${{ !inputs.only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -61,6 +69,7 @@ jobs:
       - run: python3 tools/test_perf.py
 
   fmt:
+    if: ${{ !inputs.only }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -73,6 +82,7 @@ jobs:
       - run: cargo fmt --manifest-path studio/src-tauri/Cargo.toml --check
 
   studio:
+    if: ${{ !inputs.only }}
     strategy:
       fail-fast: false
       matrix:

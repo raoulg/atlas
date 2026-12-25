@@ -54,7 +54,7 @@ impl Environment {
     /// Where a path of a library really lies, as the file system resolves it: a package linked into
     /// `node_modules` lies where the link points.
     pub fn real(&self, path: &Path) -> Option<PathBuf> {
-        std::fs::canonicalize(path).ok()
+        crate::repo::Repo::resolved(path)
     }
 
     /// Whether the folder of a library holds compiled code its `registry` ships (`.so`, `.node`),

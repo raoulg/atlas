@@ -69,9 +69,11 @@ pub struct Repo {
 }
 
 impl Repo {
-    /// A path of a repository as the file system resolves it, where it is there.
+    /// A path of a repository as the file system resolves it, where it is there. Windows's own resolving writes it with the
+    /// verbatim prefix (`\\?\`), below which no path written with `/` lies, as a node's file is: it is written without, as
+    /// every path is, wherever Windows takes it so.
     pub fn resolved(path: &Path) -> Option<PathBuf> {
-        std::fs::canonicalize(path).ok()
+        dunce::canonicalize(path).ok()
     }
 
     /// A path of a repository as the file system resolves it, else as it is named.
@@ -127,7 +129,7 @@ impl Repo {
             };
         }
         let mut listed = BTreeSet::new();
-        if let Ok(d) = std::fs::canonicalize(dir) {
+        if let Some(d) = Repo::resolved(dir) {
             for f in named {
                 if let Ok(rel) = f.strip_prefix(&d) {
                     listed.insert(rel.to_path_buf());
@@ -137,7 +139,7 @@ impl Repo {
             }
         }
         dirs.insert(PathBuf::new());
-        let root = clean(std::path::absolute(dir)?);
+        let root = clean(dunce::simplified(&std::path::absolute(dir)?));
         let listing = Listing { base: root.clone(), files, dirs, named: listed, texts: Mutex::new(HashMap::new()) };
         Ok(Repo {
             root,
@@ -184,7 +186,7 @@ impl Repo {
 
     /// The directory's own name: `atlas` for `.` read in `~/code/atlas`.
     pub fn name(&self) -> Option<String> {
-        std::fs::canonicalize(&self.root).ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+        Repo::resolved(&self.root).and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
     }
 
     /// The part of the repository under `rel`, read in the same reading; what its reading asks and
@@ -431,6 +433,16 @@ pub fn below(file: &Path, dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file lies below the folder that holds it, as the file system resolves that folder and as a node writes its file.
+    #[test]
+    fn a_file_as_a_node_writes_it_lies_below_its_folder_as_the_file_system_resolves_it() {
+        let folder = Repo::real(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+        let file = crate::tree::path_str(&folder.join("rust/body.rs"));
+        assert_eq!(Path::new(&file).strip_prefix(&folder), Ok(Path::new("rust/body.rs")), "{file} in {}", folder.display());
+        let read = Repo::read(&folder, &[]).unwrap();
+        assert!(Path::new(&file).starts_with(read.root()), "{file} in {}", read.root().display());
+    }
 
     /// A file's path from a directory is the same whichever way the two are written: with or without
     /// the verbatim prefix, with `\` or `/` between their parts.
