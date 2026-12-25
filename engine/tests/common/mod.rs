@@ -1499,3 +1499,18 @@ fn below(dir: &Path, out: &mut Vec<PathBuf>) {
         below(&d, out);
     }
 }
+
+/// What building `class` runs: the function that fills in the value, the class's own or the nearest base's. A function on the
+/// class that gives one (`of`, `read`) runs only where it is called.
+#[allow(dead_code)]
+pub fn initializer(g: &Graph, class: &str) -> Option<String> {
+    let mut near = vec![class.to_string()];
+    for _ in 0..g.nodes.len() {
+        let fills = |c: &String| g.nodes.iter().find(|n| n.ctor && !n.on_class && n.cls.as_ref() == Some(c)).map(|n| n.id.clone());
+        if let Some(own) = near.iter().find_map(fills) {
+            return Some(own);
+        }
+        near = g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && near.contains(&e.src)).map(|e| e.dst.clone()).collect();
+    }
+    None
+}

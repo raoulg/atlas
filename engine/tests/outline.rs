@@ -1015,20 +1015,6 @@ type Use = (String, String, EdgeKind, Option<String>);
 /// The weights of the lines, and the functions of each block another block runs.
 type Quotient = (BTreeMap<(String, String), usize>, BTreeMap<String, BTreeSet<String>>);
 
-/// What building `class` runs: the function that fills in the value, the class's own or the nearest base's. A function on the
-/// class that gives one (`of`, `read`) runs only where it is called.
-fn initializer(g: &Graph, class: &str) -> Option<String> {
-    let mut near = vec![class.to_string()];
-    for _ in 0..g.nodes.len() {
-        let fills = |c: &String| g.nodes.iter().find(|n| n.ctor && !n.on_class && n.cls.as_ref() == Some(c)).map(|n| n.id.clone());
-        if let Some(own) = near.iter().find_map(fills) {
-            return Some(own);
-        }
-        near = g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && near.contains(&e.src)).map(|e| e.dst.clone()).collect();
-    }
-    None
-}
-
 /// The quotient of the uses that count by `block`, worked out apart from the engine.
 fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Quotient {
     let (mut lines, mut runs): Quotient = Default::default();
@@ -1037,7 +1023,7 @@ fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Q
     for (src, dst, kind, _) in counted(g, tests) {
         let run = match kind {
             EdgeKind::Calls => Some(dst.clone()).filter(|f| function(f)),
-            EdgeKind::Instantiates => initializer(g, &dst),
+            EdgeKind::Instantiates => common::initializer(g, &dst),
             _ => None,
         };
         if let Some((f, (_, b))) = run.and_then(|f| Some((f.clone(), apart(&src, &f)?))) {

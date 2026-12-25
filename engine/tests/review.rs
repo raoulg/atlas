@@ -219,6 +219,11 @@ const REVIEWED: &[(&str, &str, &str)] = &[
     ),
     (
         "choices",
+        "atlas-engine.tests.grouping.manifest",
+        "a program drawn for a law is written in the language its test names, and each function asks that name for the one text it writes: the manifest, the file of a module, an import, a definition; the language is the subject the law is held in, as it is for the pairs' helpers",
+    ),
+    (
+        "choices",
         "atlas-engine.typescript.libraries.Libraries.follow_in",
         "`\"default\"` is the language's name for the default export, read in two lines of one function",
     ),

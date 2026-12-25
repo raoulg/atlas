@@ -1,0 +1,331 @@
+//! The tree a program is, where each block stands, and what a grouping changes of it (`docs/reference/mathematics.md`, "Grouping"). A
+//! group is a node of the tree: what it names stands in it, and it stands in the smallest block of the code that all of it stands in.
+//! Everything an outline says is read from the tree, so nothing here says it of a group.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
+
+use serde::Serialize;
+
+use super::grouping::{Group, Grouping, Held};
+use crate::model::{self, Graph, Node, NodeKind};
+
+// ---------- the ids of blocks ----------
+
+/// What the id of a part begins with, as a step of the page's says it: a part may go by the name of a package or a module in it
+/// (`shop`, a project, and `shop`, the package it ships beside its scripts), and `part:shop` is the part.
+pub(super) const PART: &str = "part:";
+
+/// What the id of a group begins with, before its name: a group may go by the name of a block of the code.
+const GROUP: &str = "group:";
+
+/// The name of the group `id` is, where it is one.
+pub(super) fn group_name(id: &str) -> Option<&str> {
+    id.strip_prefix(GROUP)
+}
+
+/// An id without what tells a part or a group from a block of the code of its name.
+pub(super) fn bare(id: &str) -> &str {
+    id.strip_prefix(PART).or(group_name(id)).unwrap_or(id)
+}
+
+/// What an id stands in by its own words: a package for a module, a module for a class, a sum for a variant of it.
+pub(super) fn above(id: &str) -> Option<&str> {
+    let (dot, variant) = (id.rfind('.'), id.rfind("::"));
+    dot.max(variant).map(|at| &id[..at])
+}
+
+/// The ends of the id `id`, the shortest first: `web`, `shop.web`; of a package's own module as the package itself.
+pub(super) fn ends(id: &str) -> Vec<String> {
+    let (path, own) = id.strip_suffix('$').map_or((id, ""), |path| (path, " itself"));
+    let from = path.rmatch_indices('.').map(|(at, _)| at + 1).chain([0]);
+    from.map(|at| format!("{}{own}", &path[at..])).collect()
+}
+
+/// The last name of an id, and `pkg$` as the package itself.
+pub(crate) fn last_name(id: &str) -> String {
+    ends(id).swap_remove(0)
+}
+
+// ---------- where a block stands ----------
+
+/// A name in a grouping that is of no one block: the program has none of it, or `several`.
+#[derive(Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Unknown {
+    pub id: String,
+    /// The group that names it.
+    pub group: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub several: Vec<String>,
+}
+
+/// What a grouping changes of the tree the code is: nothing where none is given.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Groups {
+    /// What each group holds, by the group's id.
+    pub(super) holds: BTreeMap<String, Vec<String>>,
+    /// What stands elsewhere than the code says, with where: what a group names in the group, and each group in the block it stands in.
+    /// A group of several parts stands beside them, in none.
+    moved: BTreeMap<String, String>,
+    pub(super) unknown: Vec<Unknown>,
+}
+
+impl Groups {
+    /// The code a group and the groups in it name, by its ids in their order; an id of the code is itself.
+    pub(super) fn code(&self, id: &str) -> Vec<String> {
+        let Some(holds) = self.holds.get(id) else { return vec![id.to_string()] };
+        let mut code: Vec<String> = holds.iter().flat_map(|id| self.code(id)).collect();
+        code.sort();
+        code
+    }
+}
+
+/// Where each block of a program stands: a class or a function in its module, a module in its package, a package in its part, as the
+/// code has it, and what a group names in the group.
+pub(crate) struct Tree<'g> {
+    nodes: HashMap<&'g str, &'g Node>,
+    /// The part each outermost package or module is of, and the part of what the graph gives none.
+    parts: HashMap<&'g str, &'g str>,
+    first: &'g str,
+    /// What holds modules, by its id.
+    packages: HashSet<&'g str>,
+    pub(super) groups: Rc<Groups>,
+}
+
+impl<'g> Tree<'g> {
+    pub(super) fn of(g: &'g Graph, groups: Rc<Groups>) -> Tree<'g> {
+        let first = g.parts.first().map_or(g.root.as_str(), |p| p.id.as_str());
+        let modules = || g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| (n.id.as_str(), n.part.as_str()));
+        let targets = g.make.iter().map(|t| (t.module.as_str(), t.part.as_str()));
+        let head = |id: &'g str| id.split('.').next().unwrap_or(id);
+        let parts = modules().chain(targets).filter(|(_, part)| !part.is_empty()).map(|(id, part)| (head(id), part)).collect();
+        let packages = modules().flat_map(|(id, _)| std::iter::successors(above(id), |id| above(id))).collect();
+        Tree { nodes: g.nodes.iter().map(|n| (n.id.as_str(), n)).collect(), parts, first, packages, groups }
+    }
+
+    /// The class or function `id` is, where it is one.
+    pub(super) fn definition(&self, id: &str) -> Option<&'g Node> {
+        self.nodes.get(id).copied().filter(|n| n.kind != NodeKind::Module)
+    }
+
+    pub(super) fn is_class(&self, id: &str) -> bool {
+        self.definition(id).is_some_and(|n| n.kind == NodeKind::Class)
+    }
+
+    /// The class a definition is written in and stays with: a method's, or a sum's for a variant of it.
+    pub(super) fn class_around(&self, n: &'g Node) -> Option<&'g str> {
+        n.cls.as_deref().or_else(|| above(&n.id).filter(|up| self.is_class(up)))
+    }
+
+    pub(super) fn is_test(&self, n: &Node) -> bool {
+        model::test_code(n, |id| self.nodes.get(id).copied())
+    }
+
+    /// The piece of the finest cut a node stands in, by its module and the class it stands in within that, or the function that a
+    /// group names; none of these is the module's own code. A method written in another module than its class stands in that module.
+    pub(super) fn piece(&self, n: &'g Node) -> (&'g str, Option<&'g str>) {
+        let module = if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() };
+        let piece = |id: &&str| self.nodes.get(id).is_some_and(|c| (c.kind == NodeKind::Class || self.is_named(id)) && c.module == module);
+        let up = std::iter::successors(Some(n.id.as_str()), |id| above(id));
+        (module, up.take_while(|id| id.len() > module.len()).find(piece))
+    }
+
+    /// Whether `id` is a module's own code told from its classes, which it is inside the module alone: that of a package that holds
+    /// other modules is a block of the package too, with all that is written in it.
+    pub(super) fn told_apart(&self, id: &str) -> bool {
+        id.strip_suffix('$').is_some_and(|module| !self.packages.contains(module))
+    }
+
+    /// `id` and what it stands in as the code has it, the innermost first: the class and those around it, the module's own code
+    /// (`pkg$`), the module, the packages above it, and the part.
+    pub(super) fn written(&self, id: &str) -> Vec<String> {
+        if id.starts_with(PART) || group_name(id).is_some() {
+            return vec![id.to_string()];
+        }
+        let up = |id: &str, stop: usize| -> Vec<String> {
+            let up = std::iter::successors(Some(id), |id| above(id)).take_while(|up| up.len() > stop);
+            up.map(str::to_string).collect()
+        };
+        let definition = self.definition(id);
+        let module = definition.map_or(id.strip_suffix('$').unwrap_or(id), |n| n.module.as_str());
+        let mut out = definition.map_or(vec![], |_| up(id, module.len()));
+        if definition.is_some() || id.ends_with('$') {
+            out.push(format!("{module}$"));
+        }
+        out.extend(up(module, 0));
+        let head = module.split('.').next().unwrap_or(module);
+        out.push(format!("{PART}{}", self.parts.get(head).unwrap_or(&self.first)));
+        out
+    }
+
+    /// `id` and what it stands in, the innermost first: as the code has it up to the first thing a group names, then the group and
+    /// those around it, and on from where the outermost of them stands. That is higher in the code than what the group names, so the
+    /// way ends.
+    pub(super) fn way(&self, id: &str) -> Vec<String> {
+        let moved = &self.groups.moved;
+        let mut out = vec![];
+        let mut next = self.written(id);
+        // a group that takes a module's own code from the module leaves the classes there
+        if self.is_class(id) {
+            next.retain(|up| !(moved.contains_key(up) && self.told_apart(up)));
+        }
+        loop {
+            let Some(i) = next.iter().position(|up| moved.contains_key(up)) else {
+                out.extend(next);
+                return out;
+            };
+            let mut at = moved.get(&next[i]);
+            out.extend(next.drain(..=i));
+            while let Some(group) = at.filter(|at| group_name(at).is_some()) {
+                out.push(group.clone());
+                at = moved.get(group);
+            }
+            let Some(at) = at else { return out };
+            next = self.written(at);
+        }
+    }
+
+    /// The groups, by their ids.
+    pub(super) fn groups(&self) -> impl Iterator<Item = &String> {
+        self.groups.holds.keys()
+    }
+
+    /// The code the groups name, by its ids.
+    pub(super) fn named(&self) -> impl Iterator<Item = &String> {
+        self.groups.moved.keys().filter(|id| group_name(id).is_none())
+    }
+
+    /// Whether `id` stands in the block `block` or is it.
+    pub(super) fn stands_in(&self, id: &str, block: &str) -> bool {
+        self.way(id).iter().any(|up| up == block)
+    }
+
+    /// Whether `id` stands in the block `block` as the code has it, or is it.
+    pub(super) fn stood_in(&self, id: &str, block: &str) -> bool {
+        self.written(id).iter().any(|up| up == block)
+    }
+
+    /// What a block that holds `ids` is said to hold: a group what someone put in it, and a block of the code the code of it, which a
+    /// group that stands inside it is no part of.
+    pub(super) fn holds(&self, ids: &[String]) -> Vec<String> {
+        match ids {
+            [one] if group_name(one).is_some() => self.groups.holds[one].clone(),
+            holds => holds.iter().filter(|id| group_name(id).is_none()).cloned().collect(),
+        }
+    }
+
+    /// Whether a group names `id`.
+    pub(super) fn is_named(&self, id: &str) -> bool {
+        self.groups.moved.contains_key(id)
+    }
+
+    /// What groups took from the block `id`, each with where it is now: the outermost group around it that does not hold the block as
+    /// well, else the group that names it beside the block. A module's own code told from its classes never held them, and `alone`
+    /// says that the block is that of a package's module, opened.
+    pub(super) fn taken(&self, id: &str, alone: bool) -> Vec<(String, String)> {
+        if self.groups.moved.is_empty() {
+            return vec![];
+        }
+        let held = self.groups.code(id);
+        let around: HashSet<String> = self.way(id).into_iter().collect();
+        let was_in = |named: &str| {
+            let holds = |h: &String| self.stood_in(named, h) && !(self.is_class(named) && (alone || self.told_apart(h)));
+            held.iter().any(|h| h != named && holds(h))
+        };
+        let gone = |named: &String| {
+            let way = self.way(named);
+            if way.iter().any(|up| up == id) {
+                return None;
+            }
+            let apart = way.iter().take_while(|up| !around.contains(*up)).filter(|up| group_name(up).is_some()).last();
+            Some((named.clone(), apart.unwrap_or(&self.groups.moved[named]).clone()))
+        };
+        self.named().filter(|named| was_in(named)).filter_map(gone).collect()
+    }
+
+    /// What `id` is called beside the block it is said of: a group by its name, and code by its id from where that block stands.
+    pub(super) fn called(&self, id: &str, block: &str) -> String {
+        if bare(id) != id {
+            return bare(id).to_string();
+        }
+        let from = match group_name(block) {
+            Some(_) => self.way(block).into_iter().find(|up| group_name(up).is_none()).unwrap_or_default(),
+            None => block.to_string(),
+        };
+        let below = match from.trim_end_matches('$') {
+            "" => Some(id),
+            part if part.starts_with(PART) => Some(id),
+            from => id.strip_prefix(from).and_then(|id| id.strip_prefix('.')),
+        };
+        let own = |below: &str| below.strip_suffix('$').map_or(below.to_string(), |module| format!("{module} itself"));
+        below.map_or_else(|| last_name(id), own)
+    }
+
+    /// The groups of `grouping`, each where it stands. `find` gives the ids a name is of, and refuses what no group can hold.
+    pub(super) fn place(&self, grouping: &Grouping, find: &dyn Fn(&str) -> Result<Vec<String>, String>) -> Result<Groups, String> {
+        let mut out = Groups::default();
+        let mut seen: HashMap<&str, &Group> = HashMap::new();
+        for group in &grouping.groups {
+            self.fill(group, &mut out, &mut seen, find)?;
+        }
+        out.unknown.sort();
+        if out.holds.is_empty() {
+            let gone: Vec<String> = out.unknown.iter().map(|u| format!("`{}` (`{}`)", u.id, u.group)).collect();
+            let gone =
+                if gone.is_empty() { "it holds no code".to_string() } else { format!("the program has none of {}", gone.join(", ")) };
+            return Err(format!("Nothing is left of the grouping: {gone}."));
+        }
+        // a group no other holds stands in the smallest block that holds blocks and that all of its code stands in
+        let stands = |id: &String| {
+            let ways: Vec<Vec<String>> = out.code(id).iter().map(|code| self.written(code).split_off(1)).collect();
+            let all = |up: &&String| !self.told_apart(up) && ways.iter().all(|way| way.contains(up));
+            Some((id.clone(), ways[0].iter().find(all)?.clone()))
+        };
+        let placed: Vec<(String, String)> = out.holds.keys().filter(|id| !out.moved.contains_key(*id)).filter_map(stands).collect();
+        out.moved.extend(placed);
+        Ok(out)
+    }
+
+    /// Puts what `group` names in it, and the groups inside it, and says whether it is one: a group of nothing the program has is none.
+    fn fill<'a>(
+        &self,
+        group: &'a Group,
+        out: &mut Groups,
+        seen: &mut HashMap<&'a str, &'a Group>,
+        find: &dyn Fn(&str) -> Result<Vec<String>, String>,
+    ) -> Result<bool, String> {
+        if let Some(other) = seen.insert(&group.name, group) {
+            return Err(format!("Two groups go by the name `{}`: one holds {}, the other {}.", group.name, other.said(), group.said()));
+        }
+        let id = format!("{GROUP}{}", group.name);
+        let mut holds: BTreeSet<String> = BTreeSet::new();
+        for held in &group.holds {
+            let name = match held {
+                Held::Group(inner) => {
+                    if self.fill(inner, out, seen, find)? {
+                        holds.insert(format!("{GROUP}{}", inner.name));
+                    }
+                    continue;
+                }
+                Held::Code(name) => name,
+            };
+            let found = find(name).map_err(|why| format!("The group `{}` cannot hold `{name}`: {why}", group.name))?;
+            let [code] = found.as_slice() else {
+                out.unknown.push(Unknown { id: name.clone(), group: group.name.clone(), several: found });
+                continue;
+            };
+            if let Some(other) = out.moved.get(code).filter(|other| **other != id) {
+                let other = bare(other);
+                return Err(format!("`{code}` stands in two groups, `{other}` and `{}`. A piece of the code stands in one.", group.name));
+            }
+            out.moved.insert(code.clone(), id.clone());
+            holds.insert(code.clone());
+        }
+        if holds.is_empty() {
+            return Ok(false);
+        }
+        out.moved.extend(holds.iter().map(|held| (held.clone(), id.clone())));
+        out.holds.insert(id, holds.into_iter().collect());
+        Ok(true)
+    }
+}
