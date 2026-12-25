@@ -523,7 +523,8 @@ fn a_block_is_opened_by_its_name_its_id_or_its_folder() {
 }
 
 /// A name opens the block of the program that goes by it, also where a test goes by the same name: test code stands outside an
-/// outline that does not ask for it. Two blocks of the program under one name are refused, each named by its id.
+/// outline that does not ask for it. Of several blocks of the program under one name the one that stands furthest out is meant; where no
+/// one does they are refused, each named by its id.
 #[test]
 fn a_name_means_the_program_before_its_tests() {
     let (mut beside, mut twice) = (0, 0);
@@ -549,10 +550,18 @@ fn a_name_means_the_program_before_its_tests() {
                     assert_eq!(h.inside(name), h.inside(one), "{program}: `{name}` of {ids:?}");
                     beside += usize::from(ids.len() > 1);
                 }
+                // of several, the one that stands furthest out, where there is one
                 several => {
-                    let said = h.inside(name).expect_err("several blocks go by the name");
-                    assert!(several.iter().all(|id| said.contains(&format!("`{id}`"))), "{program}: {said}");
-                    twice += 1;
+                    let depth = |id: &&&String| id.matches('.').count();
+                    let least = several.iter().map(|id| depth(&id)).min();
+                    match several.iter().filter(|id| Some(depth(id)) == least).collect::<Vec<_>>().as_slice() {
+                        [one] => assert_eq!(h.inside(name), h.inside(one), "{program}: `{name}` of {ids:?}"),
+                        _ => {
+                            let said = h.inside(name).expect_err("several blocks go by the name");
+                            assert!(several.iter().all(|id| said.contains(&format!("`{id}`"))), "{program}: {said}");
+                            twice += 1;
+                        }
+                    }
                 }
             }
         }

@@ -3,6 +3,9 @@
 
 use serde_json::Value;
 
+/// The name an outline has for the block that is the rest of the program.
+pub(super) const REST: &str = "the rest";
+
 /// Groups, as someone gives them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grouping {
@@ -60,6 +63,9 @@ impl Group {
             }
             Some(other) => return Err(format!("The name of a group in {within} is {other}, which is no text.")),
         };
+        if name == REST {
+            return Err(format!("A group in {within} has the name `{REST}`, by which an outline says what stands around its blocks."));
+        }
         if let Some(other) = members.keys().find(|k| !["name", "holds"].contains(&k.as_str())) {
             return Err(format!("The group `{name}` has a member `{other}`. A group has a `name` and what it `holds`."));
         }

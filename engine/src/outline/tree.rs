@@ -64,19 +64,79 @@ pub struct Unknown {
 pub(crate) struct Groups {
     /// What each group holds, by the group's id.
     pub(super) holds: BTreeMap<String, Vec<String>>,
-    /// What stands elsewhere than the code says, with where: what a group names in the group, and each group in the block it stands in.
-    /// A group of several parts stands beside them, in none.
+    /// What stands elsewhere than the code says, with where: what a group names in the group, and each group in the block it stands in
+    /// (`Tree::place`). A group of several parts stands beside them, in none.
     moved: BTreeMap<String, String>,
     pub(super) unknown: Vec<Unknown>,
+    /// The groups that hold nothing the program has, by their names.
+    pub(super) empty: Vec<String>,
 }
 
 impl Groups {
-    /// The code a group and the groups in it name, by its ids in their order; an id of the code is itself.
+    /// What the groups of `grouping` hold. `find` gives the ids a name is of, and refuses what no group can hold.
+    pub(super) fn of(grouping: &Grouping, find: &dyn Fn(&str) -> Result<Vec<String>, String>) -> Result<Groups, String> {
+        let (mut out, mut seen) = (Groups::default(), HashMap::new());
+        for group in &grouping.groups {
+            out.fill(group, &mut seen, find)?;
+        }
+        out.unknown.sort();
+        out.empty.sort();
+        if out.holds.is_empty() {
+            let gone: Vec<String> = out.unknown.iter().map(|u| format!("`{}` (`{}`)", u.id, u.group)).collect();
+            let gone = if gone.is_empty() { "it holds none".into() } else { format!("none goes by {}", gone.join(", ")) };
+            return Err(format!(
+                "Nothing is left of the grouping. It is to hold blocks, classes and functions of the program, and {gone}."
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Puts what `group` names in it, and the groups inside it, and says whether it is one: a group of nothing the program has is none.
+    fn fill<'a>(
+        &mut self,
+        group: &'a Group,
+        seen: &mut HashMap<&'a str, &'a Group>,
+        find: &dyn Fn(&str) -> Result<Vec<String>, String>,
+    ) -> Result<bool, String> {
+        let name = &group.name;
+        if let Some(other) = seen.insert(name, group) {
+            return Err(format!("Two groups go by the name `{name}`: one holds {}, the other {}.", other.said(), group.said()));
+        }
+        let id = format!("{GROUP}{name}");
+        let mut holds: BTreeSet<String> = BTreeSet::new();
+        for held in &group.holds {
+            let code = match held {
+                Held::Group(inner) => {
+                    if self.fill(inner, seen, find)? {
+                        holds.insert(format!("{GROUP}{}", inner.name));
+                    }
+                    continue;
+                }
+                Held::Code(code) => code,
+            };
+            let found = find(code).map_err(|why| format!("The group `{name}` cannot hold `{code}`: {why}"))?;
+            let [found] = found.as_slice() else {
+                self.unknown.push(Unknown { id: code.clone(), group: name.clone(), several: found });
+                continue;
+            };
+            if let Some(other) = self.moved.insert(found.clone(), id.clone()).filter(|other| *other != id) {
+                let other = bare(&other);
+                return Err(format!("`{found}` stands in two groups, `{other}` and `{name}`. A piece of the code stands in one."));
+            }
+            holds.insert(found.clone());
+        }
+        if holds.is_empty() {
+            self.empty.push(name.clone());
+            return Ok(false);
+        }
+        self.holds.insert(id, holds.into_iter().collect());
+        Ok(true)
+    }
+
+    /// The code a group and the groups in it name, by its ids; an id of the code is itself.
     pub(super) fn code(&self, id: &str) -> Vec<String> {
         let Some(holds) = self.holds.get(id) else { return vec![id.to_string()] };
-        let mut code: Vec<String> = holds.iter().flat_map(|id| self.code(id)).collect();
-        code.sort();
-        code
+        holds.iter().flat_map(|id| self.code(id)).collect()
     }
 }
 
@@ -245,87 +305,40 @@ impl<'g> Tree<'g> {
 
     /// What `id` is called beside the block it is said of: a group by its name, and code by its id from where that block stands.
     pub(super) fn called(&self, id: &str, block: &str) -> String {
-        if bare(id) != id {
-            return bare(id).to_string();
+        if let Some(group) = group_name(id) {
+            return format!("{group} (a group)");
         }
-        let from = match group_name(block) {
-            Some(_) => self.way(block).into_iter().find(|up| group_name(up).is_none()).unwrap_or_default(),
-            None => block.to_string(),
-        };
-        let below = match from.trim_end_matches('$') {
-            "" => Some(id),
-            part if part.starts_with(PART) => Some(id),
-            from => id.strip_prefix(from).and_then(|id| id.strip_prefix('.')),
-        };
-        let own = |below: &str| below.strip_suffix('$').map_or(below.to_string(), |module| format!("{module} itself"));
-        below.map_or_else(|| last_name(id), own)
+        let from = self.way(block).into_iter().find(|up| group_name(up).is_none()).unwrap_or_default();
+        let whole = |id: &str| ends(id).pop().unwrap_or_default();
+        match from.trim_end_matches('$') {
+            part if part.is_empty() || part.starts_with(PART) => whole(bare(id)),
+            from => id.strip_prefix(from).and_then(|below| below.strip_prefix('.')).map_or_else(|| last_name(id), whole),
+        }
     }
 
-    /// The groups of `grouping`, each where it stands. `find` gives the ids a name is of, and refuses what no group can hold.
-    pub(super) fn place(&self, grouping: &Grouping, find: &dyn Fn(&str) -> Result<Vec<String>, String>) -> Result<Groups, String> {
-        let mut out = Groups::default();
-        let mut seen: HashMap<&str, &Group> = HashMap::new();
-        for group in &grouping.groups {
-            self.fill(group, &mut out, &mut seen, find)?;
-        }
-        out.unknown.sort();
-        if out.holds.is_empty() {
-            let gone: Vec<String> = out.unknown.iter().map(|u| format!("`{}` (`{}`)", u.id, u.group)).collect();
-            let gone =
-                if gone.is_empty() { "it holds no code".to_string() } else { format!("the program has none of {}", gone.join(", ")) };
-            return Err(format!("Nothing is left of the grouping: {gone}."));
-        }
-        // a group no other holds stands in the smallest block that holds blocks and that all of its code stands in
-        let stands = |id: &String| {
-            let ways: Vec<Vec<String>> = out.code(id).iter().map(|code| self.written(code).split_off(1)).collect();
-            let all = |up: &&String| !self.told_apart(up) && ways.iter().all(|way| way.contains(up));
-            Some((id.clone(), ways[0].iter().find(all)?.clone()))
+    /// Puts `groups` in the tree, each in the smallest block that holds blocks and that all of its code stands in, as far as the group
+    /// it is written in reaches, and else in that group itself. Where the block stands in a group it is not written in, it stands beside
+    /// that group.
+    pub(super) fn place(&mut self, groups: Groups) {
+        let above = |group: &String| -> Vec<String> {
+            let ways: Vec<Vec<String>> = groups.code(group).iter().map(|code| self.written(code).split_off(1)).collect();
+            ways[0].iter().filter(|up| !self.told_apart(up) && ways.iter().all(|way| way.contains(up))).cloned().collect()
         };
-        let placed: Vec<(String, String)> = out.holds.keys().filter(|id| !out.moved.contains_key(*id)).filter_map(stands).collect();
-        out.moved.extend(placed);
-        Ok(out)
-    }
-
-    /// Puts what `group` names in it, and the groups inside it, and says whether it is one: a group of nothing the program has is none.
-    fn fill<'a>(
-        &self,
-        group: &'a Group,
-        out: &mut Groups,
-        seen: &mut HashMap<&'a str, &'a Group>,
-        find: &dyn Fn(&str) -> Result<Vec<String>, String>,
-    ) -> Result<bool, String> {
-        if let Some(other) = seen.insert(&group.name, group) {
-            return Err(format!("Two groups go by the name `{}`: one holds {}, the other {}.", group.name, other.said(), group.said()));
-        }
-        let id = format!("{GROUP}{}", group.name);
-        let mut holds: BTreeSet<String> = BTreeSet::new();
-        for held in &group.holds {
-            let name = match held {
-                Held::Group(inner) => {
-                    if self.fill(inner, out, seen, find)? {
-                        holds.insert(format!("{GROUP}{}", inner.name));
-                    }
-                    continue;
-                }
-                Held::Code(name) => name,
-            };
-            let found = find(name).map_err(|why| format!("The group `{}` cannot hold `{name}`: {why}", group.name))?;
-            let [code] = found.as_slice() else {
-                out.unknown.push(Unknown { id: name.clone(), group: group.name.clone(), several: found });
-                continue;
-            };
-            if let Some(other) = out.moved.get(code).filter(|other| **other != id) {
-                let other = bare(other);
-                return Err(format!("`{code}` stands in two groups, `{other}` and `{}`. A piece of the code stands in one.", group.name));
+        let mut placed: Vec<(Vec<String>, String)> = groups.holds.keys().map(|group| (above(group), group.clone())).collect();
+        // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it
+        placed.sort_by_key(|(above, _)| above.len());
+        self.groups = Rc::new(groups);
+        for (above, group) in placed {
+            let around = self.groups.holds.iter().find(|(_, holds)| holds.contains(&group)).map(|(around, _)| around.clone());
+            let mut way = above.first().map_or(vec![], |block| self.way(block));
+            if let Some(around) = &around {
+                let reaches = way.iter().position(|up| up == around).unwrap_or(0);
+                way.truncate(reaches);
             }
-            out.moved.insert(code.clone(), id.clone());
-            holds.insert(code.clone());
+            let beside = way.iter().rposition(|up| group_name(up).is_some()).map_or(0, |at| at + 1);
+            if let Some(at) = way.get(beside).cloned().or(around) {
+                Rc::make_mut(&mut self.groups).moved.insert(group, at);
+            }
         }
-        if holds.is_empty() {
-            return Ok(false);
-        }
-        out.moved.extend(holds.iter().map(|held| (held.clone(), id.clone())));
-        out.holds.insert(id, holds.into_iter().collect());
-        Ok(true)
     }
 }
