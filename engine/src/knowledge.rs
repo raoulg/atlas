@@ -2385,22 +2385,10 @@ pub const PYTHON_PATH_FUNCTIONS: &[(&str, &str, PathFn)] = &[
     ("ntpath", "join", PathFn::Join),
 ];
 
-/// What Python's path functions and methods make of a path where the folder the program runs in is known, by the library module ty
-/// finds the call goes into (or one above it) and their name. `PathFn::Same` is the path from that folder on.
-pub const PYTHON_RUN_PATHS: &[(&str, &str, PathFn)] = &[
-    ("pathlib", "cwd", PathFn::Here),
-    ("os", "getcwd", PathFn::Here),
-    ("pathlib", "resolve", PathFn::Same),
-    ("pathlib", "absolute", PathFn::Same),
-    ("posixpath", "abspath", PathFn::Same),
-    ("posixpath", "realpath", PathFn::Same),
-    ("posixpath", "normpath", PathFn::Same),
-    ("posixpath", "dirname", PathFn::Parent),
-    ("ntpath", "abspath", PathFn::Same),
-    ("ntpath", "realpath", PathFn::Same),
-    ("ntpath", "normpath", PathFn::Same),
-    ("ntpath", "dirname", PathFn::Parent),
-];
+/// What Python's path functions make of a path where the folder the program runs in is known, by the library module ty finds the
+/// call goes into (or one above it) and their name.
+pub const PYTHON_RUN_PATHS: &[(&str, &str, PathFn)] =
+    &[("os", "getcwd", PathFn::Here), ("posixpath", "dirname", PathFn::Parent), ("ntpath", "dirname", PathFn::Parent)];
 
 /// The list Python looks for a module in.
 pub const PYTHON_PATH: &str = "sys.path";

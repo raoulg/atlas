@@ -38,8 +38,6 @@ pub(super) struct Eval<'a> {
     /// What each expression read in a frame of its own gives (a function's returns, a parameter's default, the value a
     /// function gives an attribute, a constant), a term of that frame's parameters, made once in that frame.
     summaries: Summaries,
-    /// What the bindings of a name give it, as far as they are read, by the first of them (`defined`).
-    bound: RefCell<HashMap<usize, Vec<Built>>>,
     /// What a function sets an attribute of the object it runs on to, where that is no parameter of
     /// its own (`self.root = Path("shelves") / name`), by the function's id and the attribute's: a term
     /// of its parameters, which its callers complete (`Callers::holds`).
@@ -90,7 +88,6 @@ impl<'a> Eval<'a> {
             run: None,
             missed: RefCell::default(),
             summaries: Summaries::default(),
-            bound: RefCell::default(),
             fields: RefCell::default(),
         }
     }
@@ -105,7 +102,6 @@ impl<'a> Eval<'a> {
             run: Some(Run { root, at }),
             missed: RefCell::default(),
             summaries: Summaries::default(),
-            bound: RefCell::default(),
             fields: RefCell::default(),
             ..*self
         };
@@ -113,8 +109,8 @@ impl<'a> Eval<'a> {
         let params: Vec<String> =
             scope.map(|d| parameters(d, &m.src, in_class(d)).into_iter().map(|(n, _)| n).collect()).unwrap_or_default();
         let values: Vec<Built> = read.of(At { m, scope, params: &params }, e, 0).iter().flat_map(chosen).collect();
-        let whole = values.iter().filter(|b| values.len() < MAX && said(b)).map(|b| PathBuf::from(render(&read.whole(b)))).collect();
-        (whole, read.missed.into_inner())
+        let folders = values.iter().filter(|_| values.len() < MAX).map(|b| PathBuf::from(render(&read.whole(b)))).collect();
+        (folders, read.missed.into_inner())
     }
 
     /// The path `b` whole, in the run it is read for: from the folder the program runs in where it is relative, and without its
@@ -861,26 +857,14 @@ impl<'a> Eval<'a> {
         None
     }
 
-    /// The values of what a name or attribute is defined as. Read for a run, a name that is bound more than once may be what each of
-    /// its bindings gives it, where one that is made of the name itself is made of what those before it give (`ROOT = ROOT.parent`).
+    /// The values of what a name or attribute is defined as. In a run of the program a name that is bound again is not said: which of
+    /// its values it has there hangs on what runs before.
     fn defined(&self, at: At, e: TsNode, depth: u32) -> Option<Vec<Built>> {
         let Target::Here { file, at: offset } = self.def(at.m, e)? else { return None };
-        let bound = if self.run.is_some() { bindings(self.by_file.get(&file)?, offset)? } else { vec![] };
-        if bound.len() < 2 {
-            return self.follow(at, &file, offset, depth);
+        if self.run.is_some() && is_bound_again(self.by_file.get(&file)?, offset) {
+            return None;
         }
-        let of = bound[0].id();
-        if let Some(before) = self.bound.borrow().get(&of) {
-            return Some(before.clone());
-        }
-        self.bound.borrow_mut().insert(of, vec![]);
-        for n in &bound {
-            let gives = self.follow(at, &file, n.start_byte(), 0).unwrap_or_else(|| vec![hole("value")]);
-            let mut known = self.bound.borrow_mut();
-            let before = known.remove(&of).unwrap_or_default();
-            known.insert(of, union(before, gives));
-        }
-        self.bound.borrow().get(&of).cloned()
+        self.follow(at, &file, offset, depth)
     }
 
     /// What the definition whose name is written at `offset` in `file` holds: an assignment's
@@ -1089,8 +1073,7 @@ impl<'a> Eval<'a> {
             let handed = || positional.first().map_or_else(receiver, |a| self.of(at, *a, depth + 1));
             return match kind {
                 PathFn::Here => vec![self.whole(&vec![])],
-                PathFn::Parent => handed().iter().map(parent).collect(),
-                _ => handed().iter().map(|b| self.whole(b)).collect(),
+                _ => handed().iter().map(|b| parent(&self.whole(b))).collect(),
             };
         }
         // a library's path function, where ty finds the call goes into that library
@@ -1293,19 +1276,16 @@ fn captured<'t>(e: TsNode<'t>, name: &str, src: &[u8]) -> Option<TsNode<'t>> {
     None
 }
 
-/// Each place at which the scope of the name written at `offset` in `m` binds that name by itself; none where a function binds it
-/// for the module (`global ROOT`), so that what it is hangs on the calls.
-fn bindings(m: &Module, offset: usize) -> Option<Vec<TsNode<'_>>> {
-    const BINDS: &[(&str, &str)] = &[("assignment", "left"), ("for_statement", "left"), ("named_expression", "name")];
-    let (root, own) = (m.tree.root_node(), m.tree.root_node().descendant_for_byte_range(offset, offset)?);
-    let is_name = |n: &TsNode| text(*n, &m.src) == text(own, &m.src);
-    let scope = |n: TsNode| enclosing_def(n).map(|d| d.id());
-    let binds = |n: &TsNode| {
-        let of = n.parent().and_then(|p| p.child_by_field_name(BINDS.iter().find(|(kind, _)| *kind == p.kind())?.1));
-        is_name(n) && of.is_some_and(|of| of.id() == n.id()) && scope(*n) == scope(own)
-    };
-    let elsewhere = walk(root, &["global_statement"]).into_iter().flat_map(named_children).any(|n| is_name(&n));
-    (!elsewhere).then(|| walk(enclosing_def(own).unwrap_or(root), &["identifier"]).into_iter().filter(binds).collect())
+/// Whether the function or module that binds the name written at `offset` in `m` assigns to that name at another place.
+fn is_bound_again(m: &Module, offset: usize) -> bool {
+    const BINDS: &[&str] = &["assignment", "augmented_assignment", "for_statement"];
+    let root = m.tree.root_node();
+    root.descendant_for_byte_range(offset, offset).is_some_and(|own| {
+        let is_left = |p: TsNode, n: &TsNode| p.child_by_field_name("left").is_some_and(|left| left.id() == n.id());
+        let is_bound = |n: &TsNode| n.parent().is_some_and(|p| BINDS.contains(&p.kind()) && is_left(p, n));
+        let is_other = |n: &TsNode| n.start_byte() != offset && text(*n, &m.src) == text(own, &m.src);
+        walk(enclosing_def(own).unwrap_or(root), &["identifier"]).iter().any(|n| is_other(n) && is_bound(n))
+    })
 }
 
 /// The id the graph knows a function by: its module, the classes around it, its name. A

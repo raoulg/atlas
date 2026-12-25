@@ -5,15 +5,14 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use ruff_db::files::{system_path_to_file, File};
+use ruff_db::files::File;
 use ruff_db::parsed::parsed_module;
-use ruff_db::system::{System, SystemPath, SystemPathBuf};
+use ruff_db::system::{System, SystemPathBuf};
 use ty_module_resolver::{resolve_module, ImportingFile, ModuleName, SearchPathSettings};
 use ty_python_semantic::Db;
 
-use super::disk::Held;
 use super::{keyed_as, program, resolved, standard, Offer, Setup, TyDb, Whose, SOURCES};
-use crate::python::imports::{puts, Folders, Import, Named, Places, SearchPath, Span};
+use crate::python::imports::{gives, puts, Folders, Import, Named, SearchPath, Span};
 use crate::repo::Repo;
 
 /// A file of the project with its imports, each with the file of the project it names, if it names one.
@@ -80,10 +79,10 @@ pub(super) struct Paths {
     libraries: BTreeMap<String, Offer>,
     elsewhere: Vec<PathBuf>,
     files: Vec<Importing>,
-    /// The search path most files are read with, and for each file the folders that go before it where that is read, if any path
-    /// is right for it.
+    /// The search path most files are read with, and for each file the folders that go before it where that is read, with how much
+    /// of what it imports that does not find, if any path is right for it.
     pub(super) search: SearchPathSettings,
-    first: Vec<Option<Vec<SystemPathBuf>>>,
+    first: Vec<Option<(usize, Vec<SystemPathBuf>)>>,
     /// The files of the project each file imports, and those that import it, by their places in `files`.
     imported: Vec<Vec<usize>>,
     importers: Vec<Vec<usize>>,
@@ -105,7 +104,7 @@ impl TyDb {
         // the files that are read with the same folders first
         let mut open: BTreeMap<Vec<SystemPathBuf>, Vec<usize>> = BTreeMap::from([(vec![], (0..files.len()).collect())]);
         while let Some((first, group)) = open.pop_first() {
-            let Some(program) = self.program_with(&self.with_above(&paths.path(&first))) else { continue };
+            let Some(program) = self.program_with(&self.with_above(&paths.path(&first, &[]))) else { continue };
             let mut astray = paths.astray(self, program, &group);
             for f in group {
                 let Astray { wrong, nothing, from } = astray.remove(&f).unwrap_or_default();
@@ -146,62 +145,54 @@ impl TyDb {
             })
             .collect();
         let _ = self.reads.set((reads, most));
-        paths.first = best.into_iter().map(|best| best.map(|(.., first)| first)).collect();
+        paths.first = best.into_iter().map(|best| best.map(|(nothing, _, first)| (nothing, first))).collect();
         (paths, Beside { imports, untyped })
     }
 
     /// Have the files of `paths` find what the folders `put` hold, each beside the file that puts it on the path Python looks for a
-    /// module in, and give those that are read otherwise for it. For such a file its places stand in one folder above the project,
-    /// where ty looks last: what they hold between them, without a name that two of them hold. So whatever they hold, the files
-    /// share the search paths they have without them. Where it takes an answer from a file, as a package does that stands there by
-    /// the name of a folder in the project, the file is read without it.
+    /// module in, and give those that are read otherwise for it. A file that finds a name there, or leads to one that does, is read
+    /// with the search path it has without them, and after all its places, the libraries among them, the folders those names are
+    /// in. Files share one such path, with all of those folders. Where that answers an import with another file than it names, a
+    /// file is read with its own of them, and then with those after the folders above it, which ty asks last. Where each such path
+    /// has another file for a name, it is read without them.
     pub(super) fn put(
         &mut self,
         paths: &mut Paths,
         put: &[(PathBuf, PathBuf)],
         imports: &mut HashMap<String, HashMap<String, String>>,
     ) -> Vec<PathBuf> {
-        let (mut numbers, mut programs, mut out) = (HashMap::new(), HashMap::new(), vec![]);
-        let (finding, places) = paths.put(put, imports);
-        let contents = paths.folders.contents();
-        for f in finding {
-            let Some(first) = paths.first[f].clone() else { continue };
-            let n = *numbers.entry(&places.of[f]).or_insert_with_key(|there| {
-                let there: Vec<&PathBuf> = there.iter().map(|d| &places.folders[*d]).collect();
-                self.system.hold(between(&contents, &there))
-            });
-            let program = *programs.entry(first).or_insert_with_key(|first| {
-                let mut search = self.with_above(&paths.path(first));
-                search.src_roots.extend(self.system.above.clone());
-                self.program_with(&search)
-            });
-            let Importing { path, file, .. } = &paths.files[f];
-            let shown = SystemPath::from_std_path(path).and_then(|p| self.system.below(n, p));
-            let (Some(program), Some(shown), Some((reads, most))) = (program, shown, self.reads.get_mut()) else { continue };
-            let before = reads.get(file).copied().unwrap_or(*most);
-            let Ok(read) = system_path_to_file(self, &shown) else { continue };
-            let is_kept = |now: BTreeSet<usize>| paths.missed(self, before, *file, f).is_some_and(|before| now.is_subset(&before));
-            if paths.missed(self, program, read, f).is_some_and(is_kept) {
-                self.shown.extend(SystemPathBuf::from_path_buf(path.clone()).map(|path| (path, shown)));
-                self.reads.get_mut().into_iter().for_each(|(reads, _)| reads.extend([(read, program)]));
-                out.push(path.clone());
+        let last = paths.put(self, put, imports);
+        let all: Vec<SystemPathBuf> = last.values().flatten().collect::<BTreeSet<_>>().into_iter().cloned().collect();
+        let own = |f: usize| -> [Vec<SystemPathBuf>; 2] {
+            let around = paths.folders.around(&paths.files[f].path).into_iter().filter_map(|d| SystemPathBuf::from_path_buf(d).ok());
+            [last[&f].iter().cloned().collect(), around.chain(last[&f].iter().cloned()).collect()]
+        };
+        let mut open: BTreeMap<(Vec<SystemPathBuf>, Vec<SystemPathBuf>), Vec<usize>> = BTreeMap::new();
+        for f in last.keys() {
+            if let Some((_, first)) = &paths.first[*f] {
+                open.entry((first.clone(), all.clone())).or_default().push(*f);
+            }
+        }
+        let mut out = vec![];
+        while let Some(((first, places), group)) = open.pop_first() {
+            let Some(program) = self.program_with(&self.with_above(&paths.path(&first, &places))) else { continue };
+            let astray = paths.astray(self, program, &group);
+            for f in group {
+                let least = paths.first[f].as_ref().map_or(0, |(nothing, _)| *nothing);
+                if astray.get(&f).is_none_or(|astray| !astray.wrong && astray.nothing <= least) {
+                    self.reads.get_mut().into_iter().for_each(|(reads, _)| reads.extend([(paths.files[f].file, program)]));
+                    out.push(paths.files[f].path.clone());
+                    continue;
+                }
+                let [own, around] = own(f);
+                let next = if places == all && own != all { own } else { around };
+                if next != places {
+                    open.entry((first.clone(), next)).or_default().push(f);
+                }
             }
         }
         out
     }
-}
-
-/// What the folders `places` hold between them, each folder with what stands right in it in `contents`: by its names there, the
-/// modules and the packages that one of them alone has something of.
-fn between(contents: &HashMap<&Path, Vec<&Path>>, places: &[&PathBuf]) -> Held {
-    let mut by_name: BTreeMap<&str, Vec<(&PathBuf, &Path)>> = BTreeMap::new();
-    for (d, path) in places.iter().flat_map(|d| contents.get(d.as_path()).into_iter().flatten().map(move |path| (*d, *path))) {
-        let name = path.file_name().and_then(|name| name.to_str()?.split('.').next()).unwrap_or_default();
-        by_name.entry(name.trim_end_matches("-stubs")).or_default().push((d, path));
-    }
-    by_name.remove("__init__");
-    let of_one = by_name.into_values().filter(|each| each.iter().all(|(d, _)| *d == each[0].0)).flatten();
-    of_one.filter_map(|(_, p)| Some((p.file_name()?.to_str()?.to_string(), SystemPath::from_std_path(p)?.to_path_buf()))).collect()
 }
 
 impl Paths {
@@ -276,9 +267,12 @@ impl Paths {
         self.imported = imported;
     }
 
-    /// The search path most files are read with, and the folders `first` before it.
-    fn path(&self, first: &[SystemPathBuf]) -> SearchPathSettings {
-        SearchPathSettings { extra_paths: [first, &self.search.extra_paths].concat(), ..self.search.clone() }
+    /// The search path most files are read with, the folders `first` before it, and `last` after all its places, the libraries among
+    /// them.
+    fn path(&self, first: &[SystemPathBuf], last: &[SystemPathBuf]) -> SearchPathSettings {
+        let extra_paths = [first, &self.search.extra_paths].concat();
+        let site_packages_paths = [&self.search.site_packages_paths, last].concat();
+        SearchPathSettings { extra_paths, site_packages_paths, ..self.search.clone() }
     }
 
     /// The folders the files put on the path Python looks for a module in, each by its file and where that writes it.
@@ -294,34 +288,41 @@ impl Paths {
     }
 
     /// Say what the files import once the folders `put` are on the path, each beside the file that puts it there; in `imports`, as
-    /// `Beside::imports`, what they find in those folders by an absolute import. The files that find a name in a place they have for
-    /// it, or lead to one that does, with the places of each file (`Folders::put`).
-    fn put(&mut self, put: &[(PathBuf, PathBuf)], imports: &mut HashMap<String, HashMap<String, String>>) -> (BTreeSet<usize>, Places) {
+    /// `Beside::imports`, what they find in those folders by an absolute import. Of each file that finds a name there that it finds
+    /// nowhere without them, or that leads to one that does, the folders those names are in.
+    fn put(
+        &mut self,
+        db: &TyDb,
+        put: &[(PathBuf, PathBuf)],
+        imports: &mut HashMap<String, HashMap<String, String>>,
+    ) -> BTreeMap<usize, BTreeSet<SystemPathBuf>> {
+        let given: RefCell<HashMap<PathBuf, Option<HashSet<String>>>> = RefCell::default();
+        let gives = |file: &Path, name: &str| {
+            let names = |path: &PathBuf| {
+                let file = db.file(&SystemPathBuf::from_path_buf(path.clone()).ok()?)?;
+                gives(parsed_module(db, db.program_file(file).python_file(db)).load(db).suite())
+            };
+            given.borrow_mut().entry(file.to_path_buf()).or_insert_with_key(names).as_ref().is_none_or(|names| names.contains(name))
+        };
         let read: Vec<(&Path, &[(Import, Option<Named>)])> = self.files.iter().map(|f| (f.path.as_path(), &f.names[..])).collect();
-        let (found, places) = self.folders.put(&read, put, &|name| self.library(name));
-        let finding: Vec<usize> = found.iter().map(|(f, ..)| *f).collect();
+        let found = self.folders.put(&read, put, &|name| self.library(name), &gives);
+        let mut from: BTreeMap<usize, BTreeSet<SystemPathBuf>> = BTreeMap::new();
         for (f, i, named) in found {
-            self.files[f].names[i].1 = Some(named);
+            let Importing { path, names, .. } = &mut self.files[f];
+            imports.entry(keyed_as(path)).or_default().entry(names[i].0.name.clone()).or_insert_with(|| keyed_as(&named.file));
+            if names[i].1.is_none() {
+                from.entry(f).or_default().extend(SystemPathBuf::from_path_buf(named.from.clone()));
+                names[i].1 = Some(named);
+            }
         }
+        // a package on the way to a module that is found nowhere is no answer to the import
+        self.files.iter_mut().for_each(|f| f.names.retain(|(import, named)| named.is_some() || !import.is_passed()));
         self.lead();
-        let put: HashSet<&PathBuf> = put.iter().map(|(_, folder)| folder).collect();
-        for (f, there) in self.files.iter().zip(&places.of) {
-            let on_path = |d: &PathBuf| put.contains(d) && places.folders.get_index_of(d).is_some_and(|d| there.contains(&d));
-            let named = f.names.iter().filter(|(import, _)| import.level == 0).filter_map(|(import, n)| Some((import, n.as_ref()?)));
-            let known = named.filter(|(_, n)| on_path(&n.from)).map(|(import, n)| (import.name.clone(), keyed_as(&n.file)));
-            imports.entry(keyed_as(&f.path)).or_default().extend(known);
+        let mut last: BTreeMap<usize, BTreeSet<SystemPathBuf>> = BTreeMap::new();
+        for (f, folders) in &from {
+            reached(&[*f], &self.importers, |_| true).into_iter().for_each(|f| last.entry(f).or_default().extend(folders.iter().cloned()));
         }
-        (reached(&finding, &self.importers, |_| true), places)
-    }
-
-    /// The imports of the file at `f`, by their place in it, that ty finds nothing for where it reads `file` as the program
-    /// numbered `program`; none where it finds another file than one of them names.
-    fn missed(&self, db: &TyDb, program: usize, file: File, f: usize) -> Option<BTreeSet<usize>> {
-        let found = self.files[f].names.iter().map(|(import, named)| (self.found(db, program, file, import), named.as_ref()));
-        let is_right = |(found, named): &(Option<Named>, Option<&Named>)| found.as_ref().is_none_or(|found| self.right(found, *named));
-        let found: Vec<_> = found.collect();
-        let missed = || found.iter().enumerate().filter(|(_, (found, named))| found.is_none() && named.is_some());
-        found.iter().all(is_right).then(|| missed().map(|(i, _)| i).collect())
+        last
     }
 
     /// Where ty finds `import` in `file`, read as the program numbered `program`: its file, and the folder its name is counted
@@ -330,8 +331,7 @@ impl Paths {
         let importing = ImportingFile::ResolverFile(self::program(db, program, ()).program_file(db, file).resolver_file(db));
         let name = (!import.name.is_empty()).then_some(import.name.as_str());
         let name = ModuleName::from_identifier_parts(db, importing, name, import.level).ok()?;
-        let path = resolve_module(db, importing, &name)?.file(db)?.path(db);
-        let file = path.as_system_path().map_or(PathBuf::from(path.as_str()), |p| db.system.on_disk(p).into_owned().into_std_path_buf());
+        let file = PathBuf::from(resolve_module(db, importing, &name)?.file(db)?.path(db).as_str());
         let package = file.file_stem().is_some_and(|s| s == "__init__");
         let from = file.ancestors().nth(name.components().count() + usize::from(package)).map(Path::to_path_buf).unwrap_or_default();
         Some(Named { file, from })
@@ -598,21 +598,26 @@ mod tests {
         });
     }
 
-    /// Files that each put a folder of their own on the path are read with one search path more, however many there are and
-    /// whatever the folders hold: the same module in each, or in each another.
+    /// Folders that code puts on the path are read with one search path more, however many there are, where none has a name of
+    /// another; of those that have the same names, each has one of its own. Scripts that put one folder on the path share it.
     #[test]
-    fn folders_the_code_puts_on_the_path_are_read_with_one_search_path_more() {
-        for name in ["utils", "utilsN"] {
-            let lessons = |n: usize| {
-                let manifest = "[project]\nname = \"course\"\nversion = \"0.1.0\"\n".to_string();
-                let each = (0..n).flat_map(|i| {
-                    let module = name.replace('N', &i.to_string());
-                    let run = format!("import sys\n\nsys.path.append(\"kit{i}\")\nimport {module}\n");
-                    [(format!("lesson{i}/run.py"), run), (format!("kit{i}/{module}.py"), String::new())]
-                });
-                read("course", &std::iter::once(("pyproject.toml".to_string(), manifest)).chain(each).collect::<Vec<_>>())
-            };
-            assert_eq!([2, 5].map(lessons), [2, 5].map(|n| Read { apart: n, untyped: 0, asked: 2 }), "{name}");
-        }
+    fn folders_the_code_puts_on_the_path_share_a_search_path_where_their_names_do_not_clash() {
+        // the search paths beside the one most files are read with, of lessons that each put a folder on the path which has a module
+        let more = |lessons: &[(&str, &str)]| {
+            let manifest = "[project]\nname = \"course\"\nversion = \"0.1.0\"\n".to_string();
+            let each = lessons.iter().enumerate().flat_map(|(i, (kit, module))| {
+                let run = format!("import sys\n\nsys.path.append(\"{kit}\")\nimport {module}\n");
+                [(format!("lesson{i}/run.py"), run), (format!("{kit}/{module}.py"), String::new())]
+            });
+            let files: Vec<(String, String)> = std::iter::once(("pyproject.toml".to_string(), manifest)).chain(each).collect();
+            let Read { apart, untyped, asked } = read("course", &files);
+            assert_eq!((apart, untyped), (lessons.len(), 0), "{lessons:?}");
+            asked - 1
+        };
+        assert_eq!(more(&[("kit0", "one"), ("kit1", "two"), ("kit2", "three"), ("kit3", "four")]), 1);
+        assert_eq!(more(&[("kit0", "one"), ("kit1", "one"), ("kit2", "one"), ("kit3", "one")]), 4);
+        assert_eq!(more(&[("kit0", "one"); 4]), 1);
+        // one clash costs the files it is of a path more, and the others none
+        assert_eq!(more(&[("kit0", "one"), ("kit1", "one"), ("kit1", "one"), ("kit1", "one")]), 2);
     }
 }

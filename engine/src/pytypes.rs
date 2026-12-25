@@ -54,7 +54,7 @@ use crate::environment::Environment;
 use crate::python::imports::Span;
 use crate::repo::Repo;
 
-use disk::{shown_as, Disk};
+use disk::{on_disk, shown_as, Disk};
 
 /// Where a definition lives: in the project, at its name, or in a library's module.
 #[derive(Clone, Debug, PartialEq)]
@@ -802,7 +802,7 @@ impl Ty {
                     .secondary_annotations()
                     .filter_map(|a| {
                         let UnifiedFile::Ty(f) = a.get_span().file() else { return None };
-                        Some((key(db.system.on_disk(f.path(db).as_system_path()?).as_std_path()), a.get_span().range()?))
+                        Some((key(on_disk(f.path(db).as_system_path()?).as_std_path()), a.get_span().range()?))
                     })
                     .collect();
                 Some(Broken { signature, bases })
@@ -1387,8 +1387,6 @@ struct TyDb {
     programs: RwLock<Vec<Arc<ProgramSettings>>>,
     /// Which program each own file is read as, by its place in `programs`, and which any other file is.
     reads: OnceLock<(HashMap<File, usize>, usize)>,
-    /// The own files that ty reads by another path than theirs.
-    shown: HashMap<SystemPathBuf, SystemPathBuf>,
 }
 
 impl TyDb {
@@ -1398,14 +1396,13 @@ impl TyDb {
         // ty finds the project's modules on disk by itself: what it may find there are the files
         // Python imports under the project
         repo.rests_on(at, SOURCES);
-        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![], holding: vec![] };
+        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![], sites: vec![] };
         let vendored = ty_vendored::file_system().clone();
         let mut db = TyDb {
             storage: salsa::Storage::new(None),
             version: PythonVersionWithSource::default(),
             programs: RwLock::default(),
             reads: OnceLock::new(),
-            shown: HashMap::new(),
             system,
             vendored,
             files: Files::default(),
@@ -1418,6 +1415,7 @@ impl TyDb {
         let above = root.ancestors().skip(1).find(|d| places.iter().all(|(p, _)| p != d.as_std_path()));
         db.system.above = above.map(SystemPath::to_path_buf);
         db.system.editable = setup.editable.clone();
+        db.system.sites = setup.env.roots.clone();
         let search_paths = db.search_paths(&db.with_above(&setup.whole())).expect("the project root is a search path");
         db.version = PythonVersionWithSource { version: setup.version, source: PythonVersionSource::default() };
         let configured = ProgramSettings {
@@ -1432,7 +1430,7 @@ impl TyDb {
 
     /// The file at `path` as ty reads it.
     fn file(&self, path: &SystemPath) -> Option<File> {
-        system_path_to_file(self, self.shown.get(path).cloned().unwrap_or_else(|| shown_as(path))).ok()
+        system_path_to_file(self, shown_as(path)).ok()
     }
 
     /// The program numbered `n`.
@@ -1697,9 +1695,9 @@ impl<'db> Reader<'_, 'db> {
         let file = range.file();
         let (key, path) = match file.path(self.db) {
             FilePath::System(p) => {
-                let p = self.db.system.on_disk(p).into_owned().into_std_path_buf();
-                let k = self.keys.borrow_mut().entry(p.clone()).or_insert_with(|| key(&p)).clone();
-                (Some(k), Some(p))
+                let p = on_disk(p).as_std_path();
+                let k = self.keys.borrow_mut().entry(p.to_path_buf()).or_insert_with(|| key(p)).clone();
+                (Some(k), Some(p.to_path_buf()))
             }
             _ => (None, None),
         };

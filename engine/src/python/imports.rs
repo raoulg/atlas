@@ -5,7 +5,7 @@
 //! a library's. A folder the code puts on `sys.path` is one place more, asked last (`Folders::put`).
 
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use indexmap::IndexSet;
@@ -33,6 +33,21 @@ impl Import {
         let mut found = Found::default();
         found.visit_body(body);
         found.0
+    }
+
+    /// The import of the module its statement asks for.
+    fn module(&self) -> Import {
+        Import { name: self.of.clone(), ..self.clone() }
+    }
+
+    /// What it takes from that module, if it takes something.
+    fn taken(&self) -> Option<&str> {
+        self.name.strip_prefix(&self.of)?.strip_prefix('.')
+    }
+
+    /// Whether it is a package on the way to the module its statement asks for.
+    pub(crate) fn is_passed(&self) -> bool {
+        self.name != self.of && self.taken().is_none()
     }
 
     /// The first part of its name.
@@ -80,6 +95,42 @@ impl<'a> Visitor<'a> for Found {
     }
 
     fn visit_expr(&mut self, _: &'a ast::Expr) {}
+}
+
+/// Whether the files that `named` gives for `imports` have some of what a file takes by them: a module by its name, or from one a
+/// name that `gives` says the file may have.
+fn has_taken(imports: &[&Import], named: &dyn Fn(&Import) -> Option<Named>, gives: &dyn Fn(&Path, &str) -> bool) -> bool {
+    let is_taken_from = |module: &Import| imports.iter().any(|i| i.of == module.name && i.taken().is_some());
+    imports.iter().any(|import| match import.taken() {
+        Some(name) => named(import).is_some() || named(&import.module()).is_some_and(|module| gives(&module.file, name)),
+        None => !import.is_passed() && !is_taken_from(import) && named(import).is_some(),
+    })
+}
+
+/// The names the statements `body` of a module may give; none where that may be any: with a star import, a `__getattr__` or
+/// `globals()`.
+pub(crate) fn gives(body: &[ast::Stmt]) -> Option<HashSet<String>> {
+    #[derive(Default)]
+    struct Gives(HashSet<String>);
+    impl<'a> Visitor<'a> for Gives {
+        fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
+            if let ast::Stmt::FunctionDef(ast::StmtFunctionDef { name, .. }) | ast::Stmt::ClassDef(ast::StmtClassDef { name, .. }) = stmt {
+                self.0.insert(name.to_string());
+            }
+            visitor::walk_stmt(self, stmt);
+        }
+        fn visit_alias(&mut self, a: &'a ast::Alias) {
+            self.0.extend(a.asname.as_ref().unwrap_or(&a.name).split('.').next().map(str::to_string));
+        }
+        fn visit_expr(&mut self, e: &'a ast::Expr) {
+            self.0.extend(e.as_name_expr().map(|n| n.id.to_string()));
+            visitor::walk_expr(self, e);
+        }
+    }
+    let mut found = Gives::default();
+    found.visit_body(body);
+    let any = ["*", "__getattr__", "globals"].iter().any(|name| found.0.contains(*name));
+    (!any).then_some(found.0)
 }
 
 /// Where an expression is written, by its first byte and its last.
@@ -160,8 +211,6 @@ impl Puts {
     fn folders(&mut self, e: &ast::Expr) {
         match e {
             ast::Expr::List(l) => l.elts.iter().for_each(|e| self.folders(e)),
-            ast::Expr::Tuple(t) => t.elts.iter().for_each(|e| self.folders(e)),
-            ast::Expr::Starred(s) => self.folders(&s.value),
             ast::Expr::BinOp(b) if self.is_list(e) => {
                 self.folders(&b.left);
                 self.folders(&b.right);
@@ -218,13 +267,6 @@ pub(crate) struct Folders {
     path: SearchPath,
 }
 
-/// The folders that are a place for a file because code puts a folder on the path.
-pub(crate) struct Places {
-    pub(crate) folders: IndexSet<PathBuf>,
-    /// Those of each file, by their place in `folders`.
-    pub(crate) of: Vec<BTreeSet<usize>>,
-}
-
 /// What an import names: the file, and the folder its name is counted from.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Named {
@@ -268,15 +310,6 @@ impl Folders {
         self.files.contains(file)
     }
 
-    /// What stands right in each folder: the project's files, and the folders one lies below.
-    pub(crate) fn contents(&self) -> HashMap<&Path, Vec<&Path>> {
-        let mut out: HashMap<&Path, Vec<&Path>> = HashMap::new();
-        for path in self.files.iter().chain(&self.folders) {
-            path.parent().into_iter().for_each(|folder| out.entry(folder).or_default().push(path));
-        }
-        out
-    }
-
     /// Whether `folder` holds the file that says it is a package.
     pub(crate) fn is_marked(&self, folder: &Path) -> bool {
         self.package(folder).is_some()
@@ -292,6 +325,12 @@ impl Folders {
     /// the package, so there it is where the folder is on the search path.
     pub(crate) fn is_asked(&self, folder: &Path) -> bool {
         self.is_on_path(folder) || !self.is_marked(folder)
+    }
+
+    /// The folders a name is asked of for where `file` stands: its home, and each above the file.
+    pub(crate) fn around(&self, file: &Path) -> Vec<PathBuf> {
+        let above = self.above(file).filter(|d| self.is_asked(d)).map(Path::to_path_buf);
+        std::iter::once(self.home(file)).chain(above).collect()
     }
 
     /// The folders above `file`, from its own up to and with the project's root.
@@ -336,87 +375,93 @@ impl Folders {
 
     /// What the files of `read`, each beside its imports and what those name, find in the folders that code puts on the path, each
     /// beside the file that puts it there (`put`): the place of a file in `read`, that of an import in the file, and what it names.
-    /// With it the places of each file of `read`: a folder is one for every file of a program that puts it there, and so is where a
-    /// program with such a file starts. All a file asks for by one first name is asked of one place: of none where it finds
-    /// something by it without them, in the project or in a library, and else of the one that alone holds a file by it.
+    /// A folder is a place for every file of a program that puts it there. All a file asks for by one first name is asked of one
+    /// place: of the one where it finds something by it without them, and else of the one that alone holds what the file takes. What
+    /// it finds without them is given where it lies in such folders. `library` says whether a library has a module, and `gives`
+    /// whether a file may have a name.
     pub(crate) fn put(
         &self,
         read: &[(&Path, &[(Import, Option<Named>)])],
         put: &[(PathBuf, PathBuf)],
         library: &dyn Fn(&str) -> bool,
-    ) -> (Vec<(usize, usize, Named)>, Places) {
+        gives: &dyn Fn(&Path, &str) -> bool,
+    ) -> Vec<(usize, usize, Named)> {
         let at: HashMap<&Path, usize> = read.iter().enumerate().map(|(f, (file, _))| (*file, f)).collect();
-        // what each file leads to: what its imports name, and what a test runner loads before it
+        // the imports of each file by their first names, with whether it finds something by that, or a library has it
+        let mut asked: Vec<BTreeMap<&str, (bool, Vec<usize>)>> = vec![BTreeMap::new(); read.len()];
+        // what each file leads to: what its imports name, and what runs before it
         let mut leads: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); read.len()];
-        // the imports of each file by whose first name it finds nothing
-        let mut nowhere: Vec<Vec<usize>> = vec![vec![]; read.len()];
         for (f, (file, names)) in read.iter().enumerate() {
-            leads[f].extend(names.iter().filter_map(|(_, named)| at.get(named.as_ref()?.file.as_path())));
-            leads[f].extend(self.shared(file).iter().filter_map(|shared| at.get(shared.as_path())));
-            let absolute = || names.iter().enumerate().filter(|(_, (import, _))| import.level == 0);
-            let found = absolute().filter(|(_, (import, named))| named.is_some() || library(&import.name));
-            let found: HashSet<&str> = found.map(|(_, (import, _))| import.top()).collect();
-            nowhere[f] = absolute().filter(|(_, (import, _))| !found.contains(import.top())).map(|(i, _)| i).collect();
-        }
-        // where a program starts that is a file: in its home, or in its own folder where it is run by its path
-        let mut places = IndexSet::new();
-        let start = |file: &Path| [self.home(file), self.above(file).next().unwrap_or(&self.root).to_path_buf()];
-        let starts: Vec<[usize; 2]> = read.iter().map(|(file, _)| start(file).map(|d| places.insert_full(d).0)).collect();
-        // the folders each file puts on the path, itself or by what it leads to, and the places it has: those of each program it is in
-        let mut puts: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); read.len()];
-        for (file, folder) in put.iter().filter(|(_, folder)| self.folders.contains(folder)) {
-            if let Some(f) = at.get(file.as_path()) {
-                puts[*f].insert(places.insert_full(folder.clone()).0);
+            for (i, (import, named)) in names.iter().enumerate().filter(|(_, (import, _))| import.level == 0) {
+                let (is_found, of) = asked[f].entry(import.top()).or_default();
+                *is_found |= named.is_some() || library(&import.name);
+                of.push(i);
             }
+            let named = names.iter().filter_map(|(_, named)| Some(named.as_ref()?.file.clone()));
+            leads[f] = named.chain(self.runs_before(file)).filter_map(|file| at.get(file.as_path()).copied()).collect();
         }
-        let mut there: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); read.len()];
-        let mut asked = there.clone();
+        // what `named` gives for the imports `of` one first name in the file at `f`, where that has what they take
+        let taken = |f: usize, of: &[usize], named: &dyn Fn(&Import) -> Option<Named>| -> Vec<(usize, Named)> {
+            let imports: Vec<&Import> = of.iter().map(|i| &read[f].1[*i].0).collect();
+            match has_taken(&imports, named, gives) {
+                true => of.iter().zip(&imports).filter_map(|(i, import)| Some((*i, named(import)?))).collect(),
+                false => vec![],
+            }
+        };
+        let folders: IndexSet<&Path> = put.iter().map(|(_, folder)| folder.as_path()).collect();
+        let held = |d: usize, f: usize, of: &[usize]| {
+            taken(f, of, &|import| self.statement(import, |parts| self.on_path(vec![folders[d].to_path_buf()], parts)))
+        };
+        // the folders each file puts on the path, itself or by what it leads to, and its places: those of each program it is in
+        let mut puts: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); read.len()];
+        for (file, folder) in put {
+            at.get(file.as_path()).into_iter().for_each(|f| puts[*f].extend(folders.get_index_of(folder.as_path())));
+        }
+        let (mut places, mut passed) = (puts.clone(), vec![BTreeSet::new(); read.len()]);
         // each step only adds, so what is reached is the least set that is closed under them
         let mut grown = true;
         while std::mem::take(&mut grown) {
-            let mut add = |to: &mut BTreeSet<usize>, more: &[usize]| {
-                let known = to.len();
-                to.extend(more);
-                grown |= to.len() > known;
-            };
             for f in 0..read.len() {
-                let led: Vec<usize> = leads[f].iter().flat_map(|g| puts[*g].iter().copied()).collect();
-                add(&mut puts[f], &led);
-                let own: Vec<usize> = puts[f].iter().copied().chain(starts[f].into_iter().filter(|_| !puts[f].is_empty())).collect();
-                add(&mut there[f], &own);
-                let new: Vec<usize> = there[f].difference(&asked[f]).copied().collect();
-                if new.is_empty() {
-                    continue;
+                let (known, led) = (puts[f].len(), leads[f].iter().flat_map(|g| puts[*g].iter().copied()).collect::<Vec<_>>());
+                puts[f].extend(&led);
+                places[f].extend(&led);
+                let new: Vec<usize> = places[f].difference(&passed[f]).copied().collect();
+                grown |= puts[f].len() > known || !new.is_empty();
+                passed[f].extend(&new);
+                leads[f].iter().for_each(|g| places[*g].extend(&new));
+                let open = || asked[f].values().filter(|(is_found, _)| !is_found);
+                let brought = new.iter().flat_map(|d| open().flat_map(|(_, of)| held(*d, f, of)));
+                for g in brought.filter_map(|(_, named)| at.get(named.file.as_path()).copied()).collect::<Vec<_>>() {
+                    leads[f].insert(g);
+                    let here = places[f].clone();
+                    places[g].extend(here);
                 }
-                asked[f] = there[f].clone();
-                let held = new.iter().flat_map(|d| nowhere[f].iter().map(|i| self.held(&places[*d], &read[f].1[*i].0)));
-                let brought: Vec<usize> = held.filter_map(|named| at.get(named?.file.as_path()).copied()).collect();
-                add(&mut leads[f], &brought);
-                let here: Vec<usize> = there[f].iter().copied().collect();
-                leads[f].iter().for_each(|g| add(&mut there[*g], &here));
             }
         }
-        let answer = |f: usize, i: usize| {
-            let import = &read[f].1[i].0;
-            let asked: Vec<&Import> = nowhere[f].iter().map(|j| &read[f].1[*j].0).filter(|other| other.top() == import.top()).collect();
-            let mut holding = there[f].iter().map(|d| &places[*d]).filter(|d| asked.iter().any(|import| self.held(d, import).is_some()));
-            holding.next().filter(|_| holding.next().is_none()).and_then(|d| self.held(d, import))
-        };
-        let each = (0..read.len()).flat_map(|f| nowhere[f].iter().map(move |i| (f, *i)));
-        let named = each.filter_map(|(f, i)| Some((f, i, answer(f, i)?))).collect();
-        (named, Places { folders: places, of: there })
+        let mut out = vec![];
+        for (f, (_, names)) in read.iter().enumerate() {
+            let known = |import: &Import| names.iter().find(|(other, _)| other == import)?.1.clone();
+            let is_place = |d: &Path| folders.get_index_of(d).is_some_and(|d| places[f].contains(&d));
+            for (is_found, of) in asked[f].values() {
+                let named = if *is_found {
+                    Some(taken(f, of, &known)).filter(|found| found.iter().all(|(_, named)| is_place(&named.from)))
+                } else {
+                    let mut holding = places[f].iter().map(|d| held(*d, f, of)).filter(|held| !held.is_empty());
+                    holding.next().filter(|_| holding.next().is_none())
+                };
+                out.extend(named.into_iter().flatten().map(|(i, named)| (f, i, named)));
+            }
+        }
+        out
     }
 
-    /// What `import` names in `folder` alone.
-    fn held(&self, folder: &Path, import: &Import) -> Option<Named> {
-        self.statement(import, |parts| self.on_path(vec![folder.to_path_buf()], parts))
-    }
-
-    /// The files a test runner loads before the tests of `file`.
-    fn shared(&self, file: &Path) -> Vec<PathBuf> {
+    /// The files that run before `file` does: the `__init__.py` of each package it stands in, and what a test runner loads before
+    /// the tests of it.
+    fn runs_before(&self, file: &Path) -> Vec<PathBuf> {
         let is_test = file.strip_prefix(&self.root).is_ok_and(|rel| PYTEST.collects_from(rel));
-        let name = PYTEST.shares.filter(|_| is_test);
-        name.map(|name| self.above(file).map(|d| d.join(name)).collect()).unwrap_or_default()
+        let shared = PYTEST.shares.filter(|_| is_test).map(|name| self.above(file).map(move |d| d.join(name)));
+        let packages = self.above(file).take_while(|d| self.packages.contains(*d) && !is_notebook(file)).filter_map(|d| self.package(d));
+        packages.chain(shared.into_iter().flatten()).collect()
     }
 
     /// The file of the module `parts` asked for in `file`, `level` folders up.
@@ -669,7 +714,7 @@ mod tests {
         let of: Vec<(&Path, &[(Import, Option<Named>)])> = read.iter().map(|(file, names)| (file.as_path(), &names[..])).collect();
         let put: Vec<(PathBuf, PathBuf)> = put.iter().map(|(file, folder)| (at(file), at(folder))).collect();
         let shown = |p: &Path| p.strip_prefix("/p").unwrap().to_string_lossy().replace('\\', "/");
-        let (found, _) = f.put(&of, &put, &library);
+        let found = f.put(&of, &put, &library, &|_, _| true);
         found.into_iter().map(|(f, i, n)| [shown(of[f].0), of[f].1[i].0.name.clone(), shown(&n.file)]).collect()
     }
 
@@ -715,6 +760,54 @@ mod tests {
             let to = format!("two/{}.py", name.replace('.', "/"));
             let found = added(&[nearer, &to], &[("one/run.py", &[name.split('.').next().unwrap(), name])], &[("one/run.py", "two")]);
             assert_eq!(found, is_asked.then(|| ["one/run.py".to_string(), name.to_string(), to]).into_iter().collect(), "{nearer} {name}");
+        }
+    }
+
+    /// What a package's `__init__.py` puts on the path is there for each module of the package and below it, also for one that takes
+    /// nothing from it, and for a file that imports one. A notebook runs in no package.
+    #[test]
+    fn a_folder_a_package_adds_is_there_for_what_stands_in_it() {
+        for package in ["pkg/__init__.py", "pkg/deep/__init__.py"] {
+            let read: &[(&str, &[&str])] = &[
+                ("pkg/__init__.py", &[]),
+                ("pkg/deep/__init__.py", &[]),
+                ("pkg/deep/job.py", &["tool"]),
+                ("pkg/deep/look.ipynb", &["tool"]),
+                ("one/run.py", &["pkg", "pkg.deep", "tool"]),
+                ("one/aside.py", &["tool"]),
+            ];
+            let found = added(&["two/tool.py"], read, &[(package, "two")]);
+            let those = ["pkg/deep/job.py", "one/run.py"].map(|file| [file, "tool", "two/tool.py"].map(str::to_string));
+            assert_eq!(found, those.into(), "{package}");
+        }
+    }
+
+    /// A module gives the names its code binds, by whatever statement; of one that may bind any, no name is said to be missing.
+    #[test]
+    fn a_module_gives_the_names_its_code_binds() {
+        let of = |code: &str| gives(ruff_python_parser::parse_module(code).expect("the code parses").suite());
+        for code in [
+            "def load(): ...",
+            "async def load(): ...",
+            "class load: ...",
+            "load = 1",
+            "load: int = 1",
+            "with open('x') as load: ...",
+            "for load in []: ...",
+            "import load",
+            "import load.part",
+            "import part as load",
+            "from part import load",
+            "from part import name as load",
+            "try:\n    import x\nexcept ImportError:\n    load = None",
+        ] {
+            assert!(of(code).is_some_and(|names| names.contains("load")), "{code}");
+        }
+        for code in ["", "'load'", "# load", "from load import name", "import part.load", "import load as name", "name.load = 1"] {
+            assert!(of(code).is_some_and(|names| !names.contains("load")), "{code}");
+        }
+        for code in ["from part import *", "def __getattr__(name): ...", "globals()['load'] = 1", "globals().update(load=1)"] {
+            assert_eq!(of(code), None, "{code}");
         }
     }
 }
