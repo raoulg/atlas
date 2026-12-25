@@ -25,7 +25,7 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, blocksNamed, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, standsIn, sumVariants, putInFocus, united, testCode,
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, blocksNamed, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, standsIn, sumVariants, putInFocus, focusedAs, united, testCode,
   restOfFocus: () => FOCUS.rest,
   usesOfReading: s => { SIDE = s; try { return usesOf(); } finally { SIDE = null; } }};`)(D, window);
 const {V} = M;
@@ -882,15 +882,19 @@ function testFaults() {
 // `F₀`, those in focus that lie in no block in focus at the top, and the rest's: each package that holds no code in focus and,
 // beside a class or a base class in focus, each block of its package that holds none, the outermost of them in the rest's
 // frame; a type's home `F₀`'s where it is a block of the focus, else outside every package; the calls with an end in the
-// focus. What is in focus is a block of `F₀`: a package by its name, a class or a base class by its step, a function by its id, and
-// a class of one function, which has no block, by that function
+// focus. What is in focus is a block of `F₀`: a package by its name, a class or a base class by its step, a function by its id. A
+// class that `F₀` has no block of names its functions, each a box of `F₀`; one that has a block names that block alone, and a method
+// that stands outside it is of the rest, written in another module or only declared
 const REST_FRAME = "n:unit:~rest";
 const focusKey = step => (step.startsWith("unit:") ? step.slice(5) : step);
-const namedAlone = (P, U) => U.includes(P.steps[0]) || U.includes(`cls:${M.byId.get(P.steps[0])?.cls}`);
+const namedAlone = (F0, P, U) => {
+  const cls = M.byId.get(P.steps[0])?.cls, named = `cls:${cls}`;
+  return U.includes(P.steps[0]) || (!!cls && U.includes(named) && ![...F0.frames.values()].some(f => f.step === named));
+};
 function starOf(F0, U) {
   const unitAt = fid => (F0.frames.get(fid)?.step.startsWith("unit:") ? F0.frames.get(fid).step.slice(5) : null);
   const inFocus = fid => { for (let f = fid; f; f = F0.frames.get(f).parent) if (U.includes(focusKey(F0.frames.get(f).step))) return true; return false; };
-  const mine = [...F0.pills.values()].filter(P => inFocus(P.parent) || namedAlone(P, U)), mineIds = new Set(mine.map(P => P.id));
+  const mine = [...F0.pills.values()].filter(P => inFocus(P.parent) || namedAlone(F0, P, U)), mineIds = new Set(mine.map(P => P.id));
   const upward = fid => { const out = []; for (let f = fid; f; f = F0.frames.get(f).parent) out.push(f); return out; };
   const holding = new Set([...[...F0.frames.keys()].filter(inFocus), ...mine.map(P => P.parent)].flatMap(upward)), holds = fid => holding.has(fid);
   const kind = k => { const t = F0.places.get(k)?.type; return t ? M.kindOf(t) : k; };
@@ -916,7 +920,7 @@ function starOf(F0, U) {
   return {...F0, places, pills, frames, calls};
 }
 // The sets of blocks put in focus: of the packages each subset while there are few, else each alone and each pair; each
-// class and each base class alone; the first function of all and the last, and the first class of one function
+// class and each base class alone; the first function of all and the last, and the first class that has no block
 function focusSets(F0) {
   const units = [...F0.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
   const blocks = [...F0.frames.values()].filter(f => /^(cls|fam):/.test(f.step)).map(f => [f.step]);
@@ -1016,6 +1020,25 @@ function namingFaults() {
       if (left !== want) out.push(`a shift-click on ${key} in the focus on ${blocks.join(", ")}, named ${named.join(", ")}, leaves ${left || "nothing"} in focus, not ${want || "nothing"}`);
     }
   }
+  // A function is a box of `F₀` as a package is, by its id, and so is a class without a block, by its functions; a method in the block
+  // of its class is no box to put in focus. A shift-click on the box that is in focus lets go of it, on one inside the focus narrows
+  // to it, on one beside it adds it, and a package around it takes its place
+  const pills = [...F0.pills.values()], classed = new Set([...F0.frames.values()].map(f => f.step)), asClass = P => `cls:${M.byId.get(P.steps[0])?.cls}`;
+  const isFn = P => M.byId.get(P.steps[0])?.kind === "function", ofNone = P => !isFn(P) && !!M.byId.get(P.steps[0])?.cls && !classed.has(asClass(P)), nameOf = P => (isFn(P) ? P.steps[0] : ofNone(P) ? asClass(P) : null);
+  const asked = [pills.find(isFn), pills.findLast(isFn), pills.find(ofNone)].filter(Boolean);
+  const clicked = (focus, step) => { setState(state(focus)); M.plan(); M.putInFocus(M.focusedAs(step)); return [...V.focus].sort().join(", "); };
+  const click = (focus, step, want) => { const left = clicked(focus, step); if (left !== [...want].sort().join(", ")) out.push(`a shift-click on ${step} in the focus on ${focus.join(", ")} leaves ${left || "nothing"} in focus, not ${want.join(", ") || "nothing"}`); };
+  setState(state([])); M.plan();
+  for (const P of pills) if (M.focusedAs(P.steps[0]) !== nameOf(P)) out.push(`the box ${P.steps[0]} is put in focus as ${M.focusedAs(P.steps[0])}, and it is ${nameOf(P)}`);
+  for (const P of asked) {
+    // the packages around it, which hold all it is
+    const name = nameOf(P), step = P.steps[0], ups = P => { const out = []; for (let f = F0.frames.get(P.parent); f; f = F0.frames.get(f.parent)) out.push(f.step); return out; };
+    const around = pills.filter(Q => nameOf(Q) === name).map(ups).reduce((a, b) => a.filter(u => b.includes(u))).filter(u => u.startsWith("unit:"));
+    click([name], step, []);
+    for (const u of around) { click([name], u, [u.slice(5)]); click([u.slice(5)], step, [name]); }
+    const other = pills.find(Q => nameOf(Q) && nameOf(Q) !== name);
+    if (other) click([name], other.steps[0], [name, nameOf(other)]);
+  }
   setState(blank());
   return out;
 }
@@ -1039,7 +1062,7 @@ function focusFaults(tests) {
   for (const U of focusSets(F0)) {
     const name = `${pre}the focus on ${U.join(", ")}`, star = starOf(F0, U);
     const above = new Set();
-    const around = [...[...F0.frames.values()].filter(f => U.includes(focusKey(f.step))).map(f => f.parent), ...[...F0.pills.values()].filter(P => namedAlone(P, U)).map(P => P.parent)];
+    const around = [...[...F0.frames.values()].filter(f => U.includes(focusKey(f.step))).map(f => f.parent), ...[...F0.pills.values()].filter(P => namedAlone(F0, P, U)).map(P => P.parent)];
     for (const at of around) for (let g = at; g; g = F0.frames.get(g).parent) above.add(F0.frames.get(g).step);
     const boxes = [...star.frames.values()].map(f => f.step || "unit:~rest");
     const sets = boxes.length <= ALL_SUBSETS

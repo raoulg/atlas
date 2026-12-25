@@ -1404,8 +1404,13 @@ plan too, the hierarchy below a module taken of the fiber after it, and both way
 A focus, the overview with a set `U` of its blocks singled out (shift-click), is a fiber of `F₀`, not a
 construction of its own. A block of `F₀` is a package, a class, a base class with the classes that keep
 its promise, or a function: whatever `F₀` draws as one box can be in focus, and the rule below reads the same for each
-("package" stands for the block). A class of one function is that function, so a focus on the one is a focus on the other.
-Beside a class or a function in focus, the other blocks of its package are blocks of the rest.
+("package" stands for the block). Beside a class or a function in focus, the other blocks of its package that hold functions are
+blocks of the rest; a function in none of them is a box of its own there, beside the focus, since it has nothing to open.
+
+A class with a block names that block, and a method that stands outside it is a function beside the focus as any other: one that
+another module writes, and one that the class only declares, which runs no body. A class that `F₀` draws no block of names its
+functions, each a box of `F₀`: a class of one function is that function (Currying), and one whose functions stand one by one in
+the modules that write them is those.
 
 A focus is the set `U`, whatever names it was given by, so shift-click asks the set (`putInFocus`). A block inside `U` is
 in focus already, one of several blocks of `U` or a block below one of them, and naming it can only mean it alone: the

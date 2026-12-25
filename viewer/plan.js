@@ -598,6 +598,13 @@ const REST = "~rest";
 // what the reader puts in focus: a package by its name, a class or a base class by its block (`cls:`, `fam:`), a function by its id
 const focusKey = step => (step.startsWith("unit:") ? step.slice(5) : step);
 const isRest = u => u.startsWith("~");
+// The name the box of a step of the overview has in focus: a block's own; a function's id; of a method the class it is of, where the
+// overview has no block of that class. None for a part, for the rest, and for a method of a class that has a block
+const focusedAs = step => {
+  if (/^(unit|cls|fam):/.test(step)) return isRest(focusKey(step)) ? null : focusKey(step);
+  const n = byId.get(step);
+  return n?.kind === "function" ? step : n?.cls && !MAP.frames.has(`n:cls:${n.cls}`) ? `cls:${n.cls}` : null;
+};
 // the focus last planned: the packages of its rest, those of them that share a type with it (the most first), and the
 // packages in it (`focusBase`)
 let FOCUS = {rest: [], around: [], steps: new Set(), above: new Map()};
@@ -3193,8 +3200,8 @@ const focusBase = () => {
     if (!focused.has(fid)) focused.set(fid, named.has(focusKey(fr.get(fid).step)) || isFocused(fr.get(fid).parent));
     return focused.get(fid);
   };
-  // a function is in focus in a block that is, or by itself: named, or as the one function of a class that is, which has no block
-  const alone = P => named.has(P.steps[0]) || named.has(`cls:${byId.get(P.steps[0])?.cls}`), inFocus = P => !!P && (isFocused(P.parent) || alone(P));
+  // a function is in focus in a block that is, or by itself, by the name its box has (`focusedAs`)
+  const alone = P => named.has(focusedAs(P.steps[0])), inFocus = P => !!P && (isFocused(P.parent) || alone(P));
   // a frame holds the focus when a block or a function of the focus lies in it or is it
   const holding = new Set();
   for (const fid of [...[...fr.keys()].filter(isFocused), ...[...F0.pills.values()].filter(alone).map(P => P.parent)]) for (let f = fid; f; f = fr.get(f).parent) holding.add(f);
@@ -3240,11 +3247,16 @@ const focusBase = () => {
     if (!shares.has(u)) shares.set(u, new Set());
     ts.forEach(t => shares.get(u).add(t));
   }
+  // the blocks around each block and each function; around a class that has no block, those that hold all its functions
+  const above = new Map(), ups = fid => (fid ? [focusKey(fr.get(fid).step), ...ups(fr.get(fid).parent)] : []);
+  const stands = (key, fid) => above.set(key, above.has(key) ? above.get(key).filter(u => ups(fid).includes(u)) : ups(fid));
+  for (const P of F0.pills.values()) stands(focusedAs(P.steps[0]), P.parent);
+  for (const f of fr.values()) stands(focusKey(f.step), f.parent);
   if (!SIDE) FOCUS = {
     rest: tops,
     around: [...shares].filter(([, s]) => s.size).map(([u, s]) => ({u, n: s.size})).sort((a, b) => b.n - a.n || a.u.localeCompare(b.u)),
     steps: new Set([...frames.values()].filter(f => isFocused(f.id)).map(f => f.step)),
-    above: new Map([...[...F0.pills.values()].filter(alone).map(P => [named.has(P.steps[0]) ? P.steps[0] : `cls:${byId.get(P.steps[0]).cls}`, P.parent]), ...[...fr.values()].map(f => [focusKey(f.step), f.parent])].map(([key, fid]) => { const up = []; for (let a = fid; a; a = fr.get(a).parent) up.push(focusKey(fr.get(a).step)); return [key, up]; })),
+    above,
   };
   if (tops.length) frames.set(rest, {id: rest, step: "unit:" + REST, parent: null, hue: null, title: stepName("unit:" + REST)});
   return {...F0, places, pills, frames, calls};
