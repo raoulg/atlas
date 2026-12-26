@@ -2099,8 +2099,8 @@ diagram; the laws are asked of every program under the pairs in `engine/tests/ou
 **What.** A map from the pieces of a program to blocks, given by naming some of them. The program is a tree: a function stands
 in its module, the module in its package, the package in its part. A grouping puts nodes of its own into that tree, and what it
 gives is a tree again, whose levels are quotients of the same uses.
-**In Atlas.** A grouping is a list of groups, each a name and what it holds: ids of the program, or a group written inside it. What
-a group names stands in the group, and no longer where it stood. All else stands as the code says. An outline is of a level of a tree
+**In Atlas.** A grouping is a list of groups, each a name and what it holds: ids of the program, or a group written inside it; a group
+can say too that it stands further out than what it holds (below). What a group names stands in the group, and no longer where it stood. All else stands as the code says. An outline is of a level of a tree
 (Outline), so it is of a level of this one by the same rules: a line, an interface, how open a block is, its entries, what it touches,
 the order, the rest of the program and the way into a block are for a group what they are for a block of the code. To move a piece
 is to name it in another group. There is no second notion for it.
@@ -2473,8 +2473,8 @@ they are asked for, a column is as wide as a card and its lanes, the page stands
 way only from the block they leave or to the block they end in. Of groups (`regroup`, `Sight::groups`): for groupings drawn at random
 the page reads what the engine reads and refuses what it refuses, in its words, and at every place, closed and opened, its outline is
 the engine's; a view and its address have the groups; a group is marked, and no line that ends at one warns; and outside a block that
-a group stands in the picture is what it was, the same boxes in the same places. Of steps (`asOneGroup`, `intoGroup`, `outOfGroups`,
-`takenApart`, `calledNow` and `droppedOn` in `viewer/plan.js`; `followStep`, `turnStep`): of steps drawn one after another, that a step and its
+a group stands in the picture is what it was, the same boxes in the same places. Of steps (`asOneGroup`, `intoGroup`, `outOfGroups`, `backIn`,
+`takenApart`, `calledNow`, `droppedOn` and `droppedOutside` in `viewer/plan.js`; `followStep`, `turnStep`): of steps drawn one after another, that a step and its
 undo give back the view and what was opened since; that a piece stands in the groups the step puts it in, with those of the block it went in, and any other piece where
 it stood; that a gesture and its button are one step; that the picture has what a step was about, or its words say where that is; and that
 every step gives a grouping the engine takes, whose outline is the page's.
