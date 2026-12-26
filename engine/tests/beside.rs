@@ -1807,7 +1807,8 @@ def main() -> None:
     }
 
     /// Files of a package that import one another round keep every use and every promise when one of them has the line, or what runs
-    /// before them, or what they take relatively; and with it they say what the configuration says.
+    /// before them, or what they take relatively; and with it they say what the configuration says. A name that one of them takes from
+    /// the place and hands on ends at that file where nothing says what it is, and with the line where the place writes it.
     #[test]
     fn an_addition_leaves_a_round_of_a_package_whole() {
         for top in ["", "src/"] {
@@ -1825,12 +1826,11 @@ def main() -> None:
                     for uses in [&main, &start] {
                         assert!(uses.iter().any(|(.., to)| to == "tools.check.Check.by"), "{id}: {uses:#?}");
                     }
-                    assert_eq!(
-                        uses(&without).difference(&uses(&with)).collect::<Vec<_>>(),
-                        Vec::<&(String, String, String)>::new(),
-                        "{id}"
-                    );
-                    assert_eq!(uses(&with), uses(&configured), "{id}");
+                    let (before, after) = (uses(&without), uses(&with));
+                    let written = |by: &str| after.iter().any(|(src, _, to)| src == by && to.starts_with("tools.check"));
+                    let kept = |u: &(String, String, String)| after.contains(u) || (u.2 == "app.deep.context" && written(&u.0));
+                    assert_eq!(before.iter().filter(|u| !kept(u)).collect::<Vec<_>>(), Vec::<&(String, String, String)>::new(), "{id}");
+                    assert_eq!(after, uses(&configured), "{id}");
                     assert!(with.nodes.iter().all(|n| n.breaks.is_none()), "{id}");
                 }
             }
