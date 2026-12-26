@@ -2073,6 +2073,9 @@ A quotient to one block has no lines and says nothing of the program, so a place
 code, is passed through to the first place in it that holds several, and where none does to the last there is. So the outline of a
 script that is one module is of the functions in it.
 
+Test code is in an outline where a reader asks for it, or where what is asked for holds nothing else. A block in which test code alone does
+something is test code: a package's own module that holds the tests of its modules and no more is a block with the tests and none without.
+
 Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
 no level of the program puts in one: a path out of the place into one package outside and back from another would close a

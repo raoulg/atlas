@@ -42,6 +42,9 @@ pub struct Piece {
     pub id: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
+    /// That it does nothing (`Hierarchy::does`), by which nothing is left of a block that groups took the rest of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<Idle>,
     /// How many functions it holds.
     #[serde(skip_serializing_if = "none")]
     pub functions: usize,
@@ -50,6 +53,14 @@ pub struct Piece {
     pub entries: Vec<(usize, EntryKind, String)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<Touched>,
+}
+
+/// How far a piece does nothing: at all, or in the program without its test code, of which a use starts or ends in it.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    Always,
+    WithoutTests,
 }
 
 /// A place of the world a piece touches, with its kind and glyph, and how many of its touches are of that place. It is named by its
@@ -147,9 +158,16 @@ impl Cut {
             }
         }
         let at: HashMap<(usize, bool), usize> = held.keys().enumerate().map(|(i, k)| (*k, i)).collect();
+        let blocks = Hierarchy::of(g);
+        let idle = |by_test: bool, nodes: &[&Node]| match [by_test, true].map(|tests| nodes.iter().any(|n| blocks.does(n, tests))) {
+            [true, _] => None,
+            [_, true] => Some(Idle::WithoutTests),
+            _ => Some(Idle::Always),
+        };
         let piece = |((p, by_test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
             id: whole.frames[*p][0].clone(),
             test: *by_test,
+            idle: idle(*by_test, nodes),
             functions: nodes.iter().filter(|n| is_function(n)).count(),
             entries: nodes
                 .iter()
@@ -213,7 +231,6 @@ impl Cut {
         }
         let names = names.names;
 
-        let blocks = Hierarchy::of(g);
         let tops = &blocks.units.tops;
         let several = tops.len() > 1;
         let ids = |held: Vec<Block>| held.iter().map(|b| b.holds[0].clone()).collect::<Vec<String>>();

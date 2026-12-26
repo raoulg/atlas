@@ -589,8 +589,13 @@ const focusNames = () => {
   return [...new Set(names.map(boxNamed))].filter(n => !around.some(p => n !== p && idStandsIn(n, p)));
 };
 const focusBlocks = () => new Set(focusNames().flatMap(blocksNamed));
-// a name the flowchart has in focus is let go of with the names it stands for
-const letGo = name => { if (!V.focus.has(name)) V.focus = new Set(codeInFocus()); for (const n of V.focus.has(name) ? [name] : [...V.focus].filter(n => idStandsIn(n, name))) V.focus.delete(n); };
+// a name in focus is let go of: by itself, and in the flowchart, where a package may stand for its own module and the names in it are left to
+// it (`focusNames`), with the names it stands for
+const letGo = name => {
+  if (!V.focus.has(name)) V.focus = new Set(codeInFocus());
+  const names = [...V.focus], stands = !names.includes(name) || (drawnAs() !== "outline" && names.some(n => n !== name && boxNamed(n) === name));
+  for (const n of stands ? names.filter(n => idStandsIn(n, name)) : [name]) V.focus.delete(n);
+};
 const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (bareId(u) !== u) return bareId(u); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
 const partOfUnit = u => { const m = [...byId.values()].find(n => n.kind === "module" && inUnit(n.id, u)); return m ? partOf(m) : partOf({}); };
 // the rest of the code around a focus is one block (`~rest`), drawn on both sides of the focus: as `~in` it hands data to
@@ -3736,6 +3741,8 @@ const closeOutline = id => {
   const held = withinOutline(id), beside = outlinePlace().blocks.filter(b => standsWithin(b, id)), apart = new Set(beside.flatMap(b => [b, ...withinOutline(b)]));
   for (const b of [id, ...held].filter(b => !apart.has(b))) { const [open, k] = openSet(b); open.delete(k); }
 };
+// what is open in the block `id` stays open, and no other block does
+const keepOpenIn = id => { for (const open of [...V.open.units]) if (!codeOf(id).some(h => standsAt(open).includes(h))) V.open.units.delete(open); };
 // the blocks among `ids` that count: those with code of the program, and with test code where it is asked for. A level of one block
 // that is no test code is passed through: `through` names the blocks on the way
 const outlineLevel = (ids, tests, apart = [], through = []) => {
@@ -4036,8 +4043,10 @@ const wayOf = (id, moved) => {
     next = codeWay(at);
   }
 };
-// Names in words: `a, b and c`, and the first `most` of them with how many more there are
+// Names in words: `a, b and c`; `fewOf`, of more than three the first two and how many more there are; and `firstOf`, the first `most` of
+// them as the engine says them
 const allOf = names => [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
+const fewOf = names => (names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : allOf(names));
 const firstOf = (names, most) => (names.length <= most + 1 ? names.join(", ") : `${names.slice(0, most).join(", ")}, + ${names.length - most}`);
 // What goes by a name, by each name it goes by: its id, the ends of that, and its last name (`orders`, `shop.orders`; `shop itself`)
 const under = (by, key, item) => { if (!by.has(key)) by.set(key, []); by.get(key).push(item); };
@@ -4089,11 +4098,12 @@ const idsOf = name => {
 };
 // what the page says beside a picture of a name in a grouping that is of no one block
 const unknownSaid = ({id, group, several}) => (several.length ? `\`${id}\`, which the group ${group} names, is the name of ${several.length} of them: ${allOf(several)}.` : `No block, class or function goes by \`${id}\`, which the group ${group} names.`);
-// The groups of a view as they are read, each name on one line (`Grouping::of`). `refused`, thrown: why they are none
+// The groups of a view as they are read, each name on one line. `refused`, thrown: why they are none. What has not the form of groups is
+// refused as `Grouping::of` refuses it, in one sentence of the page's own: an address written by hand is the one way it comes here
 const readGroups = given => {
   const FORM = "`groups` is a list of groups, each with a `name` and what it `holds`.", line = text => text.trim().split(/\s+/).join(" ");
   const read = (g, within) => {
-    if (typeof g?.name !== "string" || !g.name.trim() || !Array.isArray(g.holds)) throw {refused: FORM};
+    if (typeof g?.name !== "string" || !g.name.trim() || !Array.isArray(g.holds) || Object.keys(g).length > 2) throw {refused: FORM};
     const name = line(g.name);
     if (name === LABEL.rest) throw {refused: `A group in ${within} has the name \`${name}\`, by which an outline says what stands around its blocks.`};
     return {name, holds: g.holds.map(h => (typeof h === "string" ? line(h) : read(h, `the group \`${name}\``)))};
@@ -4162,20 +4172,6 @@ const calledAt = (id, block) => {
   const from = standsAt(block).find(up => !isGroup(up))?.replace(/\$$/, "") ?? "part:", whole = id => bareId(id).replace(/\$$/, " itself");
   return from.startsWith("part:") ? whole(id) : id.startsWith(from + ".") ? whole(id.slice(from.length + 1)) : lastName(id);
 };
-// The pieces of the code that do something, without the test code and with it: a class, a function, and a module that calls, touches the
-// world or is run by it, or in which a use starts or ends (`Hierarchy::does`)
-let DOES = null;
-const doesOf = () => {
-  if (DOES) return DOES;
-  DOES = [new Set(), new Set()];
-  const mark = (id, test) => { DOES[1].add(id); if (!test) DOES[0].add(id); };
-  for (const n of OWN) {
-    const own = n.kind === "module", way = writtenAt(own ? n.id + "$" : n.id), code = way.filter(id => kindIs(id, "class", "function"));
-    if (own ? n.touches?.length || n.sites?.length || n.entry : n.kind === "class" ? idStandsIn(n.id, n.module) : n.kind !== "external") mark(code.find(id => kindIs(id, "class")) ?? code.at(-1) ?? way[0], testCode(n));
-  }
-  for (const u of CUT.uses) for (const p of [u.from, u.to]) mark(CUT.pieces[p].id, CUT.pieces[u.from].test || CUT.pieces[u.to].test);
-  return DOES;
-};
 // What the code has in the block `id` (`Hierarchy::written`): of a package the picture passes through, which is a block where a group
 // names it, the outermost of the blocks that stand in it; of a module of neither classes nor functions, its own code
 const writtenIn = id => {
@@ -4208,7 +4204,7 @@ const regroup = given => {
     cut.parts = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
     cut.known = new Set([...cut.top, ...Object.keys(cut.inside), ...Object.values(cut.inside).flat()]);
     // the blocks groups took something from, and those of them in which something is left that does something
-    const lack = new Set([...was.keys(), ...moved.keys()].filter(id => !isGroup(id) && takenFrom(id).length)), left = doesOf().map(does => new Set(CUT.pieces.filter(p => does.has(p.id)).flatMap(p => standsAt(p.id)).filter(id => lack.has(id))));
+    const lack = new Set([...was.keys(), ...moved.keys()].filter(id => !isGroup(id) && takenFrom(id).length)), left = [p => !p.test && !p.idle, p => p.idle !== "always"].map(does => new Set(CUT.pieces.filter(does).flatMap(p => standsAt(p.id)).filter(id => lack.has(id))));
     const counts = (id, tests) => { const held = holds.get(id) || cut.parts[id]; return held ? held.some(id => counts(id, tests)) : !(lack.has(id) && !left[+tests].has(id)) && countsIn(id, tests); };
     const other = new Set([...groups, ...lack, ...Object.keys(cut.parts)]), those = (code, is) => new Set([...[...code].filter(id => !other.has(id)), ...[...other].filter(is)]);
     cut.bare = those(CODE.bare, id => !counts(id, true));
@@ -4288,10 +4284,24 @@ const placeSaid = ({kind, places}) => {
   return modules.some(m => idStandsIn(named, m.id)) ? lastName(named) : named;
 };
 const NO_PURPOSE = "no purpose written";
+// a block by its `name` in a title, where a group says that it is one
+const groupSaid = (id, name) => name + (isGroup(id) ? ", a group" : "");
 // what a block is for, in its author's words; of a group, that it is one and what it holds
 const purposeSaid = b => (b.group ? `a group: ${b.called.join(", ")}` : b.doc || NO_PURPOSE);
-// what groups took from a block, by the group it is in now
+// what groups took from a block, by the group it is in now; `takenOn`, in the room of a card, on one line where that has it all or has the
+// groups and at least a name, else with the groups on lines of their own. The names give way to the groups, which are the point of it
 const takenSaid = without => { const by = new Map(); for (const t of without) under(by, t.group, t.name); return `without ${[...by].map(([group, names]) => `${names.join(", ")}, now in ${group}`).join("; ")}`; };
+const takenOn = (without, inner, size) => {
+  const whole = takenSaid(without), names = without.map(t => t.name), by = [...new Set(without.map(t => t.group))];
+  if (size(whole) <= inner) return [whole];
+  const listed = (lead, all, tail) => {
+    const room = inner - size(lead + tail), cut = all.map(name => cutTo(name, room - (all.length > 1 ? size(", + 99") : 0), size));
+    return lead + packed(cut, ", ", room, 1, size, n => `, + ${n}`)[0] + tail;
+  };
+  const lead = "now in ", where = packed(by, ", ", inner - size(lead), 1, size, n => `, + ${n}`)[0], one = `, ${lead}${where}`;
+  if (size(`without ${names[0]}, + 99${one}`) <= inner) return [listed("without ", names, one)];
+  return [listed("without ", names, ","), ...packed((lead + where).split(" ").map(word => cutTo(word, inner, size)), " ", inner, 2, size, () => "…")];
+};
 // what a closed block says: on one line its name and how much of it is used from outside; what it is for; the names it offers, or of a
 // function its signature; and
 // on one line what the world starts in it and the places it touches, those that find no room by the sign of their kind alone. Each
@@ -4311,7 +4321,7 @@ const cardOf = (b, title, few, size, wide = 0) => {
     const purpose = b.doc ? packed(b.doc.split(/\s+/).map(fits("doc", 14)), " ", inner, b.without.length ? 1 : 2, said, () => "…") : [NO_PURPOSE];
     if (held) row("holds", 17, {text: lead + held[0], all: [purposeSaid(b)]});
     else for (const text of purpose) row("doc", 17, {text: text.replace(/[\s,;:([]+…$/, "…"), gap: !b.doc});
-    if (b.without.length) row("without", 17, {text: fits("doc", 0)(takenSaid(b.without)), all: [takenSaid(b.without)]});
+    if (b.without.length) for (const text of takenOn(b.without, inner, said)) row("without", 17, {text, all: [takenSaid(b.without)]});
     const fn = functionOf(b), offers = b.interface.map(n => fits("name", size("name", more(b.interface.length)))(n.name));
     const names = fn ? signed(fn, inner, t => size("name", t)) : packed(offers, " · ", inner, 1, t => size("name", t), more);
     if (names.length) y += 3;
@@ -4362,10 +4372,9 @@ const cardAt = ({w, h}, {w: wide, top: from = 0, bottom: to}, at, lit, picture) 
 // right in a row of columns, but for those of a cycle. A frame whose blocks are all of one cycle has no order to speak of. It names
 // two cycles at most; the links that run against the order show every one
 const orderSaid = O => {
-  const listed = names => (names.length > 3 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and "));
   const frames = [...O.frames.values()], [place, ...opened] = frames, {beside} = O.place;
   const linked = F => F.lines.some(L => L.from !== REST && L.to !== REST), ordered = F => linked(F) && !F.cycles.some(c => c.blocks.length === F.held.length);
-  const rounds = frames.flatMap(F => F.cycles.map(c => listed(c.blocks.map(k => nameIn(O, F, k)))));
+  const rounds = frames.flatMap(F => F.cycles.map(c => fewOf(c.blocks.map(k => nameIn(O, F, k)))));
   const said = rounds.length ? `${rounds[0]} use one another${rounds[1] ? `, and so do ${rounds[1]}` : ""}` : "";
   if (!frames.some(linked)) return O.blocks.size - (O.blocks.has(REST) ? 1 : 0) > 1 ? NO_USE[beside ? "columns" : "blocks"] : "";
   if (!beside) return frames.some(ordered) ? `${said && `${said}; else `}each uses only what stands below it` : `${said}, so none stands above another`;
@@ -4375,16 +4384,15 @@ const orderSaid = O => {
 };
 // Which blocks are shown without all they hold, since some of it is asked for as a block of its own: `metrics` where its class
 // `Repeats` stands beside it. The own code of the module that is opened never held what is written beside it
-const listedShort = names => (names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and "));
 const withoutSaid = O => O.place.blocks.filter(b => !O.place.through.includes(b)).flatMap(b => {
   const apart = O.place.blocks.filter(k => standsWithin(k, b)), names = O.frames.get("").names, out = apart.filter(k => !apart.some(a => standsWithin(k, a))).map(k => names.get(k)), one = out.length === 1;
-  return out.length ? [`${names.get(b)} is shown without ${listedShort(out)}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
+  return out.length ? [`${names.get(b)} is shown without ${fewOf(out)}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
 });
 // The same of what groups took: a closed block says it itself, of an opened one and of the place it stands here
 const takenHere = O => [...O.frames.values()].flatMap(F => {
   const by = new Map(), name = F.key ? O.frames.get(F.parent).names.get(F.id) : lastName(O.place.asked?.[0] ?? "");
   for (const t of F.without) under(by, t.group, t.name);
-  return [...by].map(([group, names]) => `${name} is shown without ${listedShort(names)}, which ${names.length > 1 ? "stand" : "stands"} in ${group}`);
+  return [...by].map(([group, names]) => `${name} is shown without ${fewOf(names)}, which ${names.length > 1 ? "stand" : "stands"} in ${group}`);
 });
 // The groups that are not in the picture, each with the block it stands in and why (`Hierarchy::elsewhere`): nothing is left of it, it
 // holds one block alone, which is opened in its place, it stands in another block, or it holds test code alone and the outline none
@@ -4417,9 +4425,11 @@ const outlineSays = O => {
 // what there is to say of its groups. A sentence with a name too long for a line runs on over the next ones
 const NO_CODE = "Atlas finds no code here: no module, no class and no function.";
 const saysUnder = (O, wide, size) => {
-  const wrapped = text => packed(text.split(" "), " ", wide, 4, size, () => " …"), own = O.blocks.size ? outlineSays(O) : [takenHere(O)[0] ?? NO_CODE], groups = groupsSaid(O), most = groups.length > 6 ? 5 : groups.length;
+  const wrapped = text => packed(text.split(" "), " ", wide, 4, size, () => " …"), own = O.blocks.size ? outlineSays(O) : [takenHere(O)[0] ?? NO_CODE];
+  // of many names of no one block it says the first, and how many more there are
+  const said = groupsSaid(O), names = GROUPS.unknown.length, most = names > 6 ? 5 : names, groups = [...said.slice(0, most), ...(most < names ? [`and ${names - most} more names of no one block`] : []), ...said.slice(names)];
   const lines = own.some(text => size(text) > Math.max(wide, 900)) ? own.flatMap(wrapped) : packed(own, " · ", wide, 4, size, () => "");
-  return [...lines, ...groups.slice(0, most).flatMap(wrapped), ...(most < groups.length ? [`and ${groups.length - most} more names of no one block`] : [])];
+  return [...lines, ...groups.flatMap(wrapped)];
 };
 // How the page stands on an outline: in `win`, the part of the window that is free, the picture `whole` and in it the block `at`
 // that was opened or closed last, if one was. The whole of it, as large as fits, as long as the names on the blocks can be read;
@@ -4532,7 +4542,7 @@ const APART = {few: {side: 32, row: 38}, many: {side: 22, row: 28}};
 // an opened block: its title, the way to close it, stands at the left above what is in it, and names the levels passed through on
 // the way in, each name as long as a card's
 const FRAME = {title: 38, top: 44, pad: 20};
-const titleOf = (O, F, fits = name => name) => `▾ ${[O.frames.get(F.parent).names.get(F.id), ...F.through.slice(1).map(lastName)].map(fits).join(" › ")}${isGroup(F.id) ? ", a group" : ""}`;
+const titleOf = (O, F, fits = name => name) => `▾ ${[groupSaid(F.id, fits(O.frames.get(F.parent).names.get(F.id))), ...F.through.slice(1).map(id => groupSaid(id, fits(lastName(id))))].join(" › ")}`;
 // A picture laid out: `pos`, where each box stands; `runs`, the points each line goes through; `cards`, what each box says;
 // `links`, the lines by their ids; `stands`, the rows and the grid of each frame. `putIn` puts one in another, its corner at `x`, `y`
 const picture = () => ({pos: new Map(), runs: new Map(), cards: new Map(), links: new Map(), stands: new Map()});

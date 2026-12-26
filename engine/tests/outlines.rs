@@ -262,6 +262,14 @@ fn places(g: &Graph) -> Vec<(Value, Place)> {
 /// What is broken between the page's answer and the engine's, for one view. The rest of the program is a block of the frame of the place
 /// alone, so its packages go by the names they have there, whatever is open.
 fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> {
+    // whether test code is in the picture is said by the place that is asked for, and by nothing that is opened or passed through in it
+    if page_tests(page) != o.place.tests {
+        return Some(format!("the page says of its tests {}, the engine {}", page["tests"], o.place.tests));
+    }
+    let is_test = |id: &str| g.node(id).is_some_and(|n| n.kind != NodeKind::Module && atlas_engine::test_code(n, |id| g.node(id)));
+    if let Some(k) = page["blocks"].as_object()?.keys().find(|k| !o.place.tests && is_test(k)) {
+        return Some(format!("{k} is a block of tests"));
+    }
     let of = o.place.of.as_str();
     let (mut blocks, lines, ..) = said(g, &o.place.asked(h, of, &o.closed(), &o.place.rest));
     let (closed, ..) = said(g, &o.place.asked(h, of, &o.place.blocks, &o.place.rest));
@@ -940,7 +948,7 @@ fn whole(g: &Graph, page: &Value, tests: bool) -> Option<String> {
         let held = ids.iter().filter(|id| g.node(id).is_none_or(|n| n.kind == NodeKind::Module) && stands(&n.id, id)).count();
         let theirs: Vec<&atlas_engine::Node> = g.nodes.iter().filter(|m| m.module == n.id).filter(written).filter(outermost).collect();
         let opened = theirs.iter().filter(|m| ids.contains(&m.id)).count();
-        if held > 1 || (held == 0 && opened == 0 && !theirs.is_empty()) {
+        if held > 1 || (held == 0 && opened == 0 && theirs.iter().any(code)) {
             return Some(format!("the module {} stands in {held} blocks", n.id));
         }
         if opened > 0 && opened != theirs.iter().copied().filter(code).count() {
@@ -1132,9 +1140,33 @@ fn with(view: &Value, groups: &Value) -> Value {
     view
 }
 
+/// What has not the form of groups, as an address written by hand may have it: no list, a group with no name, with no list of what it holds
+/// or with a member no group has, and in one what is no id and no group.
+fn malformed(id: &str) -> [Value; 7] {
+    [
+        json!({"name": "Runs", "holds": [id]}),
+        json!([id]),
+        json!([{"holds": [id]}]),
+        json!([{"name": " ", "holds": [id]}]),
+        json!([{"name": "Runs", "holds": id}]),
+        json!([{"name": "Runs", "holds": [id], "why": "they run"}]),
+        json!([{"name": "Runs", "holds": [id, 3]}]),
+    ]
+}
+
+/// The last names that a block of the program shares with one of its test code: one that is named so is the program's.
+fn shared_with_tests(g: &Graph) -> Vec<String> {
+    let mut by: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+    for id in ids(g) {
+        let test = g.node(id.trim_end_matches('$')).is_some_and(|n| atlas_engine::test_code(n, |id| g.node(id)));
+        by.entry(id.rsplit('.').next().unwrap_or(&id).to_string()).or_default()[usize::from(test)] += 1;
+    }
+    by.into_iter().filter(|(_, [own, tests])| *own == 1 && *tests > 0).map(|(name, _)| name).collect()
+}
+
 /// The page reads a grouping as the engine does (mathematics.md, "Grouping"), whatever stands in it: it refuses what the engine refuses, in
-/// the same words, and draws the code as it is; and of what it draws it says what the engine says of the names that are of no one block
-/// and of the groups nothing is left of.
+/// the same words but for what has not the form of groups, and draws the code as it is; and of what it draws it says what the engine says of
+/// the names that are of no one block and of the groups nothing is left of.
 #[test]
 fn the_page_reads_a_grouping_as_the_engine_does() {
     let programs = graphs();
@@ -1151,6 +1183,10 @@ fn the_page_reads_a_grouping_as_the_engine_does() {
             json!([group("Runs", json!([group("the rest", json!([id]))]))]),
             json!([group("  Two \n words ", json!([format!(" {id}")]))]),
         ]
+        .into_iter()
+        .chain(malformed(id))
+        .chain(shared_with_tests(g).into_iter().map(|name| json!([group("Runs", json!([name]))])))
+        .collect::<Vec<_>>()
     };
     let asked: Vec<(&Graph, Vec<Value>)> = programs
         .iter()
@@ -1171,6 +1207,12 @@ fn the_page_reads_a_grouping_as_the_engine_does() {
                     refused.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     if ["blocks", "lines", "frames"].iter().any(|k| page[k] != answers[i][0][k]) {
                         out.push(format!("{} {view}: it is refused, and the picture is not the code's own", programs[i].0));
+                    }
+                    if malformed(&ids(g)[0]).contains(&view["groups"]) {
+                        if !matches!(said.as_slice(), [one] if one.starts_with("The groups are not drawn. ")) {
+                            out.push(format!("{} {view}: the page takes what is no grouping: {said:?}", programs[i].0));
+                        }
+                        continue;
                     }
                     vec![format!("The groups are not drawn. {why}")]
                 }
@@ -1249,15 +1291,29 @@ fn beside(g: &Graph, asked: &Blocks, page: &Value) -> Option<String> {
 #[test]
 fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
     let mut groupings = drawn_on(1, (3, 0));
-    // and in a program of a few parts the first package of each, which leaves the parts without it; and a package's own module alone in a
-    // group beside what it writes, which is the way into that module without it
+    // and in a program of a few parts the first package of each, which leaves the parts without it; and each package's own module alone in a
+    // group, which is a way into that module, in a group that takes something it writes
     for ((_, g), of) in graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() < 5) {
         let cut = Cut::of(g);
         let first: Vec<&String> = cut.parts.values().filter_map(|held| held.first()).collect();
         of.extend((!first.is_empty()).then(|| json!([{"name": "Firsts", "holds": first}])));
-        let own =
-            cut.inside.iter().filter(|(id, _)| id.ends_with('$')).find_map(|(own, held)| Some((own, held.iter().find(|id| *id != own)?)));
-        of.extend(own.map(|(own, writes)| json!([{"name": "Apart", "holds": [writes, {"name": "Alone", "holds": [own]}]}])));
+        let own = cut.inside.iter().filter(|(id, _)| id.ends_with('$'));
+        let own = own.filter_map(|(own, held)| Some((own, held.iter().find(|id| *id != own)?)));
+        let alone =
+            |(i, (own, writes))| json!({"name": format!("Apart {i}"), "holds": [writes, {"name": format!("Alone {i}"), "holds": [own]}]});
+        let alone: Vec<Value> = own.enumerate().map(alone).collect();
+        of.extend((!alone.is_empty()).then(|| json!(alone)));
+        // and a group by the whole name of a function shown with another of its last name, which stand in one group beside it
+        let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_string();
+        let (short, long): (Vec<String>, Vec<String>) = ids(g)
+            .into_iter()
+            .filter(|id| g.node(id).is_some_and(|n| n.kind != NodeKind::Module))
+            .partition(|id| id.matches('.').count() == 1);
+        let twins = short
+            .iter()
+            .find_map(|a| Some((a, long.iter().find(|b| last(b) == last(a) && !b.starts_with(&a[..a.len() - last(a).len()]))?)));
+        let around = |id: &str| id[..id.len() - last(id).len() - 1].to_string();
+        of.extend(twins.map(|(a, b)| json!([{"name": a, "holds": [around(a), around(b)]}, {"name": "Both", "holds": [a, b]}])));
     }
     let asked: Vec<Vec<(Value, String, Value)>> = of_each(&groupings, |i, of| {
         let g = &graphs()[i].1;

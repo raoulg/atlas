@@ -820,19 +820,22 @@ fn a_set_of_blocks_cuts_the_program() {
                 blocks.of().is_empty() || part(n) == blocks.of() || format!("{}.", n.id).starts_with(&format!("{}.", blocks.of()))
             };
             let below = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
-            let bare = |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id);
+            let test = |n: &Node| !blocks.tests() && atlas_engine::test_code(n, |id| g.node(id));
+            let bare =
+                |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id || test(x));
             let ends = &ends[usize::from(blocks.tests())];
             // the own code of a module that says nothing: of a package's, and of one that stands in the set by what it holds
             let opened = |m: &str| ids.iter().any(|id| g.node(id).is_some_and(|d| d.kind != NodeKind::Module && d.module == m));
             let idle = |n: &Node| n.kind == NodeKind::Module && !says(n, ends) && (bare(n) || opened(&n.id));
-            let test = |n: &Node| !blocks.tests() && atlas_engine::test_code(n, |id| g.node(id));
             let asked = |n: &&Node| !n.library && n.kind != NodeKind::External && (n.kind == NodeKind::Module || says(n, ends));
             for n in g.nodes.iter().filter(asked).filter(|n| !test(n) && !idle(n)) {
                 if home(g, &blocks, &n.id).is_none() && (whole || inside(n)) {
                     broken.push(format!("{name}, inside `{}`: `{}` stands in none of {names:?}", blocks.of(), n.id));
                 }
             }
-            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)) {
+            // a level has the blocks of tests too, which an outline leaves out
+            let of_tests = |m: &Node| !whole && g.nodes.iter().any(|x| x.module == m.id && x.id != m.id && test(x));
+            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)).filter(|m| !of_tests(m)) {
                 own += usize::from(bare(module));
                 let code =
                     g.nodes.iter().filter(|n| home(g, &blocks, &n.id).is_some_and(|b| holds(&blocks, b, &format!("{}$", module.id))));

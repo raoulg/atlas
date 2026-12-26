@@ -1160,6 +1160,8 @@ pub struct Hierarchy<'g> {
     ends: HashMap<&'g str, bool>,
     /// The packages whose own module holds no code and is an end of a use.
     bare: HashSet<&'g str>,
+    /// The blocks in which code stands that does something (`does`), each with whether some of it is no test code.
+    acts: HashMap<String, bool>,
 }
 
 /// Every unit, of the top of each part and below.
@@ -1191,6 +1193,7 @@ impl<'g> Hierarchy<'g> {
         let mut program = Hierarchy::of(g);
         let groups = Groups::of(grouping, &|name| program.named(name))?;
         program.tree.place(groups);
+        program.acts = program.acting();
         Ok(program)
     }
 
@@ -1214,7 +1217,22 @@ impl<'g> Hierarchy<'g> {
         for n in g.nodes.iter().filter(|n| n.kind != NodeKind::Module && !n.library) {
             code.entry(&n.module).and_modify(|held| held.push(n));
         }
-        Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare }
+        let acts = HashMap::new();
+        let mut program = Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare, acts };
+        program.acts = program.acting();
+        program
+    }
+
+    /// What `acts` holds, by where the code stands in the tree.
+    fn acting(&self) -> HashMap<String, bool> {
+        let mut acts: HashMap<String, bool> = HashMap::new();
+        for n in self.g.nodes.iter().filter(|n| self.does(n, true)) {
+            let (module, piece) = self.tree.piece(n);
+            for up in self.tree.way(&piece.map_or(format!("{module}$"), str::to_string)) {
+                *acts.entry(up).or_default() |= self.does(n, false);
+            }
+        }
+        acts
     }
 
     /// The blocks `held` of the place `of`, `rest` around them, as `Blocks::new` makes them, in the tree with the groups.
@@ -1283,8 +1301,8 @@ impl<'g> Hierarchy<'g> {
     }
 
     /// Whether what stands in `id` counts: a module that is no test, or any module where `tests` are asked for, and so a class or a
-    /// function. The own code of a module counts by what it does, a group by what it holds, and a block that groups took something from
-    /// by what is left in it.
+    /// function. A block in which test code alone does something is test code. The own code of a module counts by what it does, a group by
+    /// what it holds, and a block that groups took something from by what is left in it.
     fn counts(&self, id: &str, tests: bool) -> bool {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().any(|id| self.counts(id, tests));
@@ -1296,7 +1314,7 @@ impl<'g> Hierarchy<'g> {
             return tests || !self.tree.is_test(n);
         }
         let idle = self.is_bare(id) && !self.is_end(id, tests) || self.tree.told_apart(id) && !self.stands_beside(id, tests);
-        if idle || self.is_emptied(id, tests) {
+        if idle || (!tests && self.acts.get(id) == Some(&false)) || self.is_emptied(id, tests) {
             return false;
         }
         let own = id.strip_suffix('$');
@@ -1338,13 +1356,7 @@ impl<'g> Hierarchy<'g> {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().all(|id| self.is_emptied(id, tests));
         }
-        if self.tree.taken(id).is_empty() {
-            return false;
-        }
-        !self.g.nodes.iter().filter(|n| self.does(n, tests)).any(|n| {
-            let (module, piece) = self.tree.piece(n);
-            self.tree.stands_in(&piece.map_or(format!("{module}$"), str::to_string), id)
-        })
+        !self.acts.get(id).is_some_and(|own| tests || *own) && !self.tree.taken(id).is_empty()
     }
 
     /// The groups that are not among the blocks `asked`, nor the place these are of.

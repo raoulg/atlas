@@ -1098,6 +1098,24 @@ fn a_group_stands_in_another_where_it_is_written_in_it() {
     assert_eq!(shown(alone, Some("Work")), is(&[("Reading", &[]), ("desk", &[])]));
 }
 
+/// A block in which test code alone does something is test code. The tests of a package stand in the module they test, or in the package's own
+/// module, which is then no block of the program: asked for by its name it shows the tests, and a group that holds nothing else is a group of
+/// test code, told as one.
+#[test]
+fn a_module_of_tests_alone_is_test_code() {
+    let p = common::pair("outline/checked");
+    let own = "post.tariff$";
+    for g in [&p.clean, &p.shortcut] {
+        let tariff = Hierarchy::of(g).inside("post.tariff").expect("a package");
+        assert!(tariff.blocks().iter().map(|b| b.name.as_str()).eq(["rate", "weight"]), "the program is the same: {tariff:?}");
+    }
+    assert!(Hierarchy::of(&p.clean).inside(own).is_err(), "the tests stand with what they test");
+    assert!(Hierarchy::of(&p.shortcut).inside(own).is_ok_and(|tests| tests.tests()), "and here in a module of their own");
+    let h = grouped(&p.shortcut, &one("Own", &[own]));
+    let away = Outline::of(&p.shortcut, &h.top()).elsewhere;
+    assert!(away.iter().any(|e| e.why == Away::Test && e.groups == ["Own"]), "{away:?}");
+}
+
 // ---------- what a group can name ----------
 
 /// The post office in `language`, the clean side of the pair `outline`.

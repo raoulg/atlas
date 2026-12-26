@@ -7,7 +7,7 @@ import fs from "node:fs";
 import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -183,13 +183,25 @@ function telling(M, O, at) {
   if (/else /.test(said) !== (!!rounds && /each uses only/.test(said))) wrong(`${rounds} blocks use one another round`);
   if (/follows no use/.test(said) !== (inner.length > 1 && !(beside ? [place] : orders).some(F => F.lines))) wrong(`there are ${orders.map(F => F.lines)} lines`);
   // a block that is shown without what it holds, since that is a block of its own, says so; the own code of a package's module does not
-  // where that module is what is opened, since there it stands beside what is written in the module and holds none of it
-  const inside = (k, b) => k !== b && (M.withinOutline(b).has(k) || M.codeOf(b).some(h => M.idStandsIn(k, h))), top = O.frames.get("").names, without = M.outlineSays(O).filter(t => / is shown without /.test(t));
+  // where that module is what is opened, since there it stands beside what is written in the module and holds none of it. What stands in
+  // what is said by the ids, but where groups change it
+  const inside = (k, b) => k !== b && (M.withinOutline(b).has(k) || (!M.V.groups && M.codeOf(b).some(h => M.idStandsIn(k, h)))), top = O.frames.get("").names, without = M.outlineSays(O).filter(t => / is shown without /.test(t));
   const isOpened = b => b.endsWith("$") && M.V.focus.size < 2 && !!CUT.inside[b]?.includes(b) && O.place.blocks.every(k => CUT.inside[b].includes(k));
-  // what groups took is said of its own (`grouping`)
-  if (!M.V.groups) for (const b of O.place.blocks) {
-    const apart = isOpened(b) ? [] : O.place.blocks.filter(k => inside(k, b)), out = apart.filter(k => !apart.some(a => inside(k, a))), told = without.filter(t => t.startsWith(`${top.get(b)} is shown without `));
-    if (told.length !== (out.length ? 1 : 0) || (out.length && !(out.length > 2 ? told[0].includes(` and ${out.length - 2} more,`) : out.every(k => told[0].includes(top.get(k)))))) say("order", `${at}: ${out} of ${b} stand apart, and it says ${JSON.stringify(without)}`);
+  // each name it is said to be without, or in how many more there are
+  const tells = (said, names) => { const [, shown, more = 0] = said.match(/^(.*?)(?: and (\d+) more)?$/), told = more ? shown.split(", ") : shown.split(/, | and /); return told.length + Number(more) === names.length && told.every(t => names.includes(t)); };
+  const taken = without.map(t => t.match(/^(.*?) is shown without (.*), which stands? in (.*)$/)).filter(Boolean);
+  for (const b of O.place.blocks) {
+    const apart = isOpened(b) ? [] : O.place.blocks.filter(k => inside(k, b)), out = apart.filter(k => !apart.some(a => inside(k, a))), told = without.map(t => t.match(/^(.*?) is shown without (.*), which (stands? beside it|(is a|are) blocks? of (its|their) own)$/)).filter(m => m?.[1] === top.get(b));
+    if (told.length !== (out.length ? 1 : 0) || (out.length && !tells(told[0][2], out.map(k => top.get(k))))) say("order", `${at}: ${out} of ${b} stand apart, and it says ${JSON.stringify(without)}`);
+  }
+  // and what groups took from an opened block, or from the place, one sentence for each group it stands in now
+  const took = [...O.frames.values()].flatMap(F => [...new Set(F.without.map(t => t.group))].map(group => ({F, group, names: F.without.filter(t => t.group === group).map(t => t.name)})));
+  const says = ({F, group, names}) => taken.some(([, of, said, by]) => by === group && (!F.key || of === O.frames.get(F.parent).names.get(F.id)) && tells(said, names));
+  if (taken.length !== took.length || !took.every(says)) say("marks", `${at}: groups took ${JSON.stringify(took.map(({F, group, names}) => [F.id, group, names]))}, and it says ${JSON.stringify(without)}`);
+  // the title of an opened block names the blocks on the way in, and says of each group among them that it is one
+  for (const F of O.frames.values()) if (F.key) {
+    const on = [F.id, ...F.through.slice(1)], parts = M.titleOf(O, F).split(" › ");
+    if (parts.length !== on.length || on.some((id, i) => parts[i].endsWith(", a group") !== id.startsWith("group:"))) say("marks", `${at}: ${on} is opened under the title ${parts.join(" › ")}`);
   }
   // how open a card says a block is, is how open the block is; and a block the others use never reads as one they do not
   for (const b of inner) {
@@ -210,7 +222,10 @@ function telling(M, O, at) {
     // its own, with where it is
     const [holds, without] = ["holds", "without"].map(kind => few.rows.filter(r => r.kind === kind)), said = holds[0]?.text || "", more = Number(said.match(/, \+ (\d+)$/)?.[1] || 0);
     if (holds.length !== (b.group ? 1 : 0) || (b.group && !(said.startsWith("a group: ") && said.replace(/, \+ \d+$/, "").slice(9).split(", ").length + more === b.called.length && b.called.every(name => holds[0].all[0].includes(name))))) say("marks", `${at}: ${b.id} holds ${b.called} and says ${JSON.stringify(holds)}`);
-    if (without.length !== (b.without.length ? 1 : 0) || (b.without.length && !b.without.every(t => without[0].all[0].includes(t.name) && without[0].all[0].includes(`now in ${t.group}`)))) say("marks", `${at}: ${b.id} is without ${JSON.stringify(b.without)} and says ${JSON.stringify(without)}`);
+    if (!!without.length !== !!b.without.length || without.length > 3 || (b.without.length && !b.without.every(t => without[0].all[0].includes(t.name) && without[0].all[0].includes(`now in ${t.group}`)))) say("marks", `${at}: ${b.id} is without ${JSON.stringify(b.without)} and says ${JSON.stringify(without)}`);
+    // of two lines the purpose has what groups took leaves it, and its words are cut only where it has them all
+    const full = docs.length + Math.min(1, without.length), cut = !!b.doc && docs.at(-1)?.text.endsWith("…") && !b.doc.endsWith("…");
+    if (full > 2 || (cut && full < 2)) say("marks", `${at}: ${b.id} says ${JSON.stringify([...docs, ...without].map(r => r.text))} for "${b.doc}"`);
   }
   // the blocks and the rest hold every end of every use of the program, so no use is lost, and no end stands in two
   const all = [...O.blocks.values()], counts = p => O.tests || !p.test, homes = i => all.filter(b => b.holds.includes(CUT.pieces[i].frames.find(f => all.some(b => b.holds.includes(f)))));
@@ -245,7 +260,8 @@ function telling(M, O, at) {
 // where no code has that for its id. No line that ends at a group warns. Each group is told once in the row: as one that is in the
 // picture, or with where it stands. The flowchart is of the code a group in focus names, in a page of two readings (`two`) too, and keeps
 // the view as it is
-function grouping({V, CUT, viewData, takeView, drawnData, outlineOf, warns, groupsStand, focusBlocks, addressed, viewSaid, standsAt, byId}, name, view, two) {
+function grouping(M, name, view, two) {
+  const {V, CUT, viewData, takeView, drawnData, outlineOf, warns, groupsStand, focusBlocks, focusNames, addressed, viewSaid, standsAt, byId} = M;
   const at = `${name} ${JSON.stringify(view)}`, of = O => [[...O.blocks.values()], O.lines, [...O.frames.values()].map(F => [F.key, F.held, F.layers, F.cycles, F.lines, [...F.names]])], asked = {outline: true, ...view};
   const names = groups => groups.flatMap(g => [g.name, ...names(g.holds.filter(h => typeof h !== "string"))]);
   takeView(asked);
@@ -276,8 +292,41 @@ function grouping({V, CUT, viewData, takeView, drawnData, outlineOf, warns, grou
   two.takeView(written);
   if (!same([...two.focusBlocks()].sort(), flowchart) || !same(two.viewData(), written)) say("groups", `${at}: of two readings its flowchart is of ${[...two.focusBlocks()]} for ${flowchart}, in the view ${JSON.stringify(two.viewData())}`);
   if (!same(drawnData().groups, view.groups)) say("groups", `${at}: the flowchart has the groups ${JSON.stringify(drawnData().groups)}`);
+  // there a block set beside the focus is let go of again, and of the code a group in focus stands for each name by itself
+  const blocks = () => [...focusBlocks()].sort(), stands = (a, b) => M.idStandsIn(a, b) || M.idStandsIn(b, a), other = [...Object.keys(M.UNITS.kids), ...Object.values(M.UNITS.kids).flat()].find(u => !u.endsWith("$") && flowchart.length && !flowchart.some(b => /^(cls|fam):/.test(b) || stands(u, b)));
+  if (other) {
+    M.putInFocus(other);
+    const more = blocks();
+    M.letGo(other);
+    if (!same(more, [...flowchart, other].sort()) || !same(blocks(), flowchart)) say("groups", `${at}: with ${other} its flowchart is of ${more}, and without it again of ${blocks()} for ${flowchart}`);
+  }
+  V.focus = new Set(written.focus);
+  const [first, ...others] = focusNames();
+  if (others.length) { M.letGo(first); if (!same(focusNames().sort(), others.sort())) say("groups", `${at}: let go of ${first} its flowchart is of ${focusNames()}`); }
+  V.focus = new Set(written.focus);
   V.outline = true;
   if (!same(viewData(), written)) say("groups", `${at}: back from the flowchart it is ${JSON.stringify(viewData())}`);
+  // a group goes by its name where a name is typed; the blocks in one are those blocks where they are asked for beside one another; and on
+  // the way to the flowchart of a block what is open in it stays open, and what is open in another does not
+  for (const id of opened) if (!same(M.blocksCalled(id.slice(6)).map(b => b.id), [id])) say("groups", `${at}: ${id.slice(6)} typed is ${JSON.stringify(M.blocksCalled(id.slice(6)))}`);
+  const known = [...CUT.known];
+  for (const id of O.place.blocks.filter(b => !O.place.through.includes(b))) {
+    V.open.units = new Set(known);
+    M.keepOpenIn(id);
+    const kept = V.open.units, within = b => [b, ...M.withinOutline(b)].filter(k => !k.startsWith("part:"));
+    if (!within(id).every(k => kept.has(k)) || O.place.blocks.some(b => b !== id && !O.place.through.includes(b) && within(b).some(k => kept.has(k)))) say("groups", `${at}: open in ${id} stays ${[...kept]}`);
+  }
+  for (const id of opened) {
+    const held = (CUT.inside[id] || []).filter(k => !CUT.bare.has(k) && !CUT.tests.has(k) && !k.startsWith("part:")).slice(0, 4);
+    if (held.length < 2) continue;
+    takeView({outline: true, focus: held.map(M.askedAs), beside: true, groups: view.groups});
+    if (!same([...M.outlinePlace().blocks].sort(), [...held].sort())) say("groups", `${at}: ${held} of ${id} beside one another are ${M.outlinePlace().blocks}`);
+  }
+  // of many names of no one block it says the first and how many more, and nothing it says of the groups is left out for them
+  takeView({...written, groups: [...view.groups, {name: "Far", holds: Array.from({length: 8}, (_, i) => `no.such.${i}`)}, {name: "None", holds: []}]});
+  const Q = outlineOf(), all8 = M.groupsSaid(Q), told = M.saysUnder(Q, 900, t => t.length * 6).join(" "), more = Number(told.match(/ and (\d+) more names? of no one block/)?.[1] || 0);
+  const unknown = all8.filter(t => /which the group .* names/.test(t));
+  if (unknown.filter(t => told.includes(t)).length + more !== unknown.length || !all8.filter(t => !unknown.includes(t)).every(t => told.includes(t))) say("groups", `${at}: of ${JSON.stringify(all8)} it says ${told}`);
 }
 // The rows the blocks of a frame stand in say of each that it uses only what stands below it, however narrow the window
 function standing(M, O, at) {
@@ -446,6 +495,15 @@ function called({CUT, blockNames, blocksCalled, blockFrom, blockAround, askedAs,
   const M = new Function("D", "window", model)(JSON.parse(fs.readFileSync(askedJson, "utf8"))[0].data, {});
   let seed = 7;
   const any = (from, to) => { seed = (seed * 48271) % 2147483647; return from + seed / 2147483647 * (to - from); };
+  // what groups took from a block, in the room of a card: the names and the groups are each there or counted, and the first group stands in
+  // full, on one line or on the two that a longer name of several words takes
+  for (let i = 0; i < 4000; i++) {
+    const word = (min, max) => "abcdef hij".repeat(9).slice(0, Math.floor(any(min, max))).trim(), inner = any(M.CARD.w, M.CARD.max) - 2 * M.CARD.pad, size = t => t.length * 6;
+    const groups = Array.from({length: Math.ceil(any(0, 4))}, (_, n) => word(2, i % 3 ? 20 : 80) + n), took = Array.from({length: Math.ceil(any(0, 14))}, (_, n) => ({name: word(2, i % 5 ? 14 : 70) + n, group: groups[Math.floor(any(0, groups.length))]}));
+    const lines = M.takenOn(took, inner, size), text = lines.join(" "), by = [...new Set(took.map(t => t.group))], [, names, where] = text.match(/^without (.*), now in (.*)$/) || [];
+    const counted = said => { const [, shown, more = 0] = (said || "").match(/^(.*?)(?:, \+ (\d+))?$/); return shown.split(", ").length + Number(more); };
+    if (lines.length > 3 || lines.some(t => size(t) > inner) || (text !== M.takenSaid(took) && (counted(names) !== took.length || counted(where) !== by.length || (size(`now in ${by[0]}, + 99`) <= 1.7 * inner && !where.startsWith(by[0]))))) say("marks", `in ${inner} of ${JSON.stringify(took)} it says ${JSON.stringify(lines)}`);
+  }
   for (const most of [1, 8, 40, 100, 2000]) {
     const widths = Array.from({length: most}, (_, i) => M.lineWidth(i + 1, most));
     if (widths.some((w, i) => i && w <= widths[i - 1]) || widths.at(-1) > 5 || widths[0] < 1) say("width", `of ${most} uses at most the lines are ${widths[0]} to ${widths.at(-1)} thick, and not each thicker than the one of fewer uses`);

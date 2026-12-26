@@ -117,6 +117,8 @@ main{container:picture / inline-size}
 #keys dd{margin:0;color:var(--ink-2);font-size:12.5px}
 #keys kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;padding:0 5px;background:var(--panel-2)}
 #zoomctl{position:absolute;right:14px;top:14px;display:flex;gap:4px}
+/* the path at the left and the buttons at the right; in a narrow window the path stands below the buttons, however many rows they take */
+#above{display:contents}
 #fault{position:absolute;left:14px;top:52px;max-width:min(720px,calc(100% - 28px));background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--alert);border-radius:4px;padding:12px 14px;font-size:12px;line-height:1.5;color:var(--ink-2);z-index:5}
 #laying{position:absolute;left:50%;top:52px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:5px 12px;font-size:12px;color:var(--ink-2);z-index:5;pointer-events:none;font-variant-numeric:tabular-nums}
 #readstate{position:absolute;left:50%;top:52px;transform:translateX(-50%);max-width:min(660px,calc(100% - 28px));background:var(--panel);border:1px solid var(--focus);border-radius:4px;padding:6px 12px;font-size:12px;color:var(--ink);z-index:6;text-align:center}
@@ -151,7 +153,7 @@ main{container:picture / inline-size}
 #crumbs button:hover{border-color:var(--ink-3)}
 #crumbs button.all{margin-left:8px;font-weight:600}
 /* the groups of the view: one in the picture, and one that stands elsewhere, with where */
-#crumbs button.group{border-radius:14px;border-color:var(--focus);color:var(--focus);background:var(--bg);font-size:12.5px;padding:2px 11px;max-width:min(34ch,80vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#crumbs button.group{border-radius:14px;border-color:var(--focus);color:var(--focus);background:var(--bg);font-size:12.5px;padding:2px 11px;max-width:100%;overflow-wrap:anywhere;text-align:left}
 #crumbs button.group.away{border-style:dashed}
 #crumbs button.group .where{color:var(--ink-2)}
 #crumbs button.group:disabled{cursor:default}
@@ -429,7 +431,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 @media (prefers-reduced-motion:no-preference){ .tnode{transition:opacity .18s ease} }
 @media (max-width:900px){ #app{grid-template-columns:1fr 0} aside{display:none} }
 /* a narrow window has no room for the way to the picture beside the buttons, so it stands below them */
-@media (max-width:600px){ #zoomctl{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 28px)} #crumbs{right:14px;top:48px} }
+@media (max-width:600px){ #above{position:absolute;inset:14px 14px auto;display:flex;flex-direction:column-reverse;gap:10px;pointer-events:none} #above > *{position:static} #zoomctl{flex-wrap:wrap;justify-content:flex-end} }
 </style>
 <script>/*__PALETTE__*/</script>
 
@@ -451,13 +453,15 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
   </header>
   <main>
     <svg id="canvas"><g id="scene" class="scene"></g></svg>
-    <div id="crumbs" aria-label="what this picture shows"></div>
+    <div id="above">
+      <div id="crumbs" aria-label="what this picture shows"></div>
+      <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
+    </div>
     <div id="chosen" role="group" aria-label="the blocks that are chosen" hidden></div>
     <datalist id="blocknames"></datalist>
     <div id="fault" role="alert" hidden></div>
     <div id="readstate" role="status" hidden></div>
     <div id="laying" role="status" hidden></div>
-    <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
     <div id="resizer" title="drag to resize the inspector"></div>
     <div id="legend"></div>
     <div id="hint"><kbd>shift</kbd>-click <span id="shiftclick">a package: focus</span> · double-click: pin · <kbd>space</kbd>: code · <button id="keyshelp" type="button">? more</button></div>
@@ -620,7 +624,7 @@ document.addEventListener("wheel", ev => {
 // a double click on empty space lets the pinned boxes go
 svg.on("dblclick.pins", ev => { if (pinned.size && !ev.target.closest("g.tstep, g.tnode")) { pinned.clear(); repaintPins(); crumbs(); } });
 // the height the state bar takes at the top of the canvas, when it shows
-const barHeight = () => { const C = document.getElementById("crumbs"); return C.style.display === "none" ? 0 : C.offsetHeight ? C.offsetTop + C.offsetHeight + 2 : 14; };
+const barHeight = () => { const C = document.getElementById("crumbs"); return C.style.display === "none" ? 0 : C.offsetHeight ? C.getBoundingClientRect().bottom - svg.node().getBoundingClientRect().top + 2 : 14; };
 function frameLesson(at) {
   const canvas = svg.node(), W = canvas.clientWidth, H = canvas.clientHeight;
   if (W < 200 || H < 200) return;
@@ -2260,8 +2264,9 @@ const outlineSteps = () => {
 const outlineTitle = O => {
   const {asked, beside, through} = O.place;
   if (beside) return inLine(O.frames.get("")).map(k => OUTLINE.cards.get(k).title).join(" · ");
-  if (asked) return [asked.map(id => lastBlock(id) + (isGroup(id) ? ", a group" : "")).join(", "), ...through.slice(1).map(lastBlock)].join(" › ");
-  return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
+  const said = id => groupSaid(id, lastBlock(id));
+  if (asked) return [asked.map(said).join(", "), ...through.slice(1).map(said)].join(" › ");
+  return [D.root, ...through.filter(id => lastBlock(id) !== D.root).map(said)].join(" › ");
 };
 const lastBlock = id => cutTo(lastName(id), CARD.max, t => textSize("title", t));
 // the flowchart of a block: the same place, asked what flows
@@ -2269,9 +2274,8 @@ function toFlowchart(id) {
   V.route = null; V.kind = null;
   if (id.startsWith("part:")) { V.part = id.slice(5); V.focus.clear(); }
   else V.focus = new Set([byId.get(id)?.kind === "class" ? "cls:" + id : id]);
-  // what was opened in the block stays open, what was opened beside it is not in this picture
-  const all = [...focusBlocks()], inBlock = u => (V.focus.size ? all.some(b => idStandsIn(u, b)) : partOfUnit(u) === V.part);
-  for (const id of [...V.open.units]) if (!inBlock(id)) V.open.units.delete(id);
+  // what was opened beside the block is not in this picture
+  keepOpenIn(id);
   entrySel.value = V.part ? "part:" + V.part : "";
   turnTo("plaat"); render(); focusPanel();
 }
@@ -2378,7 +2382,7 @@ function selectBlock(b) {
     insp.appendChild(html("p", "said", usedSaid(b)));
   }
   const buttons = html("div", "links"), button = (text, what, act) => { const x = html("button", "fn", text); x.title = what; x.onclick = act; buttons.appendChild(x); };
-  if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
+  if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${isGroup(h) ? "the group " : ""}${bareId(h)}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
   else {
     button("its flowchart", "what flows in it: the same place in the Flowchart (shift-click the block)", () => toFlowchart(b.id));
     if (b.opens) button("its outline alone", "the blocks in it, with the rest of the program around them", () => { if (b.id.startsWith("part:")) { V.part = b.id.slice(5); V.focus.clear(); entrySel.value = "part:" + V.part; } else V.focus = new Set([b.id]); plaatFit = true; render(); });
@@ -2426,7 +2430,7 @@ function selectLine(id) {
 // program, then the part, the routes of a kind, the route or the focus, each step of the path a way back to it. The second
 // is the quotient: what is folded, each fold a switch, and how much is opened, with the list of it on request.
 let crumbsOpened = false;
-let refusal = null;  // why the groups an agent brought are not drawn, as long as the page stays on the picture it had
+let refusal = null;  // why the groups of an agent's look are not drawn, and the look, as long as the page stays on the picture it had
 function crumbs() {
   const C = document.getElementById("crumbs"); C.innerHTML = "";
   C.style.display = isPicture() ? "" : "none";
@@ -2481,7 +2485,7 @@ function crumbs() {
   if (groups.length) lbl("your groups");
   for (const {id, name, at, why} of groups) {
     const b = folds.appendChild(html("button", "group" + (why === "there" || why === "test" ? " away" : why === "empty" ? " none" : ""), name)), where = at ? `in ${lastBlock(at)}` : "beside the parts";
-    if (why === "there" || why === "test") b.appendChild(html("span", "where", ` ${where}`));
+    if (why === "there" || why === "test") b.append(" ", html("span", "where", where));
     b.title = {empty: `nothing is left of the group ${name}`, opened: `what is in the group ${name} is drawn here`, there: `the group ${name} stands ${where}: go there`, test: `the group ${name} stands ${where} and holds test code alone: go there, with the test code`}[why] || `find the group ${name} in the picture`;
     if (why === "empty" || why === "opened") b.disabled = true; else b.onclick = () => point(id);
   }
@@ -2508,7 +2512,7 @@ function crumbs() {
     }
   }
   if (folds.lastChild.textContent === "folded") folds.lastChild.remove();
-  if (refusal) C.appendChild(html("div", "refused", refusal));
+  if (refusal) C.appendChild(html("div", "refused", refusal.why));
   if (pinned.size) { lbl("pinned"); chip(`${pinned.size} ${pinned.size === 1 ? "box" : "boxes"}`, () => pinned.clear()); }
   if (lit) { lbl("lit"); chip(`values of ${typeLabel(lit.pick)}${lit.drawn === 0 ? " · none here" : ""}`, () => { lit = null; }); }
   // what is opened stands in the picture, each box with its own way to close; here it is counted, and listed on request
@@ -3146,7 +3150,7 @@ async function redraw() {
     const data = await response.json();
     if (Object.values(data.projects)[0]?.drawn === D.drawn) return;
     const t = d3.zoomTransform(svg.node());
-    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], chosen: [...chosen], t: [t.x, t.y, t.k], state: viewData(), file: openedFile};
+    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], chosen: [...chosen], t: [t.x, t.y, t.k], state: viewData(), file: openedFile, look: refusal?.look};
     dispose();
     // the picture's svg, and the zoom bound to it, live as long as the page: a new reading draws in the same svg, so
     // a wheel gesture the browser holds to it goes on into the new picture
@@ -3202,6 +3206,19 @@ function noteField(x, y, on, label) {
     if (text) (again ? post("/api/notes/reopen", {id: again, text}) : post("/api/notes", {on, label, view: drawnData(), text})).then(loadNotes).catch(() => {});
   };
 }
+// an agent's "look here": the view it asks for and what it points at there. Groups that are no grouping of this code are not taken, and the
+// page stays where it is. They may be of code that was just written, so the look waits for the next reading as long as its refusal stands: a
+// newer look or a reader who goes elsewhere ends both
+async function goTo(look) {
+  const {view: to, at} = "view" in look || "at" in look ? look : {view: look, at: null}, why = to && placed(to.groups).refused;
+  if (why) { refusal = {why: `The groups an agent brought are not drawn. ${why}`, look}; return crumbs(); }
+  if (to) { setView(to); plaatFit = true; back = null; }
+  if (to || !isPicture()) {
+    if (!isPicture()) showTab(V.outline ? "outline" : "plaat");
+    await render();
+  }
+  if (at) point(at);
+}
 if (D.served) {
   // the reader's file says what they chose last, on any page; this browser follows it
   fetch("/api/prefs").then(r => r.json()).then(p => {
@@ -3222,23 +3239,8 @@ if (D.served) {
       noteField(ev.clientX, ev.clientY, box.dataset.id, id ? boxOf(id).label : box.dataset.id);
     }
   }, true);
-  // an agent's "look here": the view it asks for and what it points at there, taken once
-  every(async () => {
-    try {
-      const r = await fetch("/api/look");
-      if (r.status !== 200) return;
-      const look = await r.json();
-      const {view: to, at} = "view" in look || "at" in look ? look : {view: look, at: null};
-      // groups that are no grouping of this code are not taken, and the page stays where it is
-      if (to) { const why = placed(to.groups).refused; refusal = why && `The groups an agent brought are not drawn. ${why}`; if (why) return crumbs(); }
-      if (to) { setView(to); plaatFit = true; }
-      if (to || !isPicture()) {
-        if (!isPicture()) showTab(V.outline ? "outline" : "plaat");
-        await render();
-      }
-      if (at) point(at);
-    } catch {}
-  }, 1000);
+  // a look is taken once
+  every(async () => { try { const r = await fetch("/api/look"); if (r.status === 200) await goTo(await r.json()); } catch {} }, 1000);
   every(loadNotes, 3000);
   loadNotes();
   if (resume) back = resume;
@@ -3323,7 +3325,9 @@ const linkedAt = lessonAt || decodeURIComponent((location.hash.match(/[#&]at=([^
 // a link to a file (`#…&file=`, by a node the file defines), else the file the page was opened on (`atlas-code view <file>`),
 // else the one the route starts in
 openedFile = resume?.file || byId.get(decodeURIComponent((location.hash.match(/[#&]file=([^&]*)/) || [])[1] || ""))?.file || D.file;
-render().then(comeBack).then(async () => {
+const first = render();
+if (resume?.look) goTo(resume.look);
+first.then(comeBack).then(async () => {
   if (!selected) showFile(openedFile || byId.get(V.route)?.file);
   if (linkedAt) await point(linkedAt);
   if (lessonEmbed) setTimeout(() => frameLesson(linkedAt), SETTLED);

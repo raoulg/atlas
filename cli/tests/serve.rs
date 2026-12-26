@@ -228,8 +228,8 @@ fn the_page_and_the_agent_share_one_view() {
 
 /// An agent brings a grouping to the page and reads back the one that stands there: the page is handed the groups as they are given, and
 /// what it shows goes back to the agent with them, in the form `look` takes, and into the page a reader keeps. One that is no grouping of
-/// the code is refused in the words the outline refuses it in, and the page is asked to look nowhere. The code is that of the repository
-/// that is served, wherever in it the agent runs.
+/// the code is refused in the words the outline refuses it in, and the page is asked to look nowhere. The code is that of the folder that is
+/// served, a repository or a project in one, wherever in the repository the agent runs.
 #[test]
 fn a_grouping_goes_to_the_page_and_back() {
     let repo = repository("groups");
@@ -272,6 +272,22 @@ fn a_grouping_goes_to_the_page_and_back() {
     // a view with an empty grouping is the one without
     tool(&repo, "look", json!({"view": {"outline": true, "groups": []}}));
     assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap()["view"], json!({"outline": true}));
+
+    // a project served by itself has the names of its own reading, where the whole repository has it beside another of its name
+    for project in ["day", "night"] {
+        std::fs::create_dir_all(repo.join(project).join("watch")).unwrap();
+        std::fs::write(repo.join(project).join("pyproject.toml"), "[project]\nname = \"watch\"\nversion = \"0.1.0\"\n").unwrap();
+        std::fs::write(repo.join(project).join("watch/__init__.py"), "").unwrap();
+        std::fs::write(repo.join(project).join("watch/rounds.py"), "def walk(n: int) -> int:\n    return n\n").unwrap();
+    }
+    let night = json!({"outline": true, "groups": [{"name": "Runs", "holds": ["watch.rounds"]}]});
+    let (_night, at) = serve(&repo.join("night"));
+    complete(&at);
+    for from in [repo.join("night"), repo.clone()] {
+        let said = tool(&from, "look", json!({"view": night}));
+        let look = ask(&at, "GET", "/api/look", None, SAME).1;
+        assert_eq!(serde_json::from_str::<Value>(&look).unwrap_or_default()["view"], night, "from {}: {said}", from.display());
+    }
     let _ = std::fs::remove_dir_all(repo.parent().unwrap());
 }
 
