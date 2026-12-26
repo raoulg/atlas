@@ -1960,12 +1960,12 @@ run, but it says a good deal of it.
      where the folder has a `transformers.py` without one. A module that is not there tells nothing, since it may be compiled or
      made (`shop._version`), and neither does a name that a package has not. What the file uses of a module it imports whole, `b`
      of `shop.b`, is taken from it as an import takes it, and tells only where it is there: where it is not, `shop` may mean
-     something else in that function. So a folder `transformers` of which the file uses nothing but what the folder has not does
+     something else where it stands. So a folder `transformers` of which the file uses nothing but what the folder has not does
      not answer. What every module has (`__file__`, `__name__`) tells nothing of which it is. A module has a name where its code
      defines, assigns or imports it at its own level, or a function of it says it is `global`, and it may have any with a star
      import, a `__getattr__` or `globals()`. A module that itself imports the name it would answer to (`numpy.py` with `import
-     numpy`) is not what is meant, nor is it what it means itself; the modules of a package may ask for the package. What this
-     gives up is a library of which the file uses a name that a module of the project with the library's name has too.
+     numpy`) is not what is meant, by another file or by itself; the modules of a package may ask for the package. What this gives
+     up is a library of which the file uses a name that a module of the project with the library's name has too.
    - *Two files, no answer.* A program has one package by a name, so all that a file asks for by one first name is asked of one
      place. Where more than one of the places holds a file by those names, the code does not say which without its order. They
      stay open: no answer is better than the wrong file. So a second line can leave open what the first brings.
