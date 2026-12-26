@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use atlas_engine::{analyze, EdgeKind, Graph, NodeKind, Options};
+use atlas_engine::{analyze, EdgeKind, Graph, NodeKind, Options, World};
 
 /// `files` written to a directory of its own, `asked` of it read, and removed.
 fn read_at(asked: &str, files: &[(String, String)]) -> Graph {
@@ -1247,19 +1247,38 @@ mod put {
                 Takes::Renamed => format!("the_{name}."),
                 Takes::Module => format!("{name}."),
             };
+            // the name the file has for the module means something else in a function
+            let again = by.split('.').next().filter(|bound| !bound.is_empty());
+            let again = again
+                .map(|bound| format!("\n\ndef again_{name}({bound}: list) -> int:\n    return {bound}.count(1)\n"))
+                .unwrap_or_default();
             format!(
                 "\n\nclass Own{class}({by}{class}):\n    pass\n\n\ndef use_{name}(x: {by}{class}) -> int:\n    return x.by()\n\n\n\
                  def go_{name}() -> int:\n    return {by}make_{name}().by()\n\n\n\
-                 def lend_{name}() -> {by}{class}:\n    return {by}make_{name}()\n"
+                 def lend_{name}() -> {by}{class}:\n    return {by}make_{name}()\n{again}"
             )
         }
 
-        /// Whether a folder that holds `holds` has each name the file takes by the first name `top`: every module it asks for, and the
-        /// class and the function of it, but where it takes the module from its package by its name.
-        fn has_each(self, holds: &Holds, top: &str) -> bool {
-            let is_module = |m: &str| matches!(self, Takes::Module) && m.contains('.');
-            let of_top = MODULES.iter().filter(|m| m.split('.').next() == Some(top));
-            of_top.into_iter().all(|m| holds.modules.contains(m) || is_module(m) && holds.is_there(m))
+        /// Whether a folder that holds `holds` answers for all the file asks by the first name `top`: none of its imports fails there,
+        /// as one from a module without the name does, and something it takes is there.
+        fn is_answered(self, holds: &Holds, top: &str) -> bool {
+            MODULES.iter().filter(|m| m.split('.').next() == Some(top) && holds.is_there(m)).fold(None, |so_far, m| {
+                let is_whole = holds.modules.contains(m);
+                let is_told = match self {
+                    // a module without each of its names, from which they are imported
+                    Takes::From if !is_whole => Some(false),
+                    Takes::From => Some(true),
+                    // the module itself, of its package
+                    Takes::Module if m.contains('.') => Some(true),
+                    // the module whole, of which something is used
+                    _ => (is_whole || holds.part.contains(m)).then_some(true),
+                };
+                if so_far == Some(false) {
+                    so_far
+                } else {
+                    is_told.or(so_far)
+                }
+            }) == Some(true)
         }
     }
 
@@ -1515,7 +1534,9 @@ mod put {
 
         /// The program that puts `folders` on the path, in a project that configures the folders `configured`.
         fn program(&self, configured: &[&str], folders: &[&str]) -> Graph {
-            let imports: String = MODULES.iter().map(|m| self.takes.import(m)).collect();
+            // with one of a name that a package has not
+            let absent = "try:\n    from shop import absent\nexcept ImportError:\n    pass\n";
+            let imports: String = MODULES.iter().map(|m| self.takes.import(m)).chain([absent.to_string()]).collect();
             let uses: String = MODULES.iter().map(|m| self.takes.uses(m)).collect();
             let within = |head: &str, line: &str| {
                 let line: String = line.lines().map(|l| format!("    {l}\n")).collect();
@@ -1578,10 +1599,11 @@ mod put {
         module: &str,
     ) -> Option<(&'h Holds, &'h str)> {
         let top = module.split('.').next().unwrap();
-        near.iter().find(|(holds, _)| holds.is_there(module)).copied().or_else(|| {
-            let mut holding = places.iter().filter(|(holds, _)| takes.has_each(holds, top));
+        let found = near.iter().find(|(holds, _)| holds.is_there(module)).copied().or_else(|| {
+            let mut holding = places.iter().filter(|(holds, _)| takes.is_answered(holds, top));
             holding.next().filter(|_| holding.next().is_none() && !near.iter().any(|(holds, _)| holds.has_some(top))).copied()
-        })
+        });
+        found.filter(|(holds, _)| holds.is_there(module))
     }
 
     /// The uses the code of `g` has of the program's own code, but for those of the line's: a call or a type in one of the files
@@ -1629,8 +1651,8 @@ mod put {
         }
 
         /// A module that one place holds, and nothing the file has without it, is found there: by the file with the line, by one that
-        /// leads to it and by those that either leads to, whichever of them has the line. Of two places that hold it, or its package,
-        /// neither answers, and neither does one that has not each name the file takes. Where one search path says all that of the
+        /// leads to it and by those that either leads to, whichever of them has the line. Of two places that answer neither does, and
+        /// one in which an import fails, or that has nothing the file takes, is none. Where one search path says all that of the
         /// file and of those it leads to, what the names give is found as well, by the file that leans on it too.
         #[test]
         fn a_name_one_place_holds_is_found_there(d in drawn(), two in any::<bool>()) {
@@ -1690,7 +1712,7 @@ mod put {
         #[test]
         fn a_line_says_what_the_configuration_says(d in drawn()) {
             let whole = d.added.without(|m| m != "shop" && !d.added.modules.contains(&m));
-            let added = whole.without(|m| m.starts_with("shop") && !d.takes.has_each(&whole, "shop"));
+            let added = whole.without(|m| m.starts_with("shop") && !d.takes.is_answered(&whole, "shop"));
             let d = Drawn { added, home: Holds::NOTHING, above: Holds::NOTHING, root: Holds::NOTHING, other: Holds::NOTHING, ..d };
             let (with, configured) = (uses(&d.program(&[], &[d.d])), uses(&d.program(&[d.d], &[])));
             for id in [d.kind.at().1, "one.deep.beside", "one.deep.leans", "apps.main", &format!("{}.brought", d.d.replace('/', "."))] {
@@ -1876,86 +1898,153 @@ def main() -> None:
         assert!(without.iter().any(|s| s.contains("google.cloud")), "{without:#?}");
     }
 
-    /// A place answers for a module only where it has each name the file takes by it: from it, of it where it is imported whole, by its
-    /// name or by another, and below it. What every module has tells nothing. Where one is not there the file says what it says
-    /// without the line.
+    /// A place answers for what a file asks by one first name where none of its imports fails there and something it takes is there. An
+    /// import fails of a module that has not the name, or has no module below it. A module that is not there, and a name a package has
+    /// not, tell nothing, and neither does a name the file uses of a module it imports whole and that is not there, which may mean
+    /// something else where it stands. Where a place does not answer the file says what it says without the line.
     #[test]
-    fn a_place_has_each_name_the_file_takes() {
-        let (load, both) = ("def load() -> int:\n    return 1\n", "def load() -> int:\n    return 1\n\n\nsave = load\n");
-        let run = |takes: &str, kit: &str, uses: &str, line: &str| {
+    fn a_place_answers_where_no_import_fails_and_something_is_there() {
+        const LOAD: &str = "def load() -> int:\n    return 1\n";
+        let run = |takes: &str, uses: &str, line: &str| {
             let run = format!("{line}{takes}\n\n\ndef go() -> None:\n    {}\n", uses.replace("; ", "\n    "));
-            let part = file("tools/more/part.py", load);
-            let files = [manifest(&[]), file("tools/kit.py", kit), file("tools/more/__init__.py", ""), part, file("one/run.py", &run)];
-            let g = read(&files);
-            said(&g).into_iter().filter(|s| s.starts_with("one.run")).collect::<BTreeSet<_>>()
+            let more = [file("tools/more/__init__.py", ""), file("tools/more/part.py", LOAD)];
+            let files = [manifest(&[]), file("tools/kit.py", LOAD), file("one/run.py", &run)];
+            said(&read(&[&files[..], &more].concat())).into_iter().filter(|s| s.starts_with("one.run")).collect::<BTreeSet<_>>()
         };
-        for (takes, uses) in [
-            ("from kit import load, save", "load(); save()"),
-            ("from kit import load\nfrom kit import save", "load(); save()"),
-            ("import kit", "kit.load(); kit.save()"),
-            ("import kit as k", "k.load(); k.save()"),
-            ("import kit\nfrom kit import load", "load(); kit.save()"),
-        ] {
-            let without = run(takes, both, uses, "import sys\n");
-            let calls = |kit: &str| run(takes, kit, uses, &append("tools")).contains("one.run.go -Calls-> tools.kit.load");
-            assert!(calls(both), "{takes}");
-            assert!(!calls(load), "{takes}");
-            assert_eq!(run(takes, load, uses, &append("tools")), without, "{takes}");
-        }
         for (takes, uses, to) in [
-            ("import kit", "kit.load(); print(kit.__file__, kit.__name__, kit.__doc__)", Some("kit")),
-            ("import kit", "kit.load(); print(kit.__version__)", None),
-            // what it puts there it does not take
-            ("import kit", "kit.load(); kit.save = kit.load", Some("kit")),
+            ("import kit", "kit.load()", Some("kit")),
+            ("from kit import load", "load()", Some("kit")),
+            ("from kit import load, __file__", "load()", Some("kit")),
+            ("from kit import load, save", "load(); save()", None),
+            ("from kit import load\nfrom kit import save", "load(); save()", None),
+            ("import kit\nfrom kit import save", "kit.load(); save()", None),
+            ("import kit\nimport kit.part", "kit.load()", None),
+            // what the file uses of it
+            ("import kit", "kit.load(); kit.save()", Some("kit")),
+            ("import kit as k", "k.load(); k.save()", Some("kit")),
+            ("import kit\nfrom kit import load", "load(); kit.save()", Some("kit")),
+            ("import kit", "kit.load(); print(kit.__version__, kit.__file__)", Some("kit")),
+            ("import kit", "kit.load(); print([kit.size for kit in []])", Some("kit")),
+            ("import kit", "kit.save()", None),
+            ("import kit as k", "print(k.__version__, k.__file__)", None),
+            // of a package
             ("import more.part", "more.part.load()", Some("more.part")),
-            ("import more.part as p", "p.load()", Some("more.part")),
+            ("import more.part as p", "p.load(); p.save()", Some("more.part")),
+            ("import more.part", "more.part.load(); more.part.save(); more.other()", Some("more.part")),
             ("from more import part", "part.load()", Some("more.part")),
-            ("import more.part", "more.part.load(); more.part.save()", None),
-            ("import more.part as p", "p.load(); p.save()", None),
-            ("import more.part", "more.part.load(); more.other()", None),
-            ("import more.part\nimport more.absent", "more.part.load()", None),
+            ("from more import part, absent", "part.load(); absent()", Some("more.part")),
+            ("import more.part\nimport more.absent", "more.part.load()", Some("more.part")),
+            ("from more.part import load\nfrom more.absent import save", "load(); save()", Some("more.part")),
+            ("from more import part\nfrom more.part import save", "part.load(); save()", None),
+            ("from more import part\nimport more.part.deep", "part.load()", None),
+            ("from more import absent", "absent()", None),
+            ("import more.absent", "more.absent.load()", None),
         ] {
-            let said = run(takes, load, uses, &append("tools"));
-            let calls: Vec<&String> = said.iter().filter(|s| s.starts_with("one.run.go -Calls-> tools.")).collect();
+            let with = run(takes, uses, &append("tools"));
+            let calls: Vec<&String> = with.iter().filter(|s| s.starts_with("one.run.go -Calls-> tools.") && s.ends_with(".load")).collect();
             assert_eq!(calls, to.map(|to| format!("one.run.go -Calls-> tools.{to}.load")).iter().collect::<Vec<_>>(), "{takes}; {uses}");
+            if to.is_none() {
+                assert_eq!(with, run(takes, uses, "import sys\n"), "{takes}; {uses}");
+            }
+        }
+        // of a library with the name of a module that has nothing the file uses of it, the file reads what it reads without the line
+        for (takes, uses) in [
+            ("import requests", "requests.get(URL)"),
+            ("import requests as r", "print(r.__file__, r.__version__); r.get(URL)"),
+            ("import requests", "requests.get(URL); print([requests.size for requests in []])"),
+        ] {
+            let reads = |line: &str| {
+                let uses = uses.replace("URL", "\"https://example.org/a\"").replace("; ", "\n    ");
+                let run = format!("{line}{takes}\n\n\ndef go() -> None:\n    {uses}\n");
+                let g = read(&[manifest(&[]), file("tools/requests.py", LOAD), file("one/run.py", &run)]);
+                g.nodes.iter().filter(|n| n.id == "one.run.go").flat_map(|n| &n.touches).filter(|t| t.kind == World::Net).count()
+            };
+            assert_eq!([reads(&append("tools")), reads("import sys\n")], [1, 1], "{takes}; {uses}");
+        }
+        // a stub is no code: the module it stands for may have more
+        let stub = "from kinds import Kind\n\n\ndef load() -> Kind: ...\n";
+        let run = append("tools") + "from made import load, save\n\n\ndef go() -> int:\n    save()\n    return load().by()\n";
+        let kinds = "class Kind:\n    def by(self) -> int:\n        return 1\n";
+        let files = [manifest(&[]), file("tools/made.pyi", stub), file("tools/kinds.py", kinds), file("one/run.py", &run)];
+        assert!(said(&read(&files)).contains("one.run.go -Calls-> tools.kinds.Kind.by"));
+        // a module that is imported and not used, or for what every module has, is there too: it is in the program with the line
+        for uses in ["pass", "print(kit.__file__, kit.__name__, kit.__doc__)"] {
+            let run = append("tools") + &append("other") + &format!("import kit\n\n\ndef go() -> None:\n    {uses}\n");
+            let kit = "from far import load\n\n\ndef lend() -> int:\n    return load()\n";
+            let files = [manifest(&[]), file("tools/kit.py", kit), file("other/far.py", LOAD), file("one/run.py", &run)];
+            assert!(said(&read(&files)).contains("tools.kit.lend -Calls-> other.far.load"), "{uses}");
         }
     }
 
     /// A module that itself imports what it is called means another by that name, and so does every file that asks for it: with the
-    /// line the program says what it says without it, of the library it reads the network with too. A module of a package may take
-    /// what it is called from the package.
+    /// line the program says what it says without it, of the library it reads the network with too, also where it defines what it
+    /// takes. What a file finds without the line it still means, by a module that asks for its own name to run, and the modules of a
+    /// package may ask for that.
     #[test]
     fn a_module_that_imports_its_own_name_is_not_what_is_meant() {
-        let fetch = "\n\n\ndef fetch(url: str) -> str:\n    return requests.get(url).text\n";
-        let run = "from requests import fetch\n\n\ndef main() -> None:\n    fetch(\"https://example.org/a\")\n";
+        let fetch = |name: &str| format!("\n\n\ndef {name}(url: str, by: requests.Session) -> str:\n    return requests.get(url).text\n");
+        let run =
+            |name: &str| format!("from requests import {name}\n\n\ndef main() -> None:\n    {name}(\"https://example.org/a\", None)\n");
         let all = |g: &Graph| -> (BTreeSet<String>, Vec<(String, String)>) {
             let touches = g.nodes.iter().flat_map(|n| n.touches.iter().map(|t| (n.id.clone(), format!("{t:?}")))).collect();
             (said(g), touches)
         };
-        for (at, own) in [("one/requests.py", "one"), ("tools/requests.py", "tools")] {
+        for (at, own, name) in [
+            ("one/requests.py", "one", "fetch"),
+            ("one/requests.py", "one", "get"),
+            ("tools/requests.py", "tools", "fetch"),
+            ("tools/requests.py", "tools", "get"),
+        ] {
             for import in ["import requests", "import requests.sessions", "from requests import sessions\nimport requests"] {
                 let program = |line: &str| {
-                    let files = [manifest(&[]), file(at, &(import.to_string() + fetch)), file("one/run.py", &(line.to_string() + run))];
+                    let files = [
+                        manifest(&[]),
+                        file(at, &(import.to_string() + &fetch(name))),
+                        file("one/run.py", &(line.to_string() + &run(name))),
+                    ];
                     all(&read(&files))
                 };
                 let (with, without) = (program(&append(own)), program(&append(own).replace("sys.path.append(", "print(")));
-                assert!(without.1.iter().any(|(id, _)| id == &format!("{own}.requests.fetch")), "{at}: {:#?}", without.1);
+                let reads = |of: &str| without.1.iter().any(|(id, _)| id == &format!("{own}.requests.{of}"));
+                assert!(name == "get" || reads(name), "{at}: {:#?}", without.1);
                 let of_line = |s: &String| s.contains("one.run") && !s.contains("one.run.main");
                 let but_line = |(said, touches): &(BTreeSet<String>, Vec<(String, String)>)| {
                     let said: Vec<String> = said.iter().filter(|s| !of_line(s)).cloned().collect();
                     let touches: Vec<(String, String)> = touches.iter().filter(|(id, _)| id != "one.run").cloned().collect();
                     (said, touches)
                 };
-                assert_eq!(but_line(&with), but_line(&without), "{at}, {import}");
+                assert_eq!(but_line(&with), but_line(&without), "{at}, {import}, {name}");
             }
         }
-        let kit = [
-            manifest(&[]),
-            file("tools/kit/__init__.py", "import kit.part\nfrom kit.part import load\n"),
-            file("tools/kit/part.py", "def load() -> int:\n    return 1\n"),
-            file("one/run.py", &(append("tools") + "from kit import load\n\n\ndef go() -> int:\n    return load()\n")),
-        ];
-        assert!(uses(&read(&kit)).iter().any(|(src, _, to)| src == "one.run.go" && to == "tools.kit.part.load"));
+        let kind = "class Kind:\n    def by(self) -> int:\n        return 1\n";
+        let asks = "\n\ndef go(x: kit.Kind) -> int:\n    return x.by()\n";
+        let itself = "\n\nif __name__ == \"__main__\":\n    import kit\n\n    kit.Kind().by()\n";
+        for (at, code, asking) in [
+            ("one/kit.py", kind.to_string() + itself, "one.run"),
+            ("one/kit/__init__.py", format!("import kit\n\n\n{kind}{asks}"), "one.kit"),
+            ("tools/kit/__init__.py", format!("import kit\n\n\n{kind}"), "one.run"),
+        ] {
+            let (own, run) = (at.split('/').next().unwrap(), format!("import kit\n{asks}"));
+            let with = uses(&read(&[manifest(&[]), file(at, &code), file("one/run.py", &(append(own) + &run))]));
+            let is_taken = |(src, kind, to): &(String, String, String)| {
+                src.starts_with(asking) && kind == "Takes" && to.starts_with(&format!("{own}.kit.")) && to.ends_with(".Kind")
+            };
+            assert!(with.iter().any(is_taken), "{at}: {with:#?}");
+        }
+        // the folder of a package that has a library's name stands beside one of its modules, which asks the library
+        let package = |line: &str| {
+            let client =
+                "from mcp import Parameters\nfrom mcp.client.stdio import connect\n\n\ndef run(p: Parameters) -> None:\n    connect(p)\n";
+            let files = [
+                manifest(&[]),
+                file("browse/__init__.py", ""),
+                file("browse/mcp/__init__.py", "def __getattr__(name: str) -> None: ...\n"),
+                file("browse/mcp/client.py", client),
+                file("browse/mcp/server.py", &(line.to_string() + "from browse.mcp.client import run\n\nrun(None)\n")),
+            ];
+            said(&read(&files)).into_iter().filter(|s| s.starts_with("browse.mcp.client")).collect::<Vec<_>>()
+        };
+        assert_eq!(package(&append("browse").replace("parents[1]", "parents[2]")), package(""));
     }
 
     /// A place that has a package and not the module that is taken from it is no answer: another place that has the module is the one,

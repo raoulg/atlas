@@ -36,7 +36,7 @@ impl Import {
     }
 
     /// What the statements `body` of a file use of the names it imports, each as if it were imported from there: `kit.load` of `kit`
-    /// in `kit.load()`, and in `k.load()` where that is `import kit as k`.
+    /// in `kit.load()`, and in `k.load()` where that is `import kit as k`. What every module has says nothing of which it is.
     pub(crate) fn used(body: &[ast::Stmt]) -> HashSet<Import> {
         let mut used = Used::default();
         used.names.visit_body(body);
@@ -44,12 +44,13 @@ impl Import {
         used.found
     }
 
-    /// The import of the module its statement asks for.
-    fn module(&self) -> Import {
-        Import { name: self.of.clone(), ..self.clone() }
+    /// The import of the module that has it, if it is below one: the one it is taken from, or the package it stands in.
+    fn module(&self) -> Option<Import> {
+        let (module, _) = self.name.rsplit_once('.')?;
+        Some(Import { level: self.level, name: module.to_string(), of: module.to_string() })
     }
 
-    /// What it takes from that module, if it takes something.
+    /// What it takes from the module its statement asks for, if it takes something.
     fn taken(&self) -> Option<&str> {
         self.name.strip_prefix(&self.of)?.strip_prefix('.')
     }
@@ -116,49 +117,66 @@ struct Used {
 impl<'a> Visitor<'a> for Used {
     fn visit_expr(&mut self, e: &'a ast::Expr) {
         if let ast::Expr::Attribute(a) = e {
-            let of = self.names.of(&a.value).filter(|_| a.ctx.is_load());
+            let of = self.names.of(&a.value).filter(|_| !PYTHON_MODULE_NAMES.contains(&a.attr.as_str()));
             self.found.extend(of.map(|of| Import { level: 0, name: format!("{of}.{}", a.attr), of }));
         }
         visitor::walk_expr(self, e);
     }
 }
 
-/// Whether the files that `named` gives for `takes` have each of what a file takes by one first name, since Python stops at the first
-/// that is not there: a module by its name, and of one a name that `gives` says the file may have, or that every module has.
-fn has_each(takes: &[&Import], named: &dyn Fn(&Import) -> Option<Named>, gives: &dyn Fn(&Path, &str) -> bool) -> bool {
-    let has = |module: &Named, name: &str| PYTHON_MODULE_NAMES.contains(&name) || gives(&module.file, name);
-    // a folder without an `__init__.py` is no file, and is there where something below it is
-    let has_below = |module: &Import| takes.iter().any(|i| i.name.starts_with(&format!("{}.", module.name)) && named(i).is_some());
-    takes.iter().all(|import| match import.taken() {
-        Some(name) => named(import).is_some() || named(&import.module()).is_some_and(|module| has(&module, name)),
-        None => named(import).is_some() || has_below(import),
-    })
+/// Whether a place answers for what a file asks by one first name, where `named` gives the files it has: no import of the file fails
+/// there for certain, and something the file takes is there. `gives` says whether the code of a module gives a name.
+fn answers(asked: &Asked, named: &dyn Fn(&Import) -> Option<Named>, gives: &dyn Fn(&Path, &str) -> bool) -> bool {
+    let module = |import: &Import| named(&import.module()?);
+    let is_there = |import: &Import| {
+        named(import).is_some() || import.taken().is_some_and(|name| module(import).is_some_and(|module| gives(&module.file, name)))
+    };
+    // a module of code has what it gives and nothing below it; what a package has may be made or compiled, and so may what is not there
+    let fails = |import: &Import| !is_there(import) && module(import).is_some_and(|module| is_code(&module.file));
+    !asked.imports.iter().any(|(_, import)| fails(import)) && asked.takes.iter().any(|import| is_there(import))
 }
 
-/// The names the statements `body` of a module define, assign or import at its own level; none where it may have any: with a star
-/// import, a `__getattr__` or `globals()`.
+/// Whether `file` is the code of a module that is no package.
+fn is_code(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e == "py") && !file.ends_with("__init__.py")
+}
+
+/// The names the statements `body` of a module define, assign or import at its own level, or say in a function to be `global`, with
+/// those every module has; none where it may have any: with a star import, a `__getattr__` or `globals()`.
 pub(crate) fn gives(body: &[ast::Stmt]) -> Option<HashSet<String>> {
-    #[derive(Default)]
-    struct Gives(HashSet<String>);
+    /// The names, and in how many functions and classes the visitor stands.
+    struct Gives(HashSet<String>, usize);
+    impl Gives {
+        /// At the module's own level its code binds `name`.
+        fn bind(&mut self, name: &str) {
+            self.0.extend((self.1 == 0).then(|| name.to_string()));
+        }
+    }
     impl<'a> Visitor<'a> for Gives {
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
             match stmt {
-                // what stands in it is not the module's
                 ast::Stmt::FunctionDef(ast::StmtFunctionDef { name, .. }) | ast::Stmt::ClassDef(ast::StmtClassDef { name, .. }) => {
-                    self.0.insert(name.to_string());
+                    self.bind(name);
+                    self.1 += 1;
+                    visitor::walk_stmt(self, stmt);
+                    self.1 -= 1;
                 }
+                ast::Stmt::Global(g) => self.0.extend(g.names.iter().map(|name| name.to_string())),
                 _ => visitor::walk_stmt(self, stmt),
             }
         }
         fn visit_alias(&mut self, a: &'a ast::Alias) {
-            self.0.extend(a.asname.as_ref().unwrap_or(&a.name).split('.').next().map(str::to_string));
+            self.bind(a.asname.as_ref().map_or_else(|| a.name.split('.').next().unwrap_or_default(), |name| name.as_str()));
         }
         fn visit_expr(&mut self, e: &'a ast::Expr) {
-            self.0.extend(e.as_name_expr().filter(|n| n.ctx.is_store() || n.id == "globals").map(|n| n.id.to_string()));
-            visitor::walk_expr(self, e);
+            match e {
+                ast::Expr::Name(n) if n.ctx.is_store() => self.bind(&n.id),
+                ast::Expr::Name(n) if n.id == "globals" => self.0.extend([n.id.to_string()]),
+                _ => visitor::walk_expr(self, e),
+            }
         }
     }
-    let mut found = Gives::default();
+    let mut found = Gives(PYTHON_MODULE_NAMES.iter().map(|name| name.to_string()).collect(), 0);
     found.visit_body(body);
     let any = ["*", "__getattr__", "globals"].iter().any(|name| found.0.contains(*name));
     (!any).then_some(found.0)
@@ -309,7 +327,7 @@ struct Asked<'r> {
     is_found: bool,
     /// The imports that ask, each with its place in the file.
     imports: Vec<(usize, &'r Import)>,
-    /// What they take, with what the file uses of the modules it imports whole.
+    /// What the file takes: each name of a module, by an import or by a use, and each module of which it takes none.
     takes: Vec<&'r Import>,
 }
 
@@ -430,21 +448,22 @@ impl Folders {
         // what each file leads to: what its imports name, and what runs before it
         let mut leads: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); read.len()];
         for (f, (file, names, used)) in read.iter().enumerate() {
+            let takes =
+                || names.iter().map(|(import, _)| import).filter(|import| import.level == 0 && import.taken().is_some()).chain(used);
             for (i, (import, named)) in names.iter().enumerate().filter(|(_, (import, _))| import.level == 0) {
                 let asked = asked[f].entry(import.top()).or_default();
                 asked.is_found |= named.is_some() || library(&import.name);
                 asked.imports.push((i, import));
-                asked.takes.push(import);
-                if import.taken().is_none() {
-                    asked.takes.extend(used.iter().filter(|used| used.of == import.name));
-                }
+                let mut of_it = takes().filter(|taken| taken.of == import.name).peekable();
+                let is_whole = of_it.peek().is_none() && !import.is_passed();
+                asked.takes.extend(of_it.chain(is_whole.then_some(import)));
             }
             let named = names.iter().filter_map(|(_, named)| Some(named.as_ref()?.file.clone()));
             leads[f] = named.chain(self.runs_before(file)).filter_map(|file| at.get(file.as_path()).copied()).collect();
         }
-        // what `named` gives for all that is asked by one first name, where that has each name
+        // what `named` gives for all that is asked by one first name, where that answers
         let taken = |of: &Asked, named: &dyn Fn(&Import) -> Option<Named>| -> Vec<(usize, Named)> {
-            match has_each(&of.takes, named, gives) {
+            match answers(of, named, gives) {
                 true => of.imports.iter().filter_map(|(i, import)| Some((*i, named(import)?))).collect(),
                 false => vec![],
             }
@@ -485,9 +504,12 @@ impl Folders {
             }
         }
         let mut out = vec![];
-        for (f, (_, names, _)) in read.iter().enumerate() {
-            let known =
-                |import: &Import| names.iter().find_map(|(i, named)| named.clone().filter(|_| i.level == 0 && i.name == import.name));
+        for (f, (file, names, _)) in read.iter().enumerate() {
+            // what the file finds without a place; by its own name a module finds itself, and means another
+            let known = |import: &Import| {
+                let named = names.iter().find_map(|(i, named)| named.clone().filter(|_| i.level == 0 && i.name == import.name));
+                named.filter(|named| named.file != **file || !is_code(file))
+            };
             let is_place = |d: &Path| folders.get_index_of(d).is_some_and(|d| places[f].contains(&d));
             for (top, of) in &asked[f] {
                 let named = if of.is_found {
@@ -849,6 +871,7 @@ mod tests {
             "from part import name as load",
             "try:\n    import x\nexcept ImportError:\n    load = None",
             "if name:\n    def load(): ...",
+            "def name():\n    global load\n    load = 1",
         ] {
             assert!(of(code).is_some_and(|names| names.contains("load")), "{code}");
         }
@@ -863,11 +886,16 @@ mod tests {
             "print(load)",
             "def name(load): ...",
             "def name():\n    load = 1",
+            "def name():\n    from part import load",
+            "def name():\n    def load(): ...",
             "class name:\n    load = 1",
+            "class name:\n    def __getattr__(self, name): ...",
         ] {
             assert!(of(code).is_some_and(|names| !names.contains("load")), "{code}");
         }
-        for code in ["from part import *", "def __getattr__(name): ...", "globals()['load'] = 1", "globals().update(load=1)"] {
+        for code in
+            ["from part import *", "def __getattr__(name): ...", "globals()['load'] = 1", "def name():\n    globals().update(load=1)"]
+        {
             assert_eq!(of(code), None, "{code}");
         }
     }

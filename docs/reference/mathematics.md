@@ -1954,14 +1954,18 @@ run, but it says a good deal of it.
      from elsewhere. A place brings uses, uses bring files into the program, and those may add places. Each step only adds, so
      there is a least set that is closed under them, the same in whatever order one goes (Who makes a path whole: a monotone
      formula). In that set a name that several places hold leads to each of their files.
-   - *A file that has what is taken.* A place answers for a first name only where it has each name the file takes by it: `a` of
-     `from shop import a`, the module of `import shop.cart`, and `b` of `shop.b` where `shop` is imported whole, also as another
-     name. Python stops at the first that is not there, so where one is missing another is meant, a library that may not be
-     installed: a `transformers` in an added folder is not what `transformers.GPT2Model` is of, unless it has one. What every
-     module has (`__file__`, `__name__`) says nothing of which it is. A module has a name where its code defines, assigns or
-     imports it at its own level, or a module below it is called so, and it may have any with a star import, a `__getattr__` or
-     `globals()`. A module that itself imports the name it would answer to (`numpy.py` with `import numpy`) means another by it,
-     and is not what is meant either.
+   - *A file that has what is taken.* A place answers for a first name where none of the file's imports by it fails there for
+     certain, and something the file takes is there; else another is meant, a library that may not be installed. An import fails
+     where its module is there, is code and no package, and has not the name: Python stops at `from transformers import GPT2Model`
+     where the folder has a `transformers.py` without one. A module that is not there tells nothing, since it may be compiled or
+     made (`shop._version`), and neither does a name that a package has not. What the file uses of a module it imports whole, `b`
+     of `shop.b`, is taken from it as an import takes it, and tells only where it is there: where it is not, `shop` may mean
+     something else in that function. So a folder `transformers` of which the file uses nothing but what the folder has not does
+     not answer. What every module has (`__file__`, `__name__`) tells nothing of which it is. A module has a name where its code
+     defines, assigns or imports it at its own level, or a function of it says it is `global`, and it may have any with a star
+     import, a `__getattr__` or `globals()`. A module that itself imports the name it would answer to (`numpy.py` with `import
+     numpy`) is not what is meant, nor is it what it means itself; the modules of a package may ask for the package. What this
+     gives up is a library of which the file uses a name that a module of the project with the library's name has too.
    - *Two files, no answer.* A program has one package by a name, so all that a file asks for by one first name is asked of one
      place. Where more than one of the places holds a file by those names, the code does not say which without its order. They
      stay open: no answer is better than the wrong file. So a second line can leave open what the first brings.
@@ -2022,7 +2026,7 @@ file that has a name from there which a place holds too is read with the folders
 path with the places of them all where none of those answers a name for another file, and otherwise a file has one with its
 own. For ty each path is a program by itself, which infers again what its files reach, the types of the libraries among
 it: lessons that each put a folder on the path with the module names every lesson has cost one such reading each. A place
-may also answer what the rule leaves open: a name that two places hold, or a module that has not each name the file takes.
+may also answer what the rule leaves open: a name that two places hold, or a module that has nothing of what the file takes.
 No path says what the rule says then, and the file is read without the places: what it calls by a name it takes from there
 is known, though not what that gives.
 **Where.** `python/imports.rs`, the rule, with what the code adds in `Folders::put`; `python/paths.rs`, the folder a
