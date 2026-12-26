@@ -73,6 +73,28 @@ To read a few parts of a program together, as you open files side by side, choos
 - **The address** holds the columns and what is open in them, so the picture is a link. An agent asks for it with the names
   of the blocks in `focus` and `"beside": true`. Each name is one column.
 
+#### Groups
+
+A level of a program may hold more blocks than you can read, and between all of them and one of them the code names nothing. A few
+groups, each a name and the code it holds, put a level there. You write them, or your agent brings them to your page:
+
+```bash
+atlas-code view . --view '{"outline": true, "groups": [{"name": "Data", "holds": ["sunspots.download", "sunspots.series"]}]}'
+```
+
+- **A group is a block of the picture**: a pile of cards, in petrol, that says what it holds where a block says what it is for. What stands
+  together is yours. The names it offers, how much of it is used, what it touches, its lines and its place in the order are the code's.
+- **Click it** to open it: what it holds stands in its frame, each as itself. It can be pointed at, chosen and set beside other blocks as
+  any block can.
+- **A block a group took something from** says so: `without metrics, now in Runs`.
+- **It stands where the code it holds stands**: in the smallest block around all of it. So outside that block the picture is as it was.
+- **The row above the picture names your groups.** One that is not in the picture says where it stands, `Runs in hpo`, and a click
+  goes there. A name in a group that the program does not have is named under the title, and the rest is drawn.
+- **No line of a group is vermilion.** A grouping says nothing of what should depend on what, so Atlas marks no link of one as running back.
+  Point at a line for what it stands for, as at any other.
+- **The address holds the groups**, so the picture is a link, and they stay while the code under them changes. The Flowchart draws no
+  groups: shift-click one for the flowchart of the code in it. Atlas makes no groups of its own, and writes none into your repository.
+
 A folder opens on its outline too, with the rest of the program around it. A folder whose scripts run one module
 opens on that module's route, and a file at its place in the flowchart. A picture of two versions (`--since`, two commits of the
 history, a vision of your agent) is a flowchart: an outline is of one version. While your agent shows a vision, a page that stands
@@ -309,6 +331,11 @@ one module, and it names the block that holds the most (a part that shares its n
 in it is `part:<name>`). More than 15 blocks are no longer one look, so of those the text says the
 order, the cycles, and of each block a line: how often the others use it, how many of its functions they
 run, and what it is for.
+`--groups <file>` gives the outline that follows from a grouping: a few names with the code each holds, as JSON
+(`{"groups": [{"name": "Runs", "holds": ["shop.orders", "shop.web.page"]}]}`, or `-` for standard input), by the ids
+`--json` gives or the names the outline prints. To see what a move gives before any code is moved, name the piece in another
+group. `--of Runs` shows what a group holds. The same groups draw the picture (Groups, above).
+
 `--json` gives every name with who uses it, and `--mermaid` a flowchart a page of documentation can
 hold. What counts as a use, and what an outline is, is in [mathematics.md](mathematics.md).
 
