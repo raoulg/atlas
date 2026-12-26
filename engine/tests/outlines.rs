@@ -13,7 +13,7 @@ use std::sync::OnceLock;
 use atlas_engine::look::Look;
 use atlas_engine::outline::cut::Cut;
 use atlas_engine::outline::grouping::Grouping;
-use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline};
+use atlas_engine::outline::{Block, Blocks, Hierarchy, Outline, Outlined};
 use atlas_engine::parts::analyze_repo;
 use atlas_engine::sight::Sight;
 use atlas_engine::story::{Start, Starts};
@@ -982,18 +982,29 @@ fn differs(g: &Graph, h: &Hierarchy, page: &Value, tests: bool) -> Option<String
     }
     let holds = |k: &String| k.split('+').map(str::to_string).collect::<Vec<_>>();
     let rest = |b: &Value| b["rest"] == json!(true);
+    // each block by the name it has in its frame, which a part keeps where it holds one package
+    let names: BTreeMap<&String, &Value> =
+        page["frames"].as_array()?.iter().filter_map(|frame| frame["names"].as_object()).flatten().collect();
     let held = blocks.iter().filter(|(_, b)| !rest(b)).map(|(k, _)| {
-        let names = &page["frames"][0]["names"];
-        let holds = holds(k);
-        let id = holds[0].strip_prefix("group:").unwrap_or(&holds[0]);
-        Block { name: if holds.len() == 1 { id.to_string() } else { names[k].as_str().unwrap_or_default().to_string() }, holds }
+        let name = names.get(k).and_then(|name| name.as_str()).unwrap_or_default();
+        whole_name(&Block { name: name.to_string(), holds: holds(k) })
     });
     let around = blocks.iter().filter(|(_, b)| rest(b)).flat_map(|(k, _)| holds(k)).collect();
     let (mut ours, lines, ..) = said(g, &h.blocks("", held.collect(), around, tests));
-    // what a module's own code is without is said by the frame it stands in (`broken`)
-    let own = page["frames"].as_array()?.iter().skip(1).flat_map(|frame| frame["names"].as_object().into_iter().flatten());
+    // what a module's own code is without is said by the frame it stands in, which the law of one place holds (`broken`)
+    let columns = usize::from(page["beside"] == json!(true));
+    let own = page["frames"].as_array()?.iter().skip(columns).flat_map(|frame| frame["names"].as_object().into_iter().flatten());
     for k in own.map(|(k, _)| k).filter(|k| k.ends_with('$') && blocks.contains_key(*k)) {
         ours[k]["without"] = blocks[k]["without"].clone();
+    }
+    // and what is left of a part beside one of its blocks is without what groups took from the part, which the engine knows as a whole
+    let left: Vec<&String> = blocks.iter().filter(|(k, b)| !rest(b) && holds(k).len() > 1).map(|(k, _)| k).collect();
+    if !left.is_empty() {
+        let top = Outline::of(g, &h.top()).blocks;
+        let is_part = |k: &&String, b: &Outlined| !b.rest && holds(k).iter().all(|id| id.starts_with("group:") || b.holds.contains(id));
+        for k in left {
+            ours[k]["without"] = top.iter().find(|b| is_part(&k, b)).map_or(blocks[k]["without"].clone(), |part| json!(part.without));
+        }
     }
     // the page names the packages of the rest apart from the blocks of the place, the engine from every block that is closed
     if page["frames"].as_array()?.len() > 1 {
