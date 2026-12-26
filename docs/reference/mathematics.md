@@ -2168,8 +2168,9 @@ constant, of a class that is caught or asked about, of a member of an enum, of a
 Such a use stays with the module when the function that has it is grouped elsewhere, so of that function the law does not hold
 (#526).
 **Where.** `Grouping` (`outline/grouping.rs`), as it is given; `Tree` (`outline/tree.rs`), where each block stands, the one place a
-grouping changes anything; `Hierarchy::grouped`. `atlas-code outline --groups` and `groups` of the MCP tool `outline`. The laws are in
-`engine/tests/grouping.rs`, the pair is `engine/tests/pairs/grouping`.
+grouping changes anything; `Hierarchy::grouped`. `atlas-code outline --groups`, `groups` of the MCP tool `outline`, and `Sight::groups`, of a
+view; in the page `regroup` (`viewer/plan.js`; An outline as a picture). The laws are in `engine/tests/grouping.rs`, those of the page
+in `engine/tests/outlines.rs`, the pair is `engine/tests/pairs/grouping`.
 
 ### Interface of a block
 **What.** The image of the lines into a block: which of its elements something outside it uses.
@@ -2362,6 +2363,27 @@ blocks use one another. So the outline is drawn of one reading, and a comparison
 function of the view and of the data (`drawnAs`): of a comparison it is the flowchart of the place, also where the view asks for
 the outline. The view keeps what was asked, so the outline is back when the comparison is gone, and the page says why it draws the
 one for the other.
+
+*Groups.* The page cuts its outline by the program's tree, and a grouping is nodes put into that tree (Grouping). So all that is
+drawn of a block is drawn of a group by the same rules: its card, its frame, its row in the order, its column. The grouping is part of
+what is looked at, as the opened blocks are, so it is a member of the view, `groups`, in the form it is given in, and an empty one is
+none. A page reads a view from its address, with no engine to ask, so it has the tree too: one function for what a block stands in
+(`standsAt`), which a grouping changes, and one law that holds the page's outline under a grouping to the engine's.
+
+A group goes in a view by its id, `group:Runs`, which no code has, or by its name where no code has that for its id. So an address
+the page writes is read back as the picture it was written of, whatever a group is called.
+
+Of a group alone the picture says that it is one. Its card is in the colour of what a reader chooses, has the edges of two more cards
+behind it, and says what the group holds where a block has its purpose; its frame has that colour, and the words "a group" in its
+title. A line that ends at a group has no colour of a warning (Grouping). A block a group took something from says without what and where that is, on its card, and opened, under the
+title of the picture. A group that is not in the picture is named with the block it stands in, which is the way to it.
+
+The flowchart's blocks are the code's own, so it draws none of a grouping, and the view keeps it. A group in focus is a place, and
+the flowchart of that place is of the code the group names, each block of it whole.
+
+A view outlives the code it was made of. A grouping whose code is gone for a part is drawn for the rest (Grouping). One that is
+refused is not drawn: the page says why, in the engine's words, and stays on the picture it has; where it has none, as when an
+address is opened or the code is read anew, that is the picture of the code's own tree, and the view goes on asking.
 
 *Choosing.* A person chooses the blocks to set beside one another in the picture or by their names. A name stands for the block that has
 it, a method's for the class it is written in; one that several blocks go by stands for none, and which they are is
