@@ -87,7 +87,7 @@ header .brand img{width:22px;height:22px;align-self:center}
 main{position:relative;overflow:hidden}
 svg#canvas{width:100%;height:100%;display:block;cursor:grab}
 svg#canvas:active{cursor:grabbing}
-#canvas .outline{user-select:none}
+#canvas .outline{-webkit-user-select:none;user-select:none}
 #legend{position:absolute;left:14px;bottom:14px;background:var(--panel);border:1px solid var(--line);border-radius:0;padding:6px 10px;display:flex;flex-direction:column;gap:6px;font-size:11px;color:var(--ink-2);max-width:min(760px,calc(100% - 28px))}
 #legend .row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
 #legend .sep{width:1px;align-self:stretch;background:var(--line)}
@@ -241,6 +241,7 @@ header:has(#diffbar:not([hidden])) #project{max-width:160px}
 .ask rect{fill:transparent}
 #ask{position:fixed;z-index:30;max-width:360px;background:var(--panel);border:1px solid var(--line);border-left:2px solid var(--accent);box-shadow:0 10px 28px rgba(0,0,0,.2);padding:9px 12px 10px;font-size:12px;line-height:1.45;pointer-events:none}
 #ask[hidden]{display:none}
+#ask:has(.does){border-left-color:var(--focus);font-size:13.5px;font-weight:500}
 .note circle{fill:var(--panel);stroke:var(--focus);stroke-width:1.4}
 .note text{fill:var(--focus);font-family:var(--mono);font-size:8.5px;font-weight:700;text-anchor:middle;pointer-events:none}
 .note.seen{opacity:.55}
@@ -416,6 +417,15 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .pick:focus{outline:none}
 .pick:focus-visible{opacity:1}
 .pick:focus-visible .ring{stroke:var(--focus);stroke-width:3.4}
+/* a block that is dragged: it follows the pointer, where it stood it is faint, and what takes it has a heavy edge and says so beside the pointer */
+.leaving{opacity:.35}
+.ghost{pointer-events:none;filter:drop-shadow(0 6px 10px rgba(0,0,0,.24))}
+.ghost > rect.bg{fill:var(--panel);stroke:var(--focus);stroke-width:1.6}
+.ghost .pick{display:none}
+.ghost > .ftitle{fill:var(--ink)}
+.drop > rect.bg{stroke:var(--focus);stroke-width:4}
+#crumbs .group.drop{outline:3px solid var(--focus)}
+main.dragging,main.dragging #canvas{cursor:grabbing}
 /* the name of a group, typed on its title */
 .naming{position:absolute;z-index:7}
 .naming.waiting{opacity:0}
@@ -494,6 +504,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
       <dt><kbd>shift</kbd>-click a package, a class or a function</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
       <dt><kbd>shift</kbd>-click a block</dt><dd>its flowchart: the same place, asked what flows (Outline)</dd>
       <dt><kbd>⌘</kbd> or <kbd>ctrl</kbd>-click a block</dt><dd>choose it, as its mark does, to set it beside others or in a group, or let go of it (Outline)</dd>
+      <dt>drag a block to a group, or to a block</dt><dd>into that group; with another block it makes one of the two (Outline)</dd>
       <dt><kbd>⌘</kbd> or <kbd>ctrl</kbd>-Z · with <kbd>shift</kbd></dt><dd>take back the last step with your groups, and take it again (Outline)</dd>
       <dt><kbd>tab</kbd>, then the arrows</dt><dd>go from block to block; <kbd>space</kbd> or <kbd>enter</kbd> chooses one (Outline)</dd>
       <dt>double-click a box</dt><dd>pin its lines; a second box adds its own. In the Type lattice: light its values in the Flowchart</dd>
@@ -2380,6 +2391,72 @@ function nameField(id, keyed = false, drawn = null) {
   drawn?.then(() => at.classList.remove("waiting"));
   follow();
 }
+// ---------- a block of the outline dragged to another ----------
+// A press of the mouse on a block, or on the title of an opened one, that moves takes the block along; on empty ground it moves the picture.
+// Where it is let go of on a block that takes it, that is the step `droppedOn`; anywhere else, and with Esc, nothing changes. A block that is one of
+// those chosen takes the others along
+let grip = null, dropGrip = () => {};
+const dragging = () => !!grip?.ghost;
+const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .ask") ? target.closest(".oblock[data-block], .ftitle")?.closest("[data-block]") : null);
+{ const canvas = svg.node(), main = document.querySelector("main");
+  const outlined = () => scene.node(), boxesOf = id => outlined().querySelectorAll(`[data-block="${CSS.escape(id)}"]`);
+  const end = () => {
+    if (!grip) return;
+    grip.ghost?.remove(); hideAsks();
+    main.classList.remove("dragging");
+    document.querySelectorAll(".leaving, .drop").forEach(x => x.classList.remove("leaving", "drop"));
+    grip = null;
+  };
+  const start = () => {
+    const {id, box} = grip, ids = chosen.has(id) ? [...chosen] : [id], at = prevPos.get(box.dataset.id), named = box.querySelector(".ftitle"), g = el("g", {class: "ghost"}), t = d3.zoomTransform(canvas);
+    if (named) { const r = named.getBBox(); el("rect", {class: "bg", x: r.x - 14, y: 0, width: r.width + 28, height: 40, rx: 12}, g); g.appendChild(named.cloneNode(true)); }
+    else { const copy = box.cloneNode(true); copy.removeAttribute("transform"); for (const k of ["data-id", "data-block"]) copy.removeAttribute(k); copy.classList.remove("on", "selected"); g.appendChild(copy); }
+    canvas.setPointerCapture(grip.pointer);
+    // it hangs below the pointer, so that what the pointer is on is seen
+    Object.assign(grip, {ids, ghost: outlined().appendChild(g), off: [Math.min(t.invert(grip.from)[0] - at.x, 24), -14 / t.k]});
+    main.classList.add("dragging");
+    for (const k of ids) boxesOf(k).forEach(x => x.classList.add("leaving"));
+    OUTLINE.letGo();
+  };
+  // the ghost follows the pointer, and the block under it says what letting go there does
+  const move = () => {
+    const {at: [x, y], off} = grip, here = d3.zoomTransform(canvas).invert(grip.at);
+    grip.ghost.setAttribute("transform", `translate(${here[0] - off[0]},${here[1] - off[1]})`);
+    const rect = canvas.getBoundingClientRect(), under = document.elementsFromPoint(x + rect.left, y + rect.top).find(e => !e.matches(".edge-hit, .olink, .olink *, .sedge")), on = under?.closest("[data-block]")?.dataset.block ?? null;
+    if (on !== grip.on) {
+      grip.on = on;
+      document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
+      grip.step = on && droppedOn(grip.ids, on);
+      if (grip.step?.why) grip.step = null;
+      if (grip.step) document.querySelectorAll(`[data-block="${CSS.escape(on)}"]`).forEach(x => x.classList.add("drop"));
+    }
+    if (!grip.step) return hideAsks();
+    const name = OUTLINE.cards.get(boxOwn(OUTLINE, on))?.title ?? lastName(on), many = grip.ids.length > 1 ? `${grip.ids.length} blocks ` : "";
+    showCard(html("div", "f does", many + (isGroup(on) ? `into ${name}` : grip.step.to ? `one group with ${name}` : `back in ${name}`)), {left: x + rect.left + 14, bottom: y + rect.top - 52}, {below: true});
+  };
+  listen(canvas, "pointerdown", ev => {
+    end();
+    const box = ev.pointerType === "mouse" && ev.button === 0 && !ev.altKey && !ev.metaKey && !ev.ctrlKey && !ev.shiftKey && gripAt(ev.target), r = canvas.getBoundingClientRect(), at = [ev.clientX - r.left, ev.clientY - r.top];
+    if (box) grip = {box, id: box.dataset.block, from: at, at, pointer: ev.pointerId};
+  });
+  listen(window, "pointermove", ev => {
+    if (!grip) return;
+    if (!(ev.buttons & 1)) return end();
+    const r = canvas.getBoundingClientRect();
+    grip.at = [ev.clientX - r.left, ev.clientY - r.top];
+    if (!grip.ghost && !grip.ended && Math.hypot(grip.at[0] - grip.from[0], grip.at[1] - grip.from[1]) > 5) start();
+    if (grip.ghost) move();
+  });
+  // a press that moved is no click, wherever it ends and whatever came of it
+  const noClick = () => { const stop = ev => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener("click", stop, true); setTimeout(() => window.removeEventListener("click", stop, true)); };
+  listen(window, "pointerup", () => { if (!grip) return; const {ghost, step} = grip; if (ghost || grip.ended) noClick(); end(); if (step) takeStep(step); });
+  listen(window, "pointercancel", end);
+  dropGrip = end;
+  listen(window, "blur", end);
+  listen(window, "keydown", ev => { if (ev.key !== "Escape" || !dragging()) return; ev.stopImmediatePropagation(); const {box, id, from, at, pointer} = grip; end(); grip = {box, id, from, at, pointer, ended: true}; }, true);
+  zoom.on("zoom.drag", () => { if (dragging()) move(); });
+  zoom.filter(ev => (!ev.ctrlKey || ev.type === "wheel") && !ev.button && !(ev.type === "mousedown" && gripAt(ev.target)));
+}
 // the way to the place of the outline: the blocks it stands in, the place, and the blocks passed through on the way in, each the
 // only one of its level; several names in focus stand in the path themselves
 const outlineSteps = () => {
@@ -3089,6 +3166,7 @@ listen(window, "unhandledrejection", e => fault(e.reason));
 let renderSeq = 0;
 async function render() {
   const mine = ++renderSeq;
+  dropGrip();
   refusal = null;
   // a picture keeps what is drawn until the next is laid out; the other views draw at once
   if (isPicture()) scene.node().classList.add("busy"); else { scene.node().innerHTML = ""; scene.node().classList.remove("focus", "fibered"); PICTURE = {boxes: new Map(), lines: []}; }
@@ -3400,7 +3478,7 @@ if (D.served) {
   every(async () => {
     try {
       const s = await (await fetch("/api/drawn")).json();
-      const ready = s.drawn && s.drawn !== D.drawn, busy = !noteEl.hidden || !!document.activeElement?.closest("#search, .byname");
+      const ready = s.drawn && s.drawn !== D.drawn, busy = !noteEl.hidden || dragging() || !!document.activeElement?.closest("#search, .byname");
       if (ready && !busy) return redraw();
       readState.hidden = !s.error;
       readState.classList.toggle("error", !!s.error);
