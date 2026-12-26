@@ -624,7 +624,7 @@ document.addEventListener("wheel", ev => {
 // a double click on empty space lets the pinned boxes go
 svg.on("dblclick.pins", ev => { if (pinned.size && !ev.target.closest("g.tstep, g.tnode")) { pinned.clear(); repaintPins(); crumbs(); } });
 // the height the state bar takes at the top of the canvas, when it shows
-const barHeight = () => { const C = document.getElementById("crumbs"); return C.style.display === "none" ? 0 : C.offsetHeight ? C.getBoundingClientRect().bottom - svg.node().getBoundingClientRect().top + 2 : 14; };
+const barHeight = () => { const C = document.getElementById("crumbs"); return C.style.display === "none" ? 0 : C.offsetHeight ? Math.round(C.getBoundingClientRect().bottom - svg.node().getBoundingClientRect().top) + 2 : 14; };
 function frameLesson(at) {
   const canvas = svg.node(), W = canvas.clientWidth, H = canvas.clientHeight;
   if (W < 200 || H < 200) return;
