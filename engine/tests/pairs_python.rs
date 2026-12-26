@@ -4524,3 +4524,10 @@ fn onpath_a_folder_the_code_puts_on_the_path_shows_the_round_it_makes() {
     let link = round.lines.iter().find(|l| l.from == "limits" && l.to == "tools").expect("the link that makes the round is a line");
     assert_eq!(link.names.iter().map(|n| n.id.as_str()).collect::<Vec<_>>(), ["tools.check_order.most"]);
 }
+
+/// The grouping pair: of two groups that stand in an order, one function in the other group makes a cycle, and the outline names its
+/// use (#527).
+#[test]
+fn a_grouping_tells_the_use_that_runs_back() {
+    common::a_grouping_tells_the_use_that_runs_back("python");
+}

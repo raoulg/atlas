@@ -25,7 +25,7 @@ const D = JSON.parse(fs.readFileSync(dataJson, "utf8"));
 // `ATLAS_FINE_BUDGET=n` cuts the plan as a large program's is cut (`plan.js`, `FINE_BUDGET`)
 const window = process.env.ATLAS_FINE_BUDGET ? {ATLAS_FINE_BUDGET: Number(process.env.ATLAS_FINE_BUDGET)} : {};
 const M = new Function("D", "window", fs.readFileSync(planJs, "utf8") + `
-return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, blocksNamed, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, standsIn, sumVariants, putInFocus, united, testCode,
+return {V, plan, compactOf, programStep, rankOf, carriable, LINE_MAPS, imageOf, coarsen, checkOpenings, libOpen, kindGroups, worldKindOf, refines, overviewOpen, OUT, classBlocks, inUnit, partOf, MAKEFILES, treeInfo, stepLabel, oneOf, typeLabel, sideOfRoles, familyOf, kindOf, byId, ordersOn, stepOf, opens, frameOf, valueBox, foldDirs, filePath, valuesOf, blocksNamed, closedFamily, typesIn, lightOf, cutBy, familyFrames, here, kindsOf, receiverReads, ranksIn, shapesOpen, shapesFold, isData, worldPlaceOf, placeOfType, focusOpen: typeof focusOpen === "function" ? focusOpen : null, overviewEntries, planBase, VIEWS, viewOf, dirsOf, worldUse, storageGroups, moduleSays, unitOfNode, standsIn, sumVariants, putInFocus, focusedAs, united, testCode,
   restOfFocus: () => FOCUS.rest,
   usesOfReading: s => { SIDE = s; try { return usesOf(); } finally { SIDE = null; } }};`)(D, window);
 const {V} = M;
@@ -882,24 +882,31 @@ function testFaults() {
 // `F₀`, those in focus that lie in no block in focus at the top, and the rest's: each package that holds no code in focus and,
 // beside a class or a base class in focus, each block of its package that holds none, the outermost of them in the rest's
 // frame; a type's home `F₀`'s where it is a block of the focus, else outside every package; the calls with an end in the
-// focus. What is in focus is a block of `F₀`: a package by its name, a class or a base class by its step
+// focus. What is in focus is a block of `F₀`: a package by its name, a class or a base class by its step, a function by its id. A
+// class that `F₀` has no block of names its functions, each a box of `F₀`; one that has a block names that block alone, and a method
+// that stands outside it is of the rest, written in another module or only declared
 const REST_FRAME = "n:unit:~rest";
 const focusKey = step => (step.startsWith("unit:") ? step.slice(5) : step);
+const namedAlone = (F0, P, U) => {
+  const cls = M.byId.get(P.steps[0])?.cls, named = `cls:${cls}`;
+  return U.includes(P.steps[0]) || (!!cls && U.includes(named) && ![...F0.frames.values()].some(f => f.step === named));
+};
 function starOf(F0, U) {
   const unitAt = fid => (F0.frames.get(fid)?.step.startsWith("unit:") ? F0.frames.get(fid).step.slice(5) : null);
   const inFocus = fid => { for (let f = fid; f; f = F0.frames.get(f).parent) if (U.includes(focusKey(F0.frames.get(f).step))) return true; return false; };
-  const holds = fid => [...F0.frames.keys()].some(g => inFocus(g) && (() => { for (let f = g; f; f = F0.frames.get(f).parent) if (f === fid) return true; return false; })());
+  const mine = [...F0.pills.values()].filter(P => inFocus(P.parent) || namedAlone(F0, P, U)), mineIds = new Set(mine.map(P => P.id));
+  const upward = fid => { const out = []; for (let f = fid; f; f = F0.frames.get(f).parent) out.push(f); return out; };
+  const holding = new Set([...[...F0.frames.keys()].filter(inFocus), ...mine.map(P => P.parent)].flatMap(upward)), holds = fid => holding.has(fid);
   const kind = k => { const t = F0.places.get(k)?.type; return t ? M.kindOf(t) : k; };
   const apart = fid => !!fid && !holds(fid) && (!!unitAt(fid) || holds(F0.frames.get(fid).parent));
   const inPackage = fid => { let f = fid; while (f && !apart(f)) f = F0.frames.get(f).parent; return f; };
-  const mine = [...F0.pills.values()].filter(P => inFocus(P.parent));
   const kinds = new Set(mine.flatMap(P => [...P.D.keys(), ...P.C.keys()]).map(kind));
   const star = k => kinds.has(kind(k));
-  const calls = F0.calls.filter(c => c.some(f => inFocus(F0.pills.get("n:" + f)?.parent)));
+  const calls = F0.calls.filter(c => c.some(f => mineIds.has("n:" + f)));
   const called = new Set(calls.flat().map(f => "n:" + f));
   const pills = new Map();
   for (const P of F0.pills.values()) {
-    if (inFocus(P.parent)) { pills.set(P.id, P); continue; }
+    if (mineIds.has(P.id)) { pills.set(P.id, {...P, parent: inFocus(P.parent) ? P.parent : null}); continue; }
     const D = new Map([...P.D].filter(([k]) => star(k))), C = new Map([...P.C].filter(([k]) => star(k)));
     if (D.size || C.size || called.has(P.id)) pills.set(P.id, {...P, parent: inPackage(P.parent), D, C});
   }
@@ -913,13 +920,18 @@ function starOf(F0, U) {
   return {...F0, places, pills, frames, calls};
 }
 // The sets of blocks put in focus: of the packages each subset while there are few, else each alone and each pair; each
-// class and each base class alone
+// class and each base class alone; the first function of all and the last, and the first class that has no block
 function focusSets(F0) {
   const units = [...F0.frames.values()].filter(f => f.step.startsWith("unit:")).map(f => f.step.slice(5));
   const blocks = [...F0.frames.values()].filter(f => /^(cls|fam):/.test(f.step)).map(f => [f.step]);
   return (units.length <= 4
     ? [...Array(1 << units.length).keys()].slice(1).map(m => units.filter((_, i) => m & (1 << i)))
-    : [...units.map(u => [u]), ...units.flatMap((a, i) => units.slice(i + 1).map(b => [a, b]))]).concat(blocks);
+    : [...units.map(u => [u]), ...units.flatMap((a, i) => units.slice(i + 1).map(b => [a, b]))]).concat(blocks, functionsAlone(F0));
+}
+function functionsAlone(F0) {
+  const nodes = [...F0.pills.values()].map(P => M.byId.get(P.steps[0])), functions = nodes.filter(n => n?.kind === "function").map(n => n.id);
+  const one = nodes.find(n => n?.cls && !F0.frames.has(`n:cls:${n.cls}`));
+  return [...new Set([functions[0], functions.at(-1), one && `cls:${one.cls}`].filter(Boolean))].map(id => [id]);
 }
 // a focus as what it draws; a picture that cannot be read so says why
 function focusDrawn(C) {
@@ -1008,6 +1020,25 @@ function namingFaults() {
       if (left !== want) out.push(`a shift-click on ${key} in the focus on ${blocks.join(", ")}, named ${named.join(", ")}, leaves ${left || "nothing"} in focus, not ${want || "nothing"}`);
     }
   }
+  // A function is a box of `F₀` as a package is, by its id, and so is a class without a block, by its functions; a method in the block
+  // of its class is no box to put in focus. A shift-click on the box that is in focus lets go of it, on one inside the focus narrows
+  // to it, on one beside it adds it, and a package around it takes its place
+  const pills = [...F0.pills.values()], classed = new Set([...F0.frames.values()].map(f => f.step)), asClass = P => `cls:${M.byId.get(P.steps[0])?.cls}`;
+  const isFn = P => M.byId.get(P.steps[0])?.kind === "function", ofNone = P => !isFn(P) && !!M.byId.get(P.steps[0])?.cls && !classed.has(asClass(P)), nameOf = P => (isFn(P) ? P.steps[0] : ofNone(P) ? asClass(P) : null);
+  const asked = [pills.find(isFn), pills.findLast(isFn), pills.find(ofNone)].filter(Boolean);
+  const clicked = (focus, step) => { setState(state(focus)); M.plan(); M.putInFocus(M.focusedAs(step)); return [...V.focus].sort().join(", "); };
+  const click = (focus, step, want) => { const left = clicked(focus, step); if (left !== [...want].sort().join(", ")) out.push(`a shift-click on ${step} in the focus on ${focus.join(", ")} leaves ${left || "nothing"} in focus, not ${want.join(", ") || "nothing"}`); };
+  setState(state([])); M.plan();
+  for (const P of pills) if (M.focusedAs(P.steps[0]) !== nameOf(P)) out.push(`the box ${P.steps[0]} is put in focus as ${M.focusedAs(P.steps[0])}, and it is ${nameOf(P)}`);
+  for (const P of asked) {
+    // the packages around it, which hold all it is
+    const name = nameOf(P), step = P.steps[0], ups = P => { const out = []; for (let f = F0.frames.get(P.parent); f; f = F0.frames.get(f.parent)) out.push(f.step); return out; };
+    const around = pills.filter(Q => nameOf(Q) === name).map(ups).reduce((a, b) => a.filter(u => b.includes(u))).filter(u => u.startsWith("unit:"));
+    click([name], step, []);
+    for (const u of around) { click([name], u, [u.slice(5)]); click([u.slice(5)], step, [name]); }
+    const other = pills.find(Q => nameOf(Q) && nameOf(Q) !== name);
+    if (other) click([name], other.steps[0], [name, nameOf(other)]);
+  }
   setState(blank());
   return out;
 }
@@ -1031,7 +1062,8 @@ function focusFaults(tests) {
   for (const U of focusSets(F0)) {
     const name = `${pre}the focus on ${U.join(", ")}`, star = starOf(F0, U);
     const above = new Set();
-    for (const [fid, f] of F0.frames) if (U.includes(focusKey(f.step))) for (let g = f.parent; g; g = F0.frames.get(g).parent) above.add(F0.frames.get(g).step);
+    const around = [...[...F0.frames.values()].filter(f => U.includes(focusKey(f.step))).map(f => f.parent), ...[...F0.pills.values()].filter(P => namedAlone(F0, P, U)).map(P => P.parent)];
+    for (const at of around) for (let g = at; g; g = F0.frames.get(g).parent) above.add(F0.frames.get(g).step);
     const boxes = [...star.frames.values()].map(f => f.step || "unit:~rest");
     const sets = boxes.length <= ALL_SUBSETS
       ? [...Array(1 << boxes.length).keys()].map(m => boxes.filter((_, i) => m & (1 << i)))
@@ -1181,9 +1213,9 @@ const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "
 // the coordinates that are sets of boxes: what the reader opens
 const BOXES = ["open"];
 // the coordinates of another question of the same place: what its blocks use of one another, which is no image of a fine plan of
-// what flows, and whether they stand beside one another there. Those pictures are held to the engine's outline (`outlines.rs`), and
-// here both are off
-const OTHER = ["outline", "beside"];
+// what flows, whether they stand beside one another there, and the groups they stand in. Those pictures are held to the engine's outline
+// (`outlines.rs`), and here all three are off
+const OTHER = ["outline", "beside", "groups"];
 // the coordinates each view reads; the others leave its picture as it is
 const READS = {
   route: ["route", "errors", "receivers", "compact", "open.steps", "open.functions", "open.families", "open.places", "open.dirs"],
@@ -1206,7 +1238,7 @@ function coordinateFaults() {
 }
 const blank = () => ({route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, ...Object.fromEntries(BOXES.map(g => [g, Object.fromEntries(Object.keys(COORDINATES[g]).map(k => [k, new Set()]))]))});
 const setState = S => {
-  V.outline = V.beside = false;
+  V.outline = V.beside = false; V.groups = null;
   V.route = S.route; V.kind = S.kind; V.part = S.part; V.focus = new Set(S.focus); V.tests = S.tests; V.errors = !!S.errors; V.receivers = !!S.receivers; V.compact = !!S.compact;
   for (const g of BOXES) for (const k of Object.keys(V[g] || {})) V[g][k] = new Set(S[g]?.[k] || []);
 };

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use atlas_engine::changes::{self, Changes};
 use atlas_engine::look::Look;
+use atlas_engine::outline::grouping::Grouping;
 use atlas_engine::outline::Outline;
 use atlas_engine::principles::Principle;
 use atlas_engine::repo::Repo;
@@ -177,10 +178,14 @@ fn tools() -> Value {
         },
         {
             "name": "outline",
-            "description": "What each block of a program is for, what it offers and what uses what: its packages, or the blocks inside a folder or a block, in the order they use one another. Each says the names the others reach it by with how often, how many of its functions are used from outside (the fewer, the more of it can be read as closed), the entries the world runs, the kinds of places it touches, and what it uses. Blocks that use one another are named with their links, the thinnest first, each with its file and line. Of more than 15 blocks the text says of each only what it is for and how much of it the others use; it ends with the block to open next, for `of`. Read it before the code of a program you do not know, and after a change that moves code between packages. As `mermaid` it is a flowchart for a page of documentation.",
+            "description": "What each block of a program is for, what it offers and what uses what: its packages, or the blocks inside a folder or a block, in the order they use one another. Each says the names the others reach it by with how often, how many of its functions are used from outside (the fewer, the more of it can be read as closed), the entries the world runs, the kinds of places it touches, and what it uses. Blocks that use one another are named with their links, the thinnest first, each with its file and line. Of more than 15 blocks the text says of each only what it is for and how much of it the others use; it ends with the block to open next, for `of`. Read it before the code of a program you do not know, and after a change that moves code between packages. With `groups`, a few names with the code each holds, it is the outline that follows from that grouping: where a level holds more blocks than one can read, or to see what another division gives before any code is moved. What stands together is yours, and the lines, the interfaces, how open each group is and the order are the code's. As `mermaid` it is a flowchart for a page of documentation.",
             "inputSchema": { "type": "object", "properties": {
                 "path": path,
-                "of": { "type": "string", "description": "The blocks inside this one, by its name, its id or its folder; the rest of the program is one block around them. Default: the blocks the path holds." },
+                "of": { "type": "string", "description": "The blocks inside this one, by its name, its id or its folder; the rest of the program is one block around them. Default: the blocks the path holds. The name of a group shows what it holds." },
+                "groups": { "type": "array", "description": "A grouping: each group a `name` and what it `holds`, e.g. `[{\"name\": \"Runs\", \"holds\": [\"shop.orders\", \"shop.web.page\"]}]`. It holds parts, packages, modules (`x$` is a module's own code), classes and functions, by the ids `json` gives or by a name the outline prints, and groups written inside it; to move a piece is to name it in another group. A group is a block of the outline, in the smallest block of the code that all of it stands in, and what no group names stands as itself. Nothing is written or kept: give it again to ask more of it.", "items": { "type": "object", "properties": {
+                    "name": { "type": "string" },
+                    "holds": { "type": "array", "items": { "type": ["string", "object"] } },
+                }, "required": ["name", "holds"] } },
                 "as": { "type": "string", "enum": ["text", "json", "mermaid"], "description": "Default: text. `json` holds every name with who uses it and how often." },
             } },
             "annotations": read_only,
@@ -212,10 +217,10 @@ fn tools() -> Value {
         },
         {
             "name": "view",
-            "description": "Draw a repository in a view of your choosing and write it as a page the human can open: the same picture `atlas-code view` draws, opened where you point. A view is of the Flowchart, what a program does, or with `outline` (true) of the Outline, what its blocks are for and which use which: the blocks the `outline` tool tells of, laid out from the ones that use to the ones they use, each with its purpose, the names it offers, how much of it is used from outside and the places it touches. An outline reads `part` and `focus` (the place it is of: the program without them), `beside` (true: the blocks in `focus`, two or more parts, packages, modules or `cls:` classes from any level, stand beside one another as columns, one for each name, what uses at the left of what it uses, with the rest of the program around them; without it they are one place), `tests`, and the opened `parts` and `units` (each block opened into its own; a module opens into its classes). Draw it to show how a program is put together, a flowchart to show what it does. A flowchart is JSON: `route` (an entry id from `routes`), and `open.functions` (the steps that run these functions are opened, as `route` lists them); also `kind` (the overview, or a focus, of only the code the routes of one kind reach: cli, export, script, notebook, route, mcp, make), `part`, `focus` (package ids; a part's own package is the packages it holds), `tests` (true: the overview keeps the test code, which it leaves out otherwise), `errors` (true: a route draws the errors its steps hand on as boxes, which it counts on each step otherwise), `receivers` (true: a route draws a line from a value to each step that runs on it, which it says by the step's name otherwise, `model.forward`), `compact` (true: a route drawn top to bottom, a value one step makes and later steps take standing on its lines and what every step of a frame shares said once on the frame), and the opened `parts`, `units` (packages), `families` (type ids), `places`, `classes` (class ids, each opened into its constructor and methods), `bases` (`base id@package id`, opened into the classes that keep that base's promise), `flat` (package ids, each grouped by base class instead of by module), `libraries` (library names, each opened, in the overview and in a focus, into the types of it the picture holds; `~` opens the program's own types that cross between packages, `~n:unit:<package id>` those that cross inside that package) and `places` (a kind of the world the overview draws closed, `w:~Disk~in` for the disk read, `w:~Disk~out` for the disk written). A focus draws what its functions take on the left and what they give on the right, each library and each home of the program's own types as one box until `libraries` opens it. Gives the file the page is in.",
+            "description": "Draw a repository in a view of your choosing and write it as a page the human can open: the same picture `atlas-code view` draws, opened where you point. A view is of the Flowchart, what a program does, or with `outline` (true) of the Outline, what its blocks are for and which use which: the blocks the `outline` tool tells of, laid out from the ones that use to the ones they use, each with its purpose, the names it offers, how much of it is used from outside and the places it touches. An outline reads `part` and `focus` (the place it is of: the program without them), `beside` (true: the blocks in `focus`, two or more parts, packages, modules, `cls:` classes or functions, by their ids, from any level, stand beside one another as columns, one for each name, what uses at the left of what it uses, with the rest of the program around them; without it they are one place), `tests`, the opened `parts` and `units` (each block opened into its own; a module opens into its classes and functions), and `groups` (the groups it is drawn with, each a `name` and what it `holds`, as `outline` takes them: a block of the picture each, told from the blocks of the code; in `focus` and `open.units` a group goes by its name, or as `group:Runs` where the code has that name too). Draw it to show how a program is put together, a flowchart to show what it does. A flowchart is JSON: `route` (an entry id from `routes`), and `open.functions` (the steps that run these functions are opened, as `route` lists them); also `kind` (the overview, or a focus, of only the code the routes of one kind reach: cli, export, script, notebook, route, mcp, make), `part`, `focus` (package ids; a part's own package is the packages it holds), `tests` (true: the overview keeps the test code, which it leaves out otherwise), `errors` (true: a route draws the errors its steps hand on as boxes, which it counts on each step otherwise), `receivers` (true: a route draws a line from a value to each step that runs on it, which it says by the step's name otherwise, `model.forward`), `compact` (true: a route drawn top to bottom, a value one step makes and later steps take standing on its lines and what every step of a frame shares said once on the frame), and the opened `parts`, `units` (packages), `families` (type ids), `places`, `classes` (class ids, each opened into its constructor and methods), `bases` (`base id@package id`, opened into the classes that keep that base's promise), `flat` (package ids, each grouped by base class instead of by module), `libraries` (library names, each opened, in the overview and in a focus, into the types of it the picture holds; `~` opens the program's own types that cross between packages, `~n:unit:<package id>` those that cross inside that package) and `places` (a kind of the world the overview draws closed, `w:~Disk~in` for the disk read, `w:~Disk~out` for the disk written). A focus draws what its functions take on the left and what they give on the right, each library and each home of the program's own types as one box until `libraries` opens it. Gives the file the page is in.",
             "inputSchema": { "type": "object", "properties": {
                 "path": path,
-                "view": { "type": "object", "description": "The view, e.g. `{\"route\": \"pkg.cli.build\", \"open\": {\"functions\": [\"pkg.build.Pipeline.run\"]}}`, `{\"outline\": true, \"focus\": [\"pkg\"]}`, or `{\"outline\": true, \"focus\": [\"pkg.a\", \"pkg.b.c\"], \"beside\": true}`." },
+                "view": { "type": "object", "description": "The view, e.g. `{\"route\": \"pkg.cli.build\", \"open\": {\"functions\": [\"pkg.build.Pipeline.run\"]}}`, `{\"outline\": true, \"focus\": [\"pkg\"]}`, `{\"outline\": true, \"focus\": [\"pkg.a\", \"pkg.b.c\"], \"beside\": true}`, or `{\"outline\": true, \"groups\": [{\"name\": \"Runs\", \"holds\": [\"pkg.a\", \"pkg.b.c\"]}]}`." },
                 "out": { "type": "string", "description": "Where to write the page. Default: `.atlas/<project>.view.html` at the top of the git repository it is in, where you and the person you work with can open it." },
             }, "required": ["view"] },
             "annotations": { "readOnlyHint": false, "destructiveHint": false, "openWorldHint": false },
@@ -232,13 +237,13 @@ fn tools() -> Value {
         },
         {
             "name": "shown",
-            "description": "What the person you work with has open in `atlas-code serve`: the view (`outline` where it is the Outline, else the Flowchart; route, opened sets, focus), the boxes and lines it draws, and the box they selected. Read it when they say \"this box\" or \"here\".",
+            "description": "What the person you work with has open in `atlas-code serve`: the view (`outline` where it is the Outline, else the Flowchart; route, opened sets, focus, and the `groups` it is drawn with, to give to `outline` or, changed, to `look`), the boxes and lines it draws, and the box they selected. Read it when they say \"this box\" or \"here\".",
             "inputSchema": { "type": "object", "properties": { "path": local } },
             "annotations": read_only,
         },
         {
             "name": "look",
-            "description": "Point the page of `atlas-code serve` at something: \"look here, this box\". Give a view to go to (`{\"outline\": true, \"focus\": [..], \"beside\": true}` sets blocks beside one another, a column for each name; JSON as `view` takes it: `outline`, `route`, `open.functions`, `kind`, `part`, `focus`, `beside`, `tests`, `errors`, `receivers`, `compact`, the opened `parts`, `units`, `families`, `places`, `classes`, `bases`, `flat`, `libraries`), a box or a line to point at, or both. The open page goes there within a second, selects what it points at and makes it light up.",
+            "description": "Point the page of `atlas-code serve` at something: \"look here, this box\". Give a view to go to (`{\"outline\": true, \"focus\": [..], \"beside\": true}` sets blocks beside one another, a column for each name; JSON as `view` takes it: `outline`, `route`, `open.functions`, `kind`, `part`, `focus`, `beside`, `groups`, `tests`, `errors`, `receivers`, `compact`, the opened `parts`, `units`, `families`, `places`, `classes`, `bases`, `flat`, `libraries`), a box or a line to point at, or both. A view is the whole of what the page shows, so to bring a grouping, or to change the one that stands there, give `groups` with the rest of the view as `shown` has it; a view without them has none. The open page goes there within a second, selects what it points at and makes it light up.",
             "inputSchema": { "type": "object", "properties": {
                 "path": local,
                 "view": { "type": "object", "description": "The view, e.g. `{\"route\": \"pkg.cli.build\", \"open\": {\"functions\": [\"pkg.build.Pipeline.run\"]}}`. `{\"outline\": true}` is the Outline of the program. Without it the page keeps its view." },
@@ -394,7 +399,8 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
         }
         "outline" => Asked::of(text("path"), opts).and_then(|folder| {
             let g = folder.graph(opts)?;
-            let o = Outline::of(&g, &crate::outline::asked(&g, &folder.at, text("of"))?);
+            let groups = args.get("groups").filter(|groups| !groups.is_null()).map(Grouping::of).transpose()?;
+            let o = Outline::of(&g, &crate::outline::asked(&g, &folder.at, text("of"), groups.as_ref())?);
             match text("as").unwrap_or("text") {
                 "text" => Ok(o.text(&Look::plain())),
                 "json" => serde_json::to_string_pretty(&o).map_err(|e| e.to_string()),
@@ -430,6 +436,15 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
             let at = text("at").filter(|a| !a.is_empty()).map(str::to_string);
             if view.is_none() && at.is_none() {
                 return Err("`look` takes a `view` (`{\"route\": …, \"open\": {…}}`), a box or line to point `at`, or both.".into());
+            }
+            // groups are asked of the code before the page is, so that what is no grouping is refused here and the page keeps its picture: of
+            // the folder that is served, wherever in its repository the agent runs, and where none was of the one the tools read
+            if view.as_ref().is_some_and(|view| !view.groups.is_empty()) {
+                let graph = match crate::shared::served(&here(text("path"))) {
+                    Some(folder) => atlas_engine::parts::analyze_repo(&[folder], opts).map_err(|e| format!("{e:#}"))?,
+                    None => Asked::of(text("path"), opts)?.graph(opts)?,
+                };
+                page::takes(&graph, view.as_ref())?;
             }
             crate::shared::look(&here(text("path")), &crate::shared::Look { view, at })
                 .map(|_| "The page of `atlas-code serve` goes there when it next asks, within a second while it is open.".to_string())
@@ -544,7 +559,7 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
 /// The sight a tool is handed as its `view`, if any.
 fn sight(args: &Value) -> Result<Option<Sight>, String> {
     args.get("view").filter(|v| !v.is_null()).map(Sight::deserialize).transpose().map_err(|e| {
-        format!("`view` is not a view the page knows ({e}): it holds `outline`, `route`, `kind`, `part`, `focus`, `beside`, `tests`, `errors`, `receivers`, `compact` and `open`.")
+        format!("`view` is not a view the page knows ({e}): it holds `outline`, `route`, `kind`, `part`, `focus`, `beside`, `groups`, `tests`, `errors`, `receivers`, `compact` and `open`.")
     })
 }
 
@@ -559,6 +574,7 @@ fn view(path: Option<&str>, sight: Option<Sight>, out: Option<&str>, opts: &Opti
     if let Some(route) = sight.as_ref().and_then(|s| s.route.as_deref()).filter(|r| graph.node(r).is_none()) {
         return Err(format!("No route `{route}` in {}; `routes` lists them.", graph.root));
     }
+    page::takes(&graph, sight.as_ref())?;
     let flow = atlas_engine::flow::of(&graph);
     let opens = page::Opens::at(&graph, compared.as_ref(), std::slice::from_ref(&folder.at), sight, None);
     let html = page::Html::of(&graph, &flow, &findings, compared.as_ref(), &opens).map_err(|e| format!("Could not draw the page: {e}"))?;

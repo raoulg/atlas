@@ -252,7 +252,8 @@ enum Cmd {
         ///
         /// Without it a page opens on the outline of the folder named, but for one whose scripts run one module, which opens on
         /// that route, and a file on its place in the flowchart. `"outline": true` asks for the outline of the `part` or the
-        /// `focus` named, else of the program, and `"beside": true` sets the blocks in `focus` beside one another. Also
+        /// `focus` named, else of the program, `"beside": true` sets the blocks in `focus` beside one another, and `"groups"` holds
+        /// the groups it is drawn with, as the file of `atlas-code outline --groups` has them. Also
         /// `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn compact), and `kind`, `part`, `focus`, and the
         /// opened `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, `libraries`, as the
         /// page's address writes them.
@@ -277,6 +278,14 @@ enum Cmd {
         /// The blocks inside this one, by its name, its id or its folder (`--of measure`)
         #[arg(long, value_name = "BLOCK")]
         of: Option<String>,
+        /// The outline that follows from a grouping: a few names with the code each holds, as a JSON file or `-` for standard input
+        ///
+        /// `{"groups": [{"name": "Runs", "holds": ["shop.orders", "shop.web.page"]}]}`. A group holds parts, packages, modules (`x$` is
+        /// a module's own code), classes and functions, by the ids `--json` gives or by a name the outline prints, and groups written
+        /// inside it. It is a block of the outline, in the smallest block of the code that all of it stands in; its lines, its
+        /// interface, how open it is and the order are the code's. `--of Runs` shows what it holds. Nothing is written or kept.
+        #[arg(long, value_name = "FILE")]
+        groups: Option<PathBuf>,
         /// Print the outline as JSON, every name with who uses it and how often.
         #[arg(long, conflicts_with = "mermaid")]
         json: bool,
@@ -386,6 +395,8 @@ fn view(
     let findings = read.findings();
     phases.done("check");
     let (graph, compared) = read.drawn();
+    // of two readings no outline is drawn, and the view keeps its groups
+    page::takes(&graph, sight.as_ref().filter(|_| compared.is_none())).map_err(anyhow::Error::msg)?;
     let flow = atlas_engine::flow::of(&graph);
     phases.done("flow");
     let opens = page::Opens::at(&graph, compared.as_ref(), places, sight, None);
@@ -642,7 +653,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 }
             }
         }
-        Cmd::Outline { repo, of, json, mermaid } => {
+        Cmd::Outline { repo, of, groups, json, mermaid } => {
+            let groups = groups.as_deref().map(outline::given).transpose()?;
             let repo = match repo {
                 Some(r) => r,
                 None => std::env::current_dir()?,
@@ -651,7 +663,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             let (place, _clone) = if repo.is_file() { (Repo::real(&repo), None) } else { local(repo, &mut opts)? };
             let folder = place.parent().filter(|_| place.is_file()).unwrap_or(&place);
             let g = parts::analyze_repo(&[page::project_around(folder, &opts)?], &opts)?;
-            let o = Outline::of(&g, &outline::asked(&g, &place, of.as_deref()).map_err(anyhow::Error::msg)?);
+            let o = Outline::of(&g, &outline::asked(&g, &place, of.as_deref(), groups.as_ref()).map_err(anyhow::Error::msg)?);
             match (json, mermaid) {
                 (true, _) => println!("{}", serde_json::to_string_pretty(&o)?),
                 (_, true) => print!("{}", o.mermaid()),

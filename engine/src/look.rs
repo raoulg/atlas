@@ -36,6 +36,19 @@ pub(crate) fn together(words: &str) -> String {
     words.replace(' ', &TOGETHER.to_string())
 }
 
+/// `words` with a plain space between those that stay together: as they are written, and where no line is wrapped.
+pub(crate) fn spaced(words: &str) -> String {
+    words.replace(TOGETHER, " ")
+}
+
+/// `a, b and c`.
+pub(crate) fn listed(names: &[String]) -> String {
+    match names {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
 /// How a report looks: what each piece is wrapped in, and the width its lines wrap at.
 pub struct Look {
     pub ink: fn(Ink, &str) -> String,
@@ -72,6 +85,6 @@ impl Look {
             col += w;
         }
         lines.push(line);
-        lines.iter().map(|l| self.paint(ink, &l.replace(TOGETHER, " "))).collect::<Vec<_>>().join(&format!("\n{}", " ".repeat(indent)))
+        lines.iter().map(|l| self.paint(ink, &spaced(l))).collect::<Vec<_>>().join(&format!("\n{}", " ".repeat(indent)))
     }
 }

@@ -8,6 +8,9 @@ name: laws
 # has it, and the public programs of the corpus that `laws` reads (`tools/corpus.txt`), in each language
 # Atlas reads, each at a fixed revision so that a site can be asked again. A private program of the
 # corpus is never sampled: the report names the sites it asks.
+#
+# The laws of outlines under groupings (`engine/tests/outlines.rs`, `grouping.rs`) are asked with the same seed, of more groupings
+# drawn on the pairs than `cargo test` asks, which draws from a seed of its own that stays the same.
 
 on:
   schedule:
@@ -27,7 +30,7 @@ permissions:
 jobs:
   sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v7
         with:
@@ -51,17 +54,29 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: atlas
+      - name: the seed
+        env:
+          SEED: ${{ inputs.seed }}
+        run: echo "ATLAS_SAMPLE_SEED=${SEED:-$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')}" >> "$GITHUB_ENV"
       - name: sample the laws
         working-directory: atlas
         env:
           ATLAS_SAMPLE_SECONDS: ${{ inputs.seconds || '1200' }}
-          ATLAS_SAMPLE_SEED: ${{ inputs.seed }}
           ATLAS_SAMPLE_OUT: ${{ github.workspace }}/sample.json
         run: |
           set -o pipefail
           ATLAS_SAMPLE_REPOS="$GITHUB_WORKSPACE/atlas:$(uv run tools/perf.py corpus paths --into ../programs --for laws)"
           export ATLAS_SAMPLE_REPOS
           cargo test --release --locked -p atlas-engine --test sample -- --ignored --nocapture 2>&1 | tee "$GITHUB_WORKSPACE/sample.log"
+      - name: the laws of outlines, under groupings drawn on the pairs
+        if: success() || failure()
+        working-directory: atlas
+        timeout-minutes: 20
+        env:
+          ATLAS_SAMPLE_N: 3
+        run: |
+          set -o pipefail
+          cargo test --release --locked --no-fail-fast -p atlas-engine --test outlines --test grouping 2>&1 | tee "$GITHUB_WORKSPACE/outlines.log"
       - name: what was asked
         if: always()
         run: |
@@ -69,6 +84,8 @@ jobs:
             echo '### The laws, sampled'
             echo '```'
             grep -E 'ATLAS_SAMPLE_SEED|nodes,|sites in|asked,|broke a law|^site ' sample.log || echo "the sampler did not run to its report"
+            echo "groupings, ATLAS_SAMPLE_SEED=$ATLAS_SAMPLE_SEED ATLAS_SAMPLE_N=3"
+            grep -E -A2 '^test result|drawn with' outlines.log || echo "the laws of outlines did not run"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
@@ -78,3 +95,4 @@ jobs:
           path: |
             sample.json
             sample.log
+            outlines.log

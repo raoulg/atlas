@@ -117,6 +117,8 @@ main{container:picture / inline-size}
 #keys dd{margin:0;color:var(--ink-2);font-size:12.5px}
 #keys kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;padding:0 5px;background:var(--panel-2)}
 #zoomctl{position:absolute;right:14px;top:14px;display:flex;gap:4px}
+/* the path at the left and the buttons at the right; in a narrow window the path stands below the buttons, however many rows they take */
+#above{display:contents}
 #fault{position:absolute;left:14px;top:52px;max-width:min(720px,calc(100% - 28px));background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--alert);border-radius:4px;padding:12px 14px;font-size:12px;line-height:1.5;color:var(--ink-2);z-index:5}
 #laying{position:absolute;left:50%;top:52px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:5px 12px;font-size:12px;color:var(--ink-2);z-index:5;pointer-events:none;font-variant-numeric:tabular-nums}
 #readstate{position:absolute;left:50%;top:52px;transform:translateX(-50%);max-width:min(660px,calc(100% - 28px));background:var(--panel);border:1px solid var(--focus);border-radius:4px;padding:6px 12px;font-size:12px;color:var(--ink);z-index:6;text-align:center}
@@ -150,6 +152,13 @@ main{container:picture / inline-size}
 #crumbs button{font:inherit;font-family:var(--mono);font-size:11px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:0;padding:1px 9px;cursor:pointer}
 #crumbs button:hover{border-color:var(--ink-3)}
 #crumbs button.all{margin-left:8px;font-weight:600}
+/* the groups of the view: one in the picture, and one that stands elsewhere, with where */
+#crumbs button.group{border-radius:14px;border-color:var(--focus);color:var(--focus);background:var(--bg);font-size:12.5px;padding:2px 11px;max-width:100%;overflow-wrap:anywhere;text-align:left}
+#crumbs button.group.away{border-style:dashed}
+#crumbs button.group .where{color:var(--ink-2)}
+#crumbs button.group:disabled{cursor:default}
+#crumbs button.group.none{border-color:var(--ink-3);color:var(--ink-3)}
+#crumbs .refused{font-family:var(--sans);font-size:13px;line-height:1.45;color:var(--ink);background:var(--panel);border:1px solid var(--ink-3);padding:7px 11px;max-width:80ch;align-self:flex-start}
 /* a strip over the picture takes the pointer only where it draws something */
 #crumbs,#zoomctl,#hint{pointer-events:none}
 #crumbs > *,#zoomctl > *,#hint > *{pointer-events:auto}
@@ -364,6 +373,11 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .oblock .bar{fill:var(--line)}
 .oblock .used{fill:var(--focus)}
 .ochip{fill:var(--k)}
+/* a group someone made, told from a block of the code: a pile of cards, in the colour of what a reader chose */
+.pile rect{fill:var(--bg);stroke:var(--focus);stroke-width:1.2}
+.oblock.group > rect.bg,.frame.group > rect.bg{stroke:var(--focus);stroke-width:1.6}
+.oblock.group.chosen > rect.bg,.frame.group.chosen > rect.bg{stroke-width:2.6}
+.oblock.group .title,.frame.group .ftitle,.oblock .holds{fill:var(--focus)}
 .outline .route-title{font-size:18px}
 .outline .route-sub{font-size:13.5px;fill:var(--ink-2)}
 .outline .sedge{pointer-events:none}
@@ -416,7 +430,8 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .group-label{font-family:var(--sans);font-size:11px;letter-spacing:.06em;text-transform:uppercase;fill:var(--ink-3)}
 @media (prefers-reduced-motion:no-preference){ .tnode{transition:opacity .18s ease} }
 @media (max-width:900px){ #app{grid-template-columns:1fr 0} aside{display:none} }
-@media (max-width:600px){ #zoomctl{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100% - 28px)} }
+/* a narrow window has no room for the way to the picture beside the buttons, so it stands below them */
+@media (max-width:600px){ #above{position:absolute;inset:14px 14px auto;display:flex;flex-direction:column-reverse;gap:10px;pointer-events:none} #above > *{position:static} #zoomctl{flex-wrap:wrap;justify-content:flex-end} }
 </style>
 <script>/*__PALETTE__*/</script>
 
@@ -438,13 +453,15 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
   </header>
   <main>
     <svg id="canvas"><g id="scene" class="scene"></g></svg>
-    <div id="crumbs" aria-label="what this picture shows"></div>
+    <div id="above">
+      <div id="crumbs" aria-label="what this picture shows"></div>
+      <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
+    </div>
     <div id="chosen" role="group" aria-label="the blocks that are chosen" hidden></div>
     <datalist id="blocknames"></datalist>
     <div id="fault" role="alert" hidden></div>
     <div id="readstate" role="status" hidden></div>
     <div id="laying" role="status" hidden></div>
-    <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
     <div id="resizer" title="drag to resize the inspector"></div>
     <div id="legend"></div>
     <div id="hint"><kbd>shift</kbd>-click <span id="shiftclick">a package: focus</span> · double-click: pin · <kbd>space</kbd>: code · <button id="keyshelp" type="button">? more</button></div>
@@ -454,7 +471,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
     <h2>Keys and clicks</h2>
     <div class="sub">what the page does not show by itself</div>
     <dl>
-      <dt><kbd>shift</kbd>-click a package</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
+      <dt><kbd>shift</kbd>-click a package, a class or a function</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
       <dt><kbd>shift</kbd>-click a block</dt><dd>its flowchart: the same place, asked what flows (Outline)</dd>
       <dt><kbd>⌘</kbd> or <kbd>ctrl</kbd>-click a block</dt><dd>choose it, as its mark does, to set it beside others, or let go of it (Outline)</dd>
       <dt>double-click a box</dt><dd>pin its lines; a second box adds its own. In the Type lattice: light its values in the Flowchart</dd>
@@ -607,7 +624,7 @@ document.addEventListener("wheel", ev => {
 // a double click on empty space lets the pinned boxes go
 svg.on("dblclick.pins", ev => { if (pinned.size && !ev.target.closest("g.tstep, g.tnode")) { pinned.clear(); repaintPins(); crumbs(); } });
 // the height the state bar takes at the top of the canvas, when it shows
-const barHeight = () => { const C = document.getElementById("crumbs"); return C.style.display === "none" ? 0 : C.offsetHeight + 14; };
+const barHeight = () => { const C = document.getElementById("crumbs"); return C.style.display === "none" ? 0 : C.offsetHeight ? Math.round(C.getBoundingClientRect().bottom - svg.node().getBoundingClientRect().top) + 2 : 14; };
 function frameLesson(at) {
   const canvas = svg.node(), W = canvas.clientWidth, H = canvas.clientHeight;
   if (W < 200 || H < 200) return;
@@ -729,7 +746,6 @@ let view = "plaat", selected = null;
 const isPicture = () => view === "outline" || view === "plaat";
 // the tab the reader chose: of a comparison the flowchart is drawn, and the view goes on asking for the outline
 const chosenTab = () => (isPicture() ? (V.outline ? "outline" : "plaat") : view);
-const NO_CODE = "Atlas finds no code here: no module, no class and no function.";
 const NO_OUTLINE = "An outline is of one reading. What two readings are to one another is drawn in the Flowchart.";
 function showTab(v) {
   if (v === "outline" || v === "plaat") { V.outline = v === "outline"; v = drawnAs(); }
@@ -1072,7 +1088,7 @@ function comeTo(pos, DUR, {bottom = -Infinity, compact = false} = {}) {
   for (const q of pos.values()) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x + q.w); y1 = Math.max(y1, q.y + q.h); }
   y1 = Math.max(y1, bottom);
   x0 = Math.min(x0, 20); y0 = Math.min(y0, 10);
-  const W = svg.node().clientWidth, H = svg.node().clientHeight, top = document.getElementById("crumbs").offsetHeight + 14, foot = footHeight(), pad = 30;
+  const W = svg.node().clientWidth, H = svg.node().clientHeight, top = barHeight(), foot = footHeight(), pad = 30;
   // a picture without a box is what it says: its words at their own size, under the bar
   if (!pos.size) return svg.call(zoom.transform, d3.zoomIdentity.translate(0, top + 10));
   const fitK = Math.max(zoom.scaleExtent()[0], Math.min((W - 2 * pad) / (x1 - x0), (H - top - foot - 2 * pad) / (y1 - y0), 1.4));
@@ -1639,7 +1655,7 @@ async function renderPlaat(mine) {
   el("text", {class: "route-title", x: 20, y: 24}, g).textContent = V.route ? `Route · ${entryTitle(V.route)}` : focused ? `Focus · ${focusNames().sort().map(unitLabel).join(", ")}` : (V.part ? `${V.part} by package` : multi ? `${PARTS.length} parts` : `${D.root} by package`) + (V.kind ? ` · the code of its ${KIND_LABEL[V.kind]} routes` : "");
   el("text", {class: "route-sub", x: 20, y: 41}, g).textContent = V.route && compact ? `${short(V.route)} · what it finds at the top, what it leaves at the bottom · a value passed on stands on its line`
     : V.route ? `${short(V.route)} · what it finds on the left, what it leaves on the right · click a pill to open it, a frame's title to close it, double-click a box to pin its lines`
-    : focused ? "what is in focus, the types it takes and gives and the places it touches; the rest of the code on either side · shift-click a package or a class inside it to narrow the focus to it, the whole of it to let it go, one of the rest to add it"
+    : focused ? "what is in focus, the types it takes and gives and the places it touches; the rest of the code on either side · shift-click a package, a class or a function inside it to narrow the focus to it, the whole of it to let it go, one beside it to add it"
     : multi && !V.part ? "each part from what it finds to what it leaves; one part's requests are another's HTTP · click a part to open it"
     : "each package from what its own code finds to what it leaves, joined by the types that cross between packages; a dotted line where one calls another · click a package to open it, shift-click to focus on it, double-click a box to pin its lines";
   if (!pos.size) el("text", {class: "route-sub", x: 20, y: 70}, g).textContent = "No step on this route takes or hands on a place: it calls nothing that does. Pick another route.";
@@ -1729,7 +1745,7 @@ async function renderPlaat(mine) {
     if (asked) markAsks(grp, [asked], P.w - 8, 8);
     title.addEventListener("click", ev => {
       ev.stopPropagation(); if (F.synthetic) return; plaatAnchor = id;
-      if (ev.shiftKey && !isFam && F.step && /^(unit|cls|fam):/.test(F.step) && !isRest(F.step.slice(5)) && !V.route) { putInFocus(focusKey(F.step)); plaatFit = true; render(); focusPanel(); return; }
+      if (ev.shiftKey && !isFam && F.step && !V.route && focusedAs(F.step)) { putInFocus(focusedAs(F.step)); plaatFit = true; render(); focusPanel(); return; }
       if (isFam) V.open.families.delete(F.fam); else if (F.step && F.step.startsWith("part:")) V.open.parts.delete(F.step.slice(5)); else if (F.step && F.step.startsWith("unit:")) { const u = F.step.slice(5); for (const x of [...V.open.units]) if (x === u || x.startsWith(u + ".")) V.open.units.delete(x); V.open.flat.delete(u); } else if (F.step && F.step.startsWith("cls:")) V.open.classes.delete(F.step.slice(4)); else if (F.step && F.step.startsWith("fam:")) V.open.bases.delete(F.step.slice(4)); else if (F.anchor) { V.route = null; entrySel.value = ""; V.open.steps.clear(); V.open.functions.clear(); plaatAnchor = "n:" + F.step; } else { V.open.steps.delete(F.step); V.open.functions.delete(stepOf(F.step)); }
       render();
     });
@@ -1865,8 +1881,8 @@ async function renderPlaat(mine) {
         if (u === "~in" || u === "~out") { V.open.units.add(REST); plaatAnchor = P.id; render(); focusPanel(); return; }
         if (isRest(u)) { V.focus.add(u.slice(4)); plaatFit = true; render(); focusPanel(); return; }
       }
-      // shift-click puts a package, a class or a base class in focus, or lets go of it
-      if (ev.shiftKey && /^(unit|cls|fam):/.test(P.steps[0]) && !V.route) { putInFocus(focusKey(P.steps[0])); plaatFit = true; render(); focusPanel(); return; }
+      // shift-click puts a package, a class, a base class or a function in focus, or lets go of it
+      if (ev.shiftKey && !V.route && P.steps.length === 1 && focusedAs(P.steps[0])) { putInFocus(focusedAs(P.steps[0])); plaatFit = true; render(); focusPanel(); return; }
       if (P.steps[0].startsWith("part:")) { if (!P.own) { V.open.parts.add(P.steps[0].slice(5)); plaatAnchor = P.id; render(); } return; }
       if (P.steps[0].startsWith("unit:")) { V.open.units.add(P.steps[0].slice(5)); plaatAnchor = P.id; render(); return; }
       if (P.steps[0].startsWith("cls:")) { V.open.classes.add(P.steps[0].slice(4)); plaatAnchor = P.id; render(); return; }
@@ -2024,7 +2040,7 @@ async function renderOutline(mine) {
   // the ways to what is opened, before the picture is fitted under them
   crumbs();
   const said = k => cards.get(k).title;
-  const says = O.blocks.size ? packed(outlineSays(O), " · ", Math.max(drawn.w, 480), 4, t => textSize("doc", t), () => "") : [NO_CODE];
+  const says = saysUnder(O, Math.max(drawn.w, 480), t => textSize("doc", t));
   // the picture with what stands over it, which goes up a line for each it needs
   const over = 60 + 18 * (says.length - 1), whole = {x: OX, y: OY - over, w: Math.max(drawn.w, ...says.map(t => textSize("doc", t))), h: over + drawn.h};
   el("text", {class: "route-title", x: 20, y: whole.y + 22}, g).textContent = `Outline · ${outlineTitle(O)}`;
@@ -2054,11 +2070,7 @@ async function renderOutline(mine) {
   const lightLine = id => { const L = lineOf(id); if (L) show(standsFor(O, L)); };
   const dark = () => { g.classList.remove("focus"); ug.replaceChildren(); unfolded.clear(); g.querySelectorAll(".on").forEach(x => x.classList.remove("on")); };
   // the box a symbol of the code stands in: its block, else the smallest opened one around it
-  const homeOf = id => {
-    if (nodeEls.has(id)) return id;
-    const n = byId.get(id), of = n && (n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module);
-    return of ? outlineHome(O, of) : null;
-  };
+  const homeOf = id => (nodeEls.has(id) ? id : byId.has(id) ? outlineHome(O, id) : null);
   // a line that is picked, or the line of the picture that stands for it, lies over the others it runs along
   const mark = id => { const L = lineOf(id), e = edgeEls.find(e => e.id === id) || edgeEls.find(e => standsFor(O, links.get(e.id).line).includes(L)); if (e) for (const x of e.els) { x.classList.add("selected"); x.parentNode.appendChild(x); } };
   Object.assign(OUTLINE, {homeOf, lineOf, mark, pointAt: id => { if (!pinned.size) { dark(); lightLine(id); } }, letGo: () => { if (!pinned.size) dark(); }});
@@ -2075,9 +2087,9 @@ async function renderOutline(mine) {
   const turnedAt = k => { plaatAnchor = k; plaatFit = onFit && "read"; render(); };
   // an opened block: a frame around its own blocks, its title the way to close it
   for (const F of [...O.frames.values()].filter(F => F.key)) {
-    const P = pos.get(F.key), grp = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, fg);
+    const cls = "frame" + (isGroup(F.id) ? " group" : ""), P = pos.get(F.key), grp = el("g", {class: cls, "data-id": F.key, "data-block": blockFrom(F.id)}, fg);
     const r = el("rect", {class: "bg", width: P.w, height: P.h, rx: 14}, grp);
-    const at = pos.get(`title:${F.key}`), top = el("g", {class: "frame", "data-id": F.key, "data-block": blockFrom(F.id)}, tg), named = el("g", {}, top), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, named), {says, whole} = cards.get(F.key);
+    const at = pos.get(`title:${F.key}`), top = el("g", {class: cls, "data-id": F.key, "data-block": blockFrom(F.id)}, tg), named = el("g", {}, top), title = el("text", {class: "ftitle", x: at.x - P.x, y: 28, style: `font:${TYPE.title}`}, named), {says, whole} = cards.get(F.key);
     title.textContent = says;
     // a title that is cut says itself whole under the pointer
     if (whole && whole !== says) el("title", {}, named).textContent = whole.slice(2);
@@ -2100,7 +2112,7 @@ async function renderOutline(mine) {
     const pts = runs.get(id).map(q => ({x: q.x + OX, y: q.y + OY}));
     const thick = lineWidth(L.uses, O.most), long = 6 + 1.1 * thick, faint = [a, b].some(k => !cards.get(k).few);
     // a line that runs against the order is never faint, and one of the rest is as light as its border
-    const cls = L.against ? " against" : (a.startsWith("rest:") || b.startsWith("rest:") ? " around" : "") + (faint ? " faint" : "");
+    const cls = warns(L) ? " against" : (a.startsWith("rest:") || b.startsWith("rest:") ? " around" : "") + (faint ? " faint" : "");
     // the line ends inside its arrowhead, which is as wide as the line asks for
     const tip = pts.at(-1), prev = pts.at(-2), left = Math.hypot(tip.x - prev.x, tip.y - prev.y) || 1, end = {x: tip.x + (prev.x - tip.x) * (long - 1) / left, y: tip.y + (prev.y - tip.y) * (long - 1) / left};
     const d = linePath([...pts.slice(0, -1), end], 16);
@@ -2117,7 +2129,9 @@ async function renderOutline(mine) {
   for (const [k, card] of cards) {
     if (card.frame) continue;
     const Q = pos.get(k), rest = k.startsWith("rest:"), b = O.blocks.get(rest ? REST : k);
-    const grp = el("g", {class: "tnode oblock" + (rest ? " rest" : "") + (card.few ? "" : " alone"), "data-id": k, ...(rest ? {} : {"data-block": blockFrom(b.id)})}, ng);
+    // a group is a pile: the edges of two more cards at its right, under the lines
+    if (b.group) { const pile = el("g", {class: "pile"}, fg); for (const d of [10, 5]) el("rect", {x: d, y: d, width: Q.w, height: Q.h - 2 * d, rx: 12}, pile); place(pile, k); }
+    const grp = el("g", {class: "tnode oblock" + (rest ? " rest" : "") + (b.group ? " group" : "") + (card.few ? "" : " alone"), "data-id": k, ...(rest ? {} : {"data-block": blockFrom(b.id)})}, ng);
     el("rect", {class: "bg", width: Q.w, height: Q.h, rx: 14}, grp);
     drawCard(grp, card);
     const shows = () => selectBlock(b);
@@ -2173,7 +2187,11 @@ function oneMore(parent, title, add, show) {
   b.type = "button"; b.title = title;
   b.onclick = () => {
     const names = document.getElementById("blocknames"), at = html("span", "byname"), field = at.appendChild(html("input")), says = at.appendChild(html("span", "says"));
-    if (!names.children.length) for (const name of new Set([...blockNames().map(b => b.name).sort(byText), ...[...dl.children].map(o => o.value)])) names.appendChild(html("option")).value = name;
+    const groups = [...GROUPS.holds.keys()].join("\n");
+    if (!names.children.length || names.dataset.groups !== groups) {
+      names.dataset.groups = groups;
+      names.replaceChildren(...[...new Set([...blockNames().map(b => b.name).sort(byText), ...[...dl.children].map(o => o.value)])].map(name => { const o = html("option"); o.value = name; return o; }));
+    }
     field.setAttribute("list", names.id); field.setAttribute("aria-label", title); field.placeholder = "type a name…"; field.autocomplete = "off"; says.setAttribute("role", "status");
     let open = true, pressed = false;
     const close = () => { if (!open) return; open = false; removeEventListener("pointerdown", press, true); at.replaceWith(b); };
@@ -2218,7 +2236,7 @@ function showChosen() {
   if (!on) return;
   const button = (cls, text, title, act) => { const b = chosenEl.appendChild(html("button", cls, text)); b.type = "button"; b.title = title; b.onclick = act; return b; };
   for (const [id, name] of namedApart([...chosen])) button("who", `${name} ✕`, "let go of it", () => choose(id));
-  oneMore(chosenEl, "type the name of a package, a module or a class", id => chosen.add(id), showChosen);
+  oneMore(chosenEl, "type the name of a package, a module, a class or a function", id => chosen.add(id), showChosen);
   const go = button("go", "beside one another", chosen.size < 2 ? "choose one more" : "these blocks as columns, with the rest of the program around them", () => besides([...chosen]));
   go.disabled = chosen.size < 2;
   button("none", "none", "let go of them all (Esc)", () => { chosen.clear(); showChosen(); });
@@ -2246,18 +2264,18 @@ const outlineSteps = () => {
 const outlineTitle = O => {
   const {asked, beside, through} = O.place;
   if (beside) return inLine(O.frames.get("")).map(k => OUTLINE.cards.get(k).title).join(" · ");
-  if (asked) return [asked.map(lastBlock).join(", "), ...through.slice(1).map(lastBlock)].join(" › ");
-  return [D.root, ...through.map(lastBlock).filter(n => n !== D.root)].join(" › ");
+  const said = id => groupSaid(id, lastBlock(id));
+  if (asked) return [asked.map(said).join(", "), ...through.slice(asked.length === 1 ? 1 : 0).map(said)].join(" › ");
+  return [D.root, ...through.filter(id => lastBlock(id) !== D.root).map(said)].join(" › ");
 };
-const lastBlock = id => (id.startsWith("part:") ? id.slice(5) : lastName(id));
+const lastBlock = id => cutTo(lastName(id), CARD.max, t => textSize("title", t));
 // the flowchart of a block: the same place, asked what flows
 function toFlowchart(id) {
   V.route = null; V.kind = null;
   if (id.startsWith("part:")) { V.part = id.slice(5); V.focus.clear(); }
   else V.focus = new Set([byId.get(id)?.kind === "class" ? "cls:" + id : id]);
-  // what was opened in the block stays open, what was opened beside it is not in this picture
-  const all = [...focusBlocks()], inBlock = u => (V.focus.size ? all.some(b => idStandsIn(u, b)) : partOfUnit(u) === V.part);
-  for (const id of [...V.open.units]) if (!inBlock(id)) V.open.units.delete(id);
+  // what was opened beside the block is not in this picture
+  keepOpenIn(id);
   entrySel.value = V.part ? "part:" + V.part : "";
   turnTo("plaat"); render(); focusPanel();
 }
@@ -2280,6 +2298,7 @@ function drawCard(grp, card) {
       write("open", "ocount", text, right - x - textSize("open", text), r.y + 18, count);
     } else if (r.kind === "rest") write("rest", "title", r.text, 0, r.y + 14);
     else if (r.kind === "doc") write("doc", r.gap ? "gap" : "odoc", r.text, 0, r.y + 13);
+    else if (r.kind === "holds" || r.kind === "without") { const t = write("doc", r.kind === "holds" ? "holds" : "odoc", r.text, 0, r.y + 13); if (r.text !== r.all[0]) told(t, r.all[0]); }
     else if (r.kind === "name") { const t = write("name", "oname", r.text, r.x || 0, r.y + 13); if (r.all) told(t, listed(r.all, 24)); }
     else if (r.kind === "kinds") for (const c of r.chips) {
       const chip = el("g", {class: c.places ? "ochip" : "odoc", style: `--k:var(--k-${c.glyph})`}, grp);
@@ -2310,18 +2329,20 @@ const lineCard = (L, a, b) => {
   return d;
 };
 const blockCard = (b, title) => {
-  const d = html("div", "f"), shown = b.interface.slice(0, 8);
+  const d = html("div", "f"), fn = functionOf(b), offers = fn ? [] : b.interface, shown = offers.slice(0, 8);
   d.append(html("div", "q", title));
-  d.append(html("div", "what", b.doc || NO_PURPOSE));
+  d.append(html("div", "what", purposeSaid(b)));
+  if (b.without.length) d.append(html("div", "what", takenSaid(b.without)));
+  if (fn) d.append(html("div", "oline", signatureSaid(fn)));
   for (const n of shown) d.append(html("div", "oline", `${n.name} ${n.uses}`));
-  if (b.interface.length > shown.length) d.append(html("div", "what", `+ ${b.interface.length - shown.length}`));
+  if (offers.length > shown.length) d.append(html("div", "what", `+ ${offers.length - shown.length}`));
   d.append(html("div", "what", usedSaid(b)));
   return d;
 };
 // where a name an outline says is found in the code: a constant or an alias is no piece of the graph, and stands in its module
 const whereOf = n => (n.kind ? n.id : n.id.slice(0, n.id.lastIndexOf(".")));
 // the block or the line that is picked, marked in the picture: of a symbol the block it stands in, as the outline has no box of its own
-// for a function
+// for a method
 function markSelected() {
   const g = scene.node();
   g.querySelectorAll(".selected").forEach(x => x.classList.remove("selected"));
@@ -2350,12 +2371,18 @@ function selectBlock(b) {
   markSelected();
   if (D.served) report();
   insp.innerHTML = "";
-  insp.appendChild(html("div", "eyebrow", b.rest ? "the rest of the program" : "block"));
+  insp.appendChild(html("div", "eyebrow", b.rest ? "the rest of the program" : b.group ? "a group" : "block"));
   insp.appendChild(html("h1", "name", b.rest ? LABEL.rest : named(b.key)));
-  if (b.id) insp.appendChild(html("div", "path", b.id.replace(/^part:/, "")));
-  if (!b.rest) { insp.appendChild(html("p", b.doc ? "doc" : "doc none", b.doc || NO_PURPOSE)); insp.appendChild(html("p", "said", usedSaid(b))); }
+  if (b.id && !b.group) insp.appendChild(html("div", "path", b.id.replace(/^part:/, "")));
+  const fn = functionOf(b);
+  if (fn) insp.appendChild(html("div", "sig", definedAs(fn)));
+  if (!b.rest) {
+    insp.appendChild(html("p", b.doc || b.group ? "doc" : "doc none", purposeSaid(b)));
+    if (b.without.length) insp.appendChild(html("p", "said", takenSaid(b.without)));
+    insp.appendChild(html("p", "said", usedSaid(b)));
+  }
   const buttons = html("div", "links"), button = (text, what, act) => { const x = html("button", "fn", text); x.title = what; x.onclick = act; buttons.appendChild(x); };
-  if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${h}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
+  if (b.rest) for (const h of [...b.packages.flatMap(p => p.holds), ...b.holds].filter((h, i, all) => all.indexOf(h) === i)) button(lastName(h), `the outline of ${isGroup(h) ? "the group " : ""}${bareId(h)}`, () => { V.part = null; V.focus = new Set([h]); plaatFit = true; render(); });
   else {
     button("its flowchart", "what flows in it: the same place in the Flowchart (shift-click the block)", () => toFlowchart(b.id));
     if (b.opens) button("its outline alone", "the blocks in it, with the rest of the program around them", () => { if (b.id.startsWith("part:")) { V.part = b.id.slice(5); V.focus.clear(); entrySel.value = "part:" + V.part; } else V.focus = new Set([b.id]); plaatFit = true; render(); });
@@ -2364,13 +2391,15 @@ function selectBlock(b) {
   const names = html("div", "links");
   for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
   if (b.interface.some(n => !n.kind)) names.appendChild(html("p", "said", "a constant or an alias counts by the modules that import it"));
-  insp.appendChild(section("offers", b.interface.length, names));
+  if (!fn) insp.appendChild(section("offers", b.interface.length, names));
   const {uses, usedBy} = linesOf(OUTLINE.lines, b.key);
   if (uses.length) insp.appendChild(section("uses", uses.length, lineList(uses, "to")));
   if (usedBy.length) insp.appendChild(section("used by", usedBy.length, lineList(usedBy, "from")));
-  if (b.open.of) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
+  if (b.open.of && !fn) insp.appendChild(section("used from outside", `${b.open.used} of ${b.open.of} functions`, linkList(b.open.functions)));
   for (const w of b.entries) insp.appendChild(section(startsSaid(w).replace(/^\d+ /, ""), w.labels.length, words(w.labels)));
   for (const t of b.touches) { const s = section(t.kind, t.places.length, words(t.places)); s.querySelector("h3").insertAdjacentHTML("afterbegin", glyphSvg(t.glyph)); insp.appendChild(s); }
+  const code = fn && codeBlock(fn);
+  if (code) insp.appendChild(section("code", null, code));
   insp.scrollTop = 0;
 }
 const words = list => { const d = html("div", "links"); for (const w of list) d.appendChild(html("span", "word", w)); return d; };
@@ -2401,6 +2430,7 @@ function selectLine(id) {
 // program, then the part, the routes of a kind, the route or the focus, each step of the path a way back to it. The second
 // is the quotient: what is folded, each fold a switch, and how much is opened, with the list of it on request.
 let crumbsOpened = false;
+let refusal = null;  // why the groups of an agent's look are not drawn, and the look, as long as the page stays on the picture it had
 function crumbs() {
   const C = document.getElementById("crumbs"); C.innerHTML = "";
   C.style.display = isPicture() ? "" : "none";
@@ -2432,7 +2462,7 @@ function crumbs() {
     path.appendChild(html("span", "sep", "›"));
     focus.forEach((u, i) => { if (i) path.appendChild(html("span", "sep", "+")); const b = path.appendChild(html("button", "here", (outlined ? columnOf(u).name : unitLabel(u)) + " ✕")); b.title = outlined && !blockAsked(u) ? "no code goes by this name now: let go of it" : "let go of it: the focus on the others"; b.onclick = again(() => letGo(u)); });
   }
-  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module or a class, to set it beside these", id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }, again(() => {}));
+  if (outlined && outlinePlace().beside) oneMore(path, "type the name of a package, a module, a class or a function, to set it beside these", id => { V.focus.add(askedAs(id)); V.part = null; entrySel.value = ""; }, again(() => {}));
   if (steps.length > 1 || focus.length > 1) { const b = path.appendChild(html("button", "up", "✕")); b.title = "back to the whole program"; b.onclick = again(home); }
   const lbl = t => folds.appendChild(html("span", "lbl", t));
   const chip = (text, undo) => { const b = html("button", null, text + " ✕"); b.title = "undo"; b.onclick = () => { undo(); render(); }; folds.appendChild(b); };
@@ -2450,6 +2480,15 @@ function crumbs() {
   if (outlined && outlinePlace().brought) fold("tests", false, "the test code is drawn: what this outline is asked of is test code", null);
   else if ((outlined || !V.route) && OWN.some(n => has(n) && testCode(n)))
     fold("tests", !V.tests, V.tests ? "leave the test code out: the program alone" : "draw the test code too: tests, test modules and what they touch", () => { V.tests = !V.tests; });
+  // the groups of the view, each a way to where it stands
+  const groups = outlined && OUTLINE ? groupsStand(OUTLINE) : [];
+  if (groups.length) lbl("your groups");
+  for (const {id, name, at, why} of groups) {
+    const b = folds.appendChild(html("button", "group" + (why === "there" || why === "test" ? " away" : why === "empty" ? " none" : ""), name)), where = at ? `in ${lastBlock(at)}` : "beside the parts";
+    if (why === "there" || why === "test") b.append(" ", html("span", "where", where));
+    b.title = {empty: `nothing is left of the group ${name}`, opened: `what is in the group ${name} is drawn here`, there: `the group ${name} stands ${where}: go there`, test: `the group ${name} stands ${where} and holds test code alone: go there, with the test code`}[why] || `find the group ${name} in the picture`;
+    if (why === "empty" || why === "opened") b.disabled = true; else b.onclick = () => point(id);
+  }
   // errors that are only handed on are counted on the box that hands them on; shown where there are errors
   // compact closes them all (`compactOf`): their switches stand in full
   const folding = !outlined && !(V.route && V.compact);
@@ -2473,6 +2512,7 @@ function crumbs() {
     }
   }
   if (folds.lastChild.textContent === "folded") folds.lastChild.remove();
+  if (refusal) C.appendChild(html("div", "refused", refusal.why));
   if (pinned.size) { lbl("pinned"); chip(`${pinned.size} ${pinned.size === 1 ? "box" : "boxes"}`, () => pinned.clear()); }
   if (lit) { lbl("lit"); chip(`values of ${typeLabel(lit.pick)}${lit.drawn === 0 ? " · none here" : ""}`, () => { lit = null; }); }
   // what is opened stands in the picture, each box with its own way to close; here it is counted, and listed on request
@@ -2481,7 +2521,7 @@ function crumbs() {
   if (outlined) for (const id of [...(OUTLINE?.frames.keys() || [])].filter(Boolean)) { const F = OUTLINE.frames.get(id); opened.push([lastBlock(F.id), () => closeOutline(F.id)]); }
   else if (!V.route) {
     for (const p of V.open.parts) open(V.open.parts, p, p);
-    for (const u of V.open.units) open(V.open.units, u, unit(u));
+    for (const u of V.open.units) if (!isGroup(u)) open(V.open.units, u, unit(u));
     for (const [step, set, k] of [...[...V.open.bases].map(k => ["fam:" + k, V.open.bases, k]), ...[...V.open.classes].map(k => ["cls:" + k, V.open.classes, k])]) if (BLOCK_TITLE.has(step)) open(set, k, BLOCK_TITLE.get(step));
   }
   if (!outlined) for (const r of V.open.places) {
@@ -2530,7 +2570,7 @@ function focusPanel() {
   insp.innerHTML = "";
   insp.appendChild(html("div", "eyebrow", "focus"));
   insp.appendChild(html("h1", "name", V.focus.size ? focusNames().sort().map(unitLabel).join(", ") : "nothing in focus"));
-  insp.appendChild(html("div", "path", "shift-click a package or a class in the picture: inside the focus it narrows to it, the whole focus it lets go of, outside it adds it"));
+  insp.appendChild(html("div", "path", "shift-click a package, a class or a function in the picture: inside the focus it narrows to it, the whole focus it lets go of, outside it adds it"));
   const redraw = () => { plaatFit = true; render(); focusPanel(); };
   const inside = html("div", "links");
   const names = focusNames().sort();
@@ -2598,6 +2638,7 @@ function selectPlace(pid, label) {
   if (first) { const c = codeBlock({file: first.n.file, span: [Math.max(1, first.t.line - 3), first.t.line + 4]}, first.t.line); if (c) insp.appendChild(section(`${short(first.n.id)} · line ${first.t.line}`, null, c)); }
   insp.scrollTop = 0;
 }
+const definedAs = n => `${{rust: "fn", typescript: "function"}[langOf(n)] || "def"} ${n.name}${signatureSaid(n)}`;
 function select(id, extra) {
   selected = id; const n = byId.get(id); if (!n) return;
   if (D.served) report();
@@ -2612,9 +2653,7 @@ function select(id, extra) {
   const es = [...(out.get(id) || []), ...(inn.get(id) || [])];
   const outK = k => es.filter(e => e.src === id && e.kind === k).map(e => e.dst), inK = k => es.filter(e => e.dst === id && e.kind === k).map(e => e.src);
   if (n.kind === "function" || n.kind === "method") {
-    const [kw, arrow] = {rust: ["fn", " -> "], typescript: ["function", ": "]}[langOf(n)] || ["def", " -> "];
-    const param = p => (p.rest ? "…" : "") + p.name + (p.type ? ": " + p.type : "");
-    insp.appendChild(html("div", "sig", `${kw} ${n.name}(${(n.params || []).map(param).join(", ")})${n.returns ? arrow + n.returns.written : ""}`));
+    insp.appendChild(html("div", "sig", definedAs(n)));
     if (n.cls) insp.appendChild(section("method of", null, linkList([n.cls])));
   } else if (n.kind === "class") {
     insp.appendChild(html("div", "sig", `class ${n.name}(${(n.bases || []).join(", ")})`));
@@ -2733,7 +2772,7 @@ function legend() {
   if (!legendHelp) return;
   const help = html("div", "help");
   help.innerHTML = view === "outline"
-    ? `<span class="k">block = a package, a module or a class · what its author wrote it is for · the names the others use, the most used first · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down, between columns to the right · a line that runs back, or under blocks side by side, is of blocks that use one another; the alert colour is the thinnest link of such a cycle</span>`
+    ? `<span class="k">block = a package, a module, a class or a function · what its author wrote it is for · the names the others use, the most used first, or a function's signature · what starts in it and the places it touches</span><span class="k">14 / 46 and its bar: how many of its functions another block runs; the smaller, the more of it can stay closed</span><span class="k">line = uses, thicker for more, running down, between columns to the right · a line that runs back, or under blocks side by side, is of blocks that use one another; the alert colour is the thinnest link of such a cycle</span><span class="k">a pile of cards = a group you or your agent made of some blocks: it says what it holds, and all else follows from the code</span>`
     : view === "plaat"
     ? `<span class="k">left: what the route finds and uses · right: what it leaves · between steps: what one leaves for a later one · from X ⇄ and into X ⇄: one place it uses and changes · ?: the code does not say which way · boxes with a coloured strip are types in memory; (n): click to open it into the n types it stands for and holds</span><span class="k">pill = a step, from what it takes to what it hands on · ▸ opens it into a frame · a frame's title closes it · one of: alternatives, each branch in its own colour (the overrides a call may run, or the arms of an if, a match or an or-else) · dashed: happens inside a closed step · dotted: a result handed back</span>`
     : view === "types"
@@ -2816,17 +2855,19 @@ async function lightIn(id) {
   if (await shown()) return;
   for (const r of routes.slice(0, 8)) if (await shown(r)) return;
 }
-// in the outline a symbol is found at its block: the package, the module or the class it is, or the one it is written in. The
-// blocks around it open; one the place does not hold is found in the whole program. It says which box that is
-async function jumpToBlock(n) {
-  const of = n.kind === "class" || n.kind === "module" ? n.id : n.cls || n.module;
+// in the outline a symbol is found at its block: the package, the module, the class or the function it is, or the one it is written in.
+// The blocks around it open; one the place does not hold is found in the whole program. It says which box that is
+function jumpToBlock(n) {
   if (testCode(n)) V.tests = true;
+  return toBlock(n.kind === "module" ? n.id : blockAround(n.id), n.id, () => select(n.id));
+}
+// the block `of`, or the one the piece `id` of the code stands in; `then`, once it is drawn
+async function toBlock(of, id = of, then = () => {}) {
   for (let level = 0; level < 64; level++) {
-    const O = outlineOf(), own = [...O.frames.values()].find(F => F.id === of && F.key), b = [...O.blocks.values()].find(b => !b.rest && b.holds.some(h => idStandsIn(of, h) || h === of + "$"));
-    if (own || (b && (b.id === of || !b.opens || !withinOutline(b.id).has(of)))) {
-      const key = own ? own.key : b.key;
+    const O = outlineOf(), key = [...O.frames.values()].find(F => F.id === of && F.key)?.key ?? outlineHome(O, id), b = O.blocks.get(key);
+    if (key && !(b?.opens && b.id !== of && withinOutline(b.id).has(of))) {
       await render();
-      select(n.id);
+      then();
       setTimeout(() => centre(key), SETTLED);
       return key;
     }
@@ -2901,6 +2942,7 @@ listen(window, "unhandledrejection", e => fault(e.reason));
 let renderSeq = 0;
 async function render() {
   const mine = ++renderSeq;
+  refusal = null;
   // a picture keeps what is drawn until the next is laid out; the other views draw at once
   if (isPicture()) scene.node().classList.add("busy"); else { scene.node().innerHTML = ""; scene.node().classList.remove("focus", "fibered"); PICTURE = {boxes: new Map(), lines: []}; }
   faultEl.hidden = true;
@@ -3004,17 +3046,17 @@ async function loadNotes() {
   try { NOTES = await (await fetch("/api/notes")).json(); markNotes(); } catch {}
   try { ANNOTATIONS = await (await fetch("/api/annotations")).json(); markAnnotations(); } catch {}
 }
+// the line drawn between two boxes, by its id `from>to`; none where that is the id of a box, which may have a `>` in its name
+const lineAt = id => [...scene.node().querySelectorAll("path.sedge")].find(p => `${p.dataset.a}>${p.dataset.b}` === id) ?? null;
 // what an agent says of a box or a line, in its own words: a mark at the top right of what it is on,
 // the words on hover
 let ANNOTATIONS = [];
 function markAnnotations() {
   scene.node().querySelectorAll("g.annot").forEach(x => x.remove());
   for (const a of ANNOTATIONS) {
-    const [from, to] = a.on.includes(">") ? a.on.split(">") : [null, null];
+    const line = lineAt(a.on);
     let parent, x, y;
-    if (from) {
-      const line = scene.node().querySelector(`path.sedge[data-a="${CSS.escape(from)}"][data-b="${CSS.escape(to)}"]`);
-      if (!line) continue;
+    if (line) {
       const mid = line.getPointAtLength(line.getTotalLength() / 2);
       [parent, x, y] = [line.parentNode, mid.x + 14, mid.y];
     } else {
@@ -3046,11 +3088,9 @@ function markNotes() {
   const on = new Map();
   for (const n of NOTES) { if (!on.has(n.on)) on.set(n.on, []); on.get(n.on).push(n); }
   for (const [at, ns] of on) {
-    const [a, b] = at.includes(">") ? at.split(">") : [null, null];
+    const line = lineAt(at);
     let parent, x, y;
-    if (a) {
-      const line = scene.node().querySelector(`path.sedge[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`);
-      if (!line) continue;
+    if (line) {
       const mid = line.getPointAtLength(line.getTotalLength() / 2);
       [parent, x, y] = [line.parentNode, mid.x, mid.y];
     } else {
@@ -3085,18 +3125,17 @@ function markNotes() {
 // not drawn is opened the way to, as jumping to a symbol does; what is drawn is selected, lit for a
 // moment and brought into sight
 async function point(at) {
-  const [a, b] = at.includes(">") ? at.split(">") : [null, null];
-  const find = () => (a
-    ? scene.node().querySelector(`path.sedge[data-a="${CSS.escape(a)}"][data-b="${CSS.escape(b)}"]`)
-    : scene.node().querySelector(`[data-id="${CSS.escape(at)}"]`));
+  const find = () => lineAt(at) ?? scene.node().querySelector(`[data-id="${CSS.escape(at)}"]`);
   let to = null;
-  if (!a && !find() && byId.has(at)) to = await jumpTo(byId.get(at));
+  if (!find() && byId.has(at)) to = await jumpTo(byId.get(at));
+  // a group is found where it stands, with the test code where it holds no other, but for the one that is the place
+  else if (!find() && view === "outline" && GROUPS.holds.has(at) && !outlinePlace().asked?.includes(at)) { if (CUT.tests.has(at)) V.tests = true; to = await toBlock(at); }
   const target = (view === "outline" && to && PICTURE.boxes.get(to)) || find();
   if (!target) return;
-  if (!a && byId.has(at)) select(at);
+  if (byId.has(at)) select(at);
   target.classList.remove("pointed"); void target.getBBox(); target.classList.add("pointed");
   setTimeout(() => target.classList.remove("pointed"), 2400);
-  if (!a && !to && !lessonEmbed) setTimeout(() => centre(at), SETTLED);
+  if (!lineAt(at) && !to && !lessonEmbed) setTimeout(() => centre(at), SETTLED);
 }
 // A served reading installs its own model and event handlers; the view survives a new reading.
 let back = null;
@@ -3111,7 +3150,7 @@ async function redraw() {
     const data = await response.json();
     if (Object.values(data.projects)[0]?.drawn === D.drawn) return;
     const t = d3.zoomTransform(svg.node());
-    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], chosen: [...chosen], t: [t.x, t.y, t.k], state: viewData(), file: openedFile};
+    const resume = {view: chosenTab(), onFit, at: OUTLINE?.at, selected, pinned: [...pinned], chosen: [...chosen], t: [t.x, t.y, t.k], state: viewData(), file: openedFile, look: refusal?.look};
     dispose();
     // the picture's svg, and the zoom bound to it, live as long as the page: a new reading draws in the same svg, so
     // a wheel gesture the browser holds to it goes on into the new picture
@@ -3167,6 +3206,19 @@ function noteField(x, y, on, label) {
     if (text) (again ? post("/api/notes/reopen", {id: again, text}) : post("/api/notes", {on, label, view: drawnData(), text})).then(loadNotes).catch(() => {});
   };
 }
+// an agent's "look here": the view it asks for and what it points at there. Groups that are no grouping of this code are not taken, and the
+// page stays where it is. They may be of code that was just written, so the look waits for the next reading as long as its refusal stands: a
+// newer look or a reader who goes elsewhere ends both
+async function goTo(look) {
+  const {view: to, at} = "view" in look || "at" in look ? look : {view: look, at: null}, why = to && placed(to.groups).refused;
+  if (why) { refusal = {why: `The groups an agent brought are not drawn. ${why}`, look}; return crumbs(); }
+  if (to) { setView(to); plaatFit = true; back = null; }
+  if (to || !isPicture()) {
+    if (!isPicture()) showTab(V.outline ? "outline" : "plaat");
+    await render();
+  }
+  if (at) point(at);
+}
 if (D.served) {
   // the reader's file says what they chose last, on any page; this browser follows it
   fetch("/api/prefs").then(r => r.json()).then(p => {
@@ -3187,21 +3239,8 @@ if (D.served) {
       noteField(ev.clientX, ev.clientY, box.dataset.id, id ? boxOf(id).label : box.dataset.id);
     }
   }, true);
-  // an agent's "look here": the view it asks for and what it points at there, taken once
-  every(async () => {
-    try {
-      const r = await fetch("/api/look");
-      if (r.status !== 200) return;
-      const look = await r.json();
-      const {view: to, at} = "view" in look || "at" in look ? look : {view: look, at: null};
-      if (to) { setView(to); plaatFit = true; }
-      if (to || !isPicture()) {
-        if (!isPicture()) showTab(V.outline ? "outline" : "plaat");
-        await render();
-      }
-      if (at) point(at);
-    } catch {}
-  }, 1000);
+  // a look is taken once
+  every(async () => { try { const r = await fetch("/api/look"); if (r.status === 200) await goTo(await r.json()); } catch {} }, 1000);
   every(loadNotes, 3000);
   loadNotes();
   if (resume) back = resume;
@@ -3286,7 +3325,9 @@ const linkedAt = lessonAt || decodeURIComponent((location.hash.match(/[#&]at=([^
 // a link to a file (`#…&file=`, by a node the file defines), else the file the page was opened on (`atlas-code view <file>`),
 // else the one the route starts in
 openedFile = resume?.file || byId.get(decodeURIComponent((location.hash.match(/[#&]file=([^&]*)/) || [])[1] || ""))?.file || D.file;
-render().then(comeBack).then(async () => {
+const first = render();
+if (resume?.look) goTo(resume.look);
+first.then(comeBack).then(async () => {
   if (!selected) showFile(openedFile || byId.get(V.route)?.file);
   if (linkedAt) await point(linkedAt);
   if (lessonEmbed) setTimeout(() => frameLesson(linkedAt), SETTLED);

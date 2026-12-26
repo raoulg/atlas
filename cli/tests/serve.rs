@@ -226,6 +226,71 @@ fn the_page_and_the_agent_share_one_view() {
     assert!(ignored.lines().any(|l| l == "*"), "what the page and the agent share stays out of git");
 }
 
+/// An agent brings a grouping to the page and reads back the one that stands there: the page is handed the groups as they are given, and
+/// what it shows goes back to the agent with them, in the form `look` takes, and into the page a reader keeps. One that is no grouping of
+/// the code is refused in the words the outline refuses it in, and the page is asked to look nowhere. The code is that of the folder that is
+/// served, a repository or a project in one, wherever in the repository the agent runs.
+#[test]
+fn a_grouping_goes_to_the_page_and_back() {
+    let repo = repository("groups");
+    std::fs::write(repo.join("src/spots/draw.py"), "from spots import count\n\n\ndef draw(n: int) -> int:\n    return count(n)\n").unwrap();
+    let (_server, at) = serve(&repo);
+    complete(&at);
+    let looked = || ask(&at, "GET", "/api/look", None, SAME);
+    let view = json!({"outline": true, "focus": ["group:Pictures & <b>"], "groups": [
+        {"name": "Pictures & <b>", "holds": ["draw", {"name": "Zählen", "holds": ["spots.count"]}]},
+    ]});
+    tool(&repo, "look", json!({"view": view}));
+    assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap()["view"], view, "the page goes to the groups as they are given");
+    let shown = json!({"view": view, "selected": "", "boxes": [], "lines": []});
+    assert!(send(&at, "POST", "/api/shown", Some(&shown), true).0.contains("200"));
+    let told = tool(&repo, "shown", json!({}));
+    let told: Value = serde_json::from_str(told.lines().next().and_then(|l| l.strip_prefix("View: ")).expect("the view")).unwrap();
+    assert_eq!(told, view, "and the agent reads them back");
+    let v: String = view.to_string().bytes().map(|b| format!("%{b:02X}")).collect();
+    let (status, kept) = ask(&at, "GET", &format!("/export?v={v}"), None, SAME);
+    assert!(status.contains("200"), "{status}");
+    assert_eq!(project_of(&kept)["view"], view, "a page to keep has them");
+
+    for groups in [
+        json!([{"name": "Runs", "holds": ["spots.count"]}, {"name": "Scoring", "holds": ["count"]}]),
+        json!([{"name": "Runs", "holds": ["no.such"]}]),
+        json!([{"name": "Runs"}]),
+    ] {
+        let why = tool(&repo, "outline", json!({"groups": groups}));
+        let said = tool(&repo, "look", json!({"view": {"outline": true, "groups": groups}}));
+        assert!(!why.is_empty() && said.contains(&why), "`look` says {said}, the outline {why}");
+        assert!(looked().0.contains("204"), "the page stays where it is");
+    }
+    // from a folder of it with a manifest of its own, a group of code that lies elsewhere
+    std::fs::create_dir_all(repo.join("tools/draw")).unwrap();
+    std::fs::write(repo.join("tools/pyproject.toml"), "[project]\nname = \"tools\"\nversion = \"0.1.0\"\n").unwrap();
+    std::fs::write(repo.join("tools/draw/__init__.py"), "def line(n: int) -> int:\n    return n\n").unwrap();
+    let there = json!({"outline": true, "groups": [{"name": "Runs", "holds": ["spots.draw"]}]});
+    let said = tool(&repo.join("tools"), "look", json!({"view": there}));
+    assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap_or_default()["view"], there, "{said}");
+    // a view with an empty grouping is the one without
+    tool(&repo, "look", json!({"view": {"outline": true, "groups": []}}));
+    assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap()["view"], json!({"outline": true}));
+
+    // a project served by itself has the names of its own reading, where the whole repository has it beside another of its name
+    for project in ["day", "night"] {
+        std::fs::create_dir_all(repo.join(project).join("watch")).unwrap();
+        std::fs::write(repo.join(project).join("pyproject.toml"), "[project]\nname = \"watch\"\nversion = \"0.1.0\"\n").unwrap();
+        std::fs::write(repo.join(project).join("watch/__init__.py"), "").unwrap();
+        std::fs::write(repo.join(project).join("watch/rounds.py"), "def walk(n: int) -> int:\n    return n\n").unwrap();
+    }
+    let night = json!({"outline": true, "groups": [{"name": "Runs", "holds": ["watch.rounds"]}]});
+    let (_night, at) = serve(&repo.join("night"));
+    complete(&at);
+    for from in [repo.join("night"), repo.clone()] {
+        let said = tool(&from, "look", json!({"view": night}));
+        let look = ask(&at, "GET", "/api/look", None, SAME).1;
+        assert_eq!(serde_json::from_str::<Value>(&look).unwrap_or_default()["view"], night, "from {}: {said}", from.display());
+    }
+    let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+}
+
 /// What the server has drawn: the name of the drawing a page shows.
 /// Whether `child` has ended within `seconds`.
 fn ends_within(child: &mut Child, seconds: u64) -> bool {

@@ -29,20 +29,22 @@ pub struct Cut {
     /// The blocks that hold test code alone, and those that hold no code: a Makefile's targets.
     pub tests: BTreeSet<String>,
     pub bare: BTreeSet<String>,
-    /// What the author wrote a block is for.
-    pub docs: BTreeMap<String, String>,
     /// How many blocks a reader oversees at a glance (`GLANCE`): above it a picture gives the names alone.
     pub glance: usize,
 }
 
-/// A class, or what a module holds beside its classes; its test code is a piece of its own, so that leaving the tests out is a
+/// A class, a function, or what a module holds beside them; its test code is a piece of its own, so that leaving the tests out is a
 /// fiber of the same cut.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Piece {
-    /// What it stands in, the innermost first (`Pieces::frames`).
-    pub frames: Vec<String>,
+    /// The class, the function or the module's own code it is, by its id. What that stands in follows from the id and the graph
+    /// (`standsAt` in `viewer/plan.js`).
+    pub id: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
+    /// That it does nothing (`Hierarchy::does`), by which nothing is left of a block that groups took the rest of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<Idle>,
     /// How many functions it holds.
     #[serde(skip_serializing_if = "none")]
     pub functions: usize,
@@ -51,6 +53,14 @@ pub struct Piece {
     pub entries: Vec<(usize, EntryKind, String)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<Touched>,
+}
+
+/// How far a piece does nothing: at all, or in the program without its test code, of which a use starts or ends in it.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    Always,
+    WithoutTests,
 }
 
 /// A place of the world a piece touches, with its kind and glyph, and how many of its touches are of that place. It is named by its
@@ -148,9 +158,16 @@ impl Cut {
             }
         }
         let at: HashMap<(usize, bool), usize> = held.keys().enumerate().map(|(i, k)| (*k, i)).collect();
+        let blocks = Hierarchy::of(g);
+        let idle = |by_test: bool, nodes: &[&Node]| match [by_test, true].map(|tests| nodes.iter().any(|n| blocks.does(n, tests))) {
+            [true, _] => None,
+            [_, true] => Some(Idle::WithoutTests),
+            _ => Some(Idle::Always),
+        };
         let piece = |((p, by_test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
-            frames: whole.frames[*p].clone(),
+            id: whole.frames[*p][0].clone(),
             test: *by_test,
+            idle: idle(*by_test, nodes),
             functions: nodes.iter().filter(|n| is_function(n)).count(),
             entries: nodes
                 .iter()
@@ -163,7 +180,7 @@ impl Cut {
         // the uses between them, by the same split
         let home = |id: &str| Some(at[&(*whole.at.get(id)?, test(id))]);
         let mut between: BTreeMap<(usize, usize), Vec<Reliance>> = BTreeMap::new();
-        for u in whole.uses.values().flatten() {
+        for u in whole.uses.iter().map(|(.., u)| u) {
             if let (Some(a), Some(b)) = (home(u.src), home(u.dst)) {
                 between.entry((a, b)).or_default().push(*u);
             }
@@ -171,7 +188,7 @@ impl Cut {
         between.retain(|(a, b), _| a != b);
         let mut runs: BTreeMap<(usize, usize), BTreeSet<usize>> = BTreeMap::new();
         for by_test in [false, true] {
-            let uses = whole.uses.iter().map(|(k, us)| (*k, us.iter().filter(|u| test(u.src) == by_test).copied().collect())).collect();
+            let uses = whole.uses.iter().filter(|(.., u)| test(u.src) == by_test).copied().collect();
             let part = Pieces {
                 folder: whole.folder.clone(),
                 nodes: whole.nodes.clone(),
@@ -190,7 +207,7 @@ impl Cut {
         // the uses that say most, one of each pair, in one order over the program: by their kind, and those of a kind as the pieces
         // stand
         let mut first: HashMap<Reliance, usize> = HashMap::new();
-        for (i, u) in whole.uses.values().flatten().enumerate() {
+        for (i, u) in whole.uses.iter().map(|(.., u)| u).enumerate() {
             first.entry(*u).or_insert(i);
         }
         let mut most: Vec<((usize, usize), Telling)> = between.iter().filter_map(|(k, us)| Some((*k, whole.telling(g, us)?))).collect();
@@ -214,7 +231,6 @@ impl Cut {
         }
         let names = names.names;
 
-        let blocks = Hierarchy::of(g);
         let tops = &blocks.units.tops;
         let several = tops.len() > 1;
         let ids = |held: Vec<Block>| held.iter().map(|b| b.holds[0].clone()).collect::<Vec<String>>();
@@ -242,16 +258,6 @@ impl Cut {
         let without = |tests| known.iter().filter(|id| !counts(id, tests)).map(|id| id.to_string()).collect::<BTreeSet<String>>();
         let bare = without(true);
         let tests = without(false).difference(&bare).cloned().collect();
-        // a part is for what the one package it holds is for, else for what the package of its name is
-        let doc = |id: &str| {
-            let of = match parts.get(id).map(Vec::as_slice) {
-                Some([one]) => one,
-                Some(held) => held.iter().find(|held| named(held) == id)?,
-                None => id.trim_end_matches('$'),
-            };
-            node(of).map(|n| n.doc.clone())
-        };
-        let docs = known.iter().filter_map(|id| Some((id.to_string(), doc(id).filter(|d| !d.is_empty())?))).collect();
         Cut {
             pieces,
             uses,
@@ -265,7 +271,6 @@ impl Cut {
             parts,
             tests,
             bare,
-            docs,
             glance: GLANCE,
         }
     }

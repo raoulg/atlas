@@ -2027,3 +2027,10 @@ fn changes_a_field_that_changes_in_place_is_a_change_of_self() {
 fn a_route_ends_at_what_it_gives_back() {
     common::a_route_ends_at_what_it_gives_back("rust", "f64");
 }
+
+/// The grouping pair: of two groups that stand in an order, one function in the other group makes a cycle, and the outline names its
+/// use (#527).
+#[test]
+fn a_grouping_tells_the_use_that_runs_back() {
+    common::a_grouping_tells_the_use_that_runs_back("rust");
+}

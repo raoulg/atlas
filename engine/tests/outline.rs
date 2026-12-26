@@ -112,7 +112,7 @@ fn a_block_is_for_what_its_first_sentence_says() {
     assert_eq!(counter.doc, "");
     let nested = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/outline/nested/clean");
     let project = top(&analyze_repo(&[nested], &Options::default()).expect("reads both parts"));
-    assert_eq!(block(&project, "shop").holds, ["jobs", "shop"], "the project holds more than its package");
+    assert_eq!(block(&project, "shop").holds, ["shop", "timers"], "the project holds more than its package");
     assert_eq!(block(&project, "shop").doc, "A shop: its orders, and the page that shows them.");
 }
 
@@ -523,7 +523,8 @@ fn a_block_is_opened_by_its_name_its_id_or_its_folder() {
 }
 
 /// A name opens the block of the program that goes by it, also where a test goes by the same name: test code stands outside an
-/// outline that does not ask for it. Two blocks of the program under one name are refused, each named by its id.
+/// outline that does not ask for it. Of several blocks of the program under one name the one that stands furthest out is meant; where no
+/// one does they are refused, each named by its id.
 #[test]
 fn a_name_means_the_program_before_its_tests() {
     let (mut beside, mut twice) = (0, 0);
@@ -549,10 +550,18 @@ fn a_name_means_the_program_before_its_tests() {
                     assert_eq!(h.inside(name), h.inside(one), "{program}: `{name}` of {ids:?}");
                     beside += usize::from(ids.len() > 1);
                 }
+                // of several, the one that stands furthest out, where there is one
                 several => {
-                    let said = h.inside(name).expect_err("several blocks go by the name");
-                    assert!(several.iter().all(|id| said.contains(&format!("`{id}`"))), "{program}: {said}");
-                    twice += 1;
+                    let depth = |id: &&&String| id.matches('.').count();
+                    let least = several.iter().map(|id| depth(&id)).min();
+                    match several.iter().filter(|id| Some(depth(id)) == least).collect::<Vec<_>>().as_slice() {
+                        [one] => assert_eq!(h.inside(name), h.inside(one), "{program}: `{name}` of {ids:?}"),
+                        _ => {
+                            let said = h.inside(name).expect_err("several blocks go by the name");
+                            assert!(several.iter().all(|id| said.contains(&format!("`{id}`"))), "{program}: {said}");
+                            twice += 1;
+                        }
+                    }
                 }
             }
         }
@@ -569,13 +578,72 @@ fn an_unknown_block_is_refused_by_name() {
     assert!(said.contains("`ledger`") && ["desk", "parcels", "tariff"].iter().all(|b| said.contains(b)), "{said}");
 }
 
-/// A module opens into its classes and its own code beside them, the last of the levels a program has.
+/// Whether a piece of the code says something of the block it stands in: a definition, or a module in which a use starts or ends (`ends`) or
+/// that calls, touches the world or is run by it. A sum written in place is a class no module defines.
+fn says(n: &Node, ends: &HashSet<String>) -> bool {
+    match n.kind {
+        NodeKind::Module => ends.contains(&n.id) || !n.touches.is_empty() || !n.sites.is_empty() || n.entry.is_some(),
+        NodeKind::Class => n.id.starts_with(&format!("{}.", n.module)),
+        _ => true,
+    }
+}
+
+/// A module opens into its classes, its functions and its own code, the last of the levels a program has: each class and function that
+/// is written in no other of them is a block, in the order of the module, and the module's own code is one where something of it is left
+/// that says something (`says`). A module that holds neither is its own code.
 #[test]
-fn a_module_opens_into_its_classes_and_its_own_code() {
-    let g = post("python").shortcut;
-    let o = Outline::of(&g, &Hierarchy::of(&g).inside("post.tariff.table").expect("a module"));
-    let own: Vec<Vec<String>> = o.blocks.iter().filter(|b| !b.rest).map(|b| b.holds.clone()).collect();
-    assert_eq!(own, [vec!["post.tariff.table.Tariff".to_string()], vec!["post.tariff.table$".to_string()]]);
+fn a_module_opens_into_its_classes_its_functions_and_its_own_code() {
+    let (mut functions, mut own, mut without, mut alone) = (0, 0, 0, 0);
+    for (name, g) in graphs() {
+        let h = Hierarchy::of(g);
+        let ends: HashSet<String> =
+            counted(g, true).into_iter().filter(|(src, dst, ..)| src != dst).flat_map(|(src, dst, ..)| [src, dst]).collect();
+        let holds_modules = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
+        for m in g.nodes.iter().filter(|m| m.kind == NodeKind::Module && !m.library && !holds_modules(&m.id)) {
+            let inside = h.inside(&m.id).unwrap_or_else(|why| panic!("{name}: {why}"));
+            let code: Vec<&Node> = g.nodes.iter().filter(|n| !n.library && (n.id == m.id || n.module == m.id)).collect();
+            let test = |n: &Node| !inside.tests() && atlas_engine::test_code(n, |id| g.node(id));
+            let defines = |n: &&&Node| definition(g, n).is_some_and(|d| d == n.id);
+            let mut is: Vec<String> = code.iter().filter(defines).filter(|n| !test(n)).map(|n| n.id.clone()).collect();
+            let left = code.iter().filter(|n| definition(g, n).is_none() && !test(n)).any(|n| says(n, &ends));
+            if left || !code.iter().any(|n| definition(g, n).is_some()) {
+                is.push(format!("{}$", m.id));
+            }
+            let blocks: Vec<String> = inside.blocks().iter().flat_map(|b| b.holds.clone()).collect();
+            assert_eq!(blocks, is, "{name}, inside `{}`", m.id);
+            functions += blocks.iter().filter(|id| g.node(id).is_some_and(|n| n.kind == NodeKind::Function)).count();
+            match (blocks.last().is_some_and(|id| id.ends_with('$')), blocks.len()) {
+                (true, 1) => alone += 1,
+                (true, _) => own += 1,
+                (false, _) => without += 1,
+            }
+        }
+    }
+    let met = (functions, own, without, alone);
+    assert!(functions > 500 && own > 50 && without > 50 && alone > 10, "the pairs hold modules of every kind: {met:?}");
+}
+
+/// Opened, a module says of its functions whether they stand in an order, in each language: on the clean side of the pair each is used by
+/// the one above it alone, and in the shortcut two of them call each other round, so none of the two can be read without the other. Closed
+/// the two sides are one: a use inside a block is no line.
+#[test]
+fn an_outline_of_functions_tells_an_order_from_a_round() {
+    for language in ["python", "rust", "typescript"] {
+        let p = common::pair(&format!("outline/opened/{language}"));
+        let opened = |g: &Graph| Outline::of(g, &Hierarchy::of(g).inside("rounds").expect("the module on the rounds"));
+        let (c, s) = (opened(&p.clean), opened(&p.shortcut));
+        assert_eq!(
+            names_of(&c.blocks).iter().collect::<BTreeSet<_>>(),
+            names_of(&s.blocks).iter().collect(),
+            "{language}: one set of functions"
+        );
+        assert!(c.cycles.is_empty() && c.layers.len() == 4, "{language}: {:?}", c.layers);
+        let [round] = s.cycles.as_slice() else { panic!("{language}: one round: {:?}", s.cycles) };
+        assert_eq!((round.blocks.len(), layer(&s, &round.blocks[0])), (2, layer(&s, &round.blocks[1])), "{language}: {:?}", s.layers);
+        let closed =
+            |g: &Graph| -> BTreeSet<(String, String, usize)> { top(g).lines.into_iter().map(|l| (l.from, l.to, l.uses)).collect() };
+        assert_eq!(closed(&p.clean), closed(&p.shortcut), "{language}: closed they are one");
+    }
 }
 
 /// A method stands where it is written: `drawn` in the module on drawing on both sides, which holds and offers that one function.
@@ -667,17 +735,43 @@ fn graphs() -> &'static [(String, Graph)] {
     })
 }
 
+/// The program of `files`, each by its path and its text, read from a folder of its own.
+fn written(files: &[(&str, &str)]) -> Graph {
+    let root = std::env::temp_dir().join(format!("atlas-outline-{}", std::process::id()));
+    for (file, text) in files {
+        let file = root.join(file);
+        std::fs::create_dir_all(file.parent().expect("has a folder")).expect("makes the folder");
+        std::fs::write(file, text).expect("writes the file");
+    }
+    let g = analyze_repo(std::slice::from_ref(&root), &Options::default()).expect("reads the program");
+    let _ = std::fs::remove_dir_all(root);
+    g
+}
+
 /// The sets of blocks that say all of a program: its outermost level, the inside of each block of a level, and what each folder
-/// and file of it holds, with the rest around them.
+/// and file of it holds, with the rest around them; and of a module the blocks between it and what stands in it, its classes and all
+/// else as one.
 fn whole(g: &Graph) -> Vec<Blocks> {
     let h = Hierarchy::of(g);
     let mut out = vec![h.top()];
     out.extend(h.levels().iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).filter_map(|id| h.inside(id).ok()));
+    out.extend(out.iter().filter_map(|inside| of_classes(g, inside)).collect::<Vec<_>>());
     let files = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).map(|n| Path::new(&n.file));
     let below = |p: &&Path| p.starts_with(&g.project_root);
     let places: BTreeSet<&Path> = files.flat_map(|f| f.ancestors().take_while(below).collect::<Vec<_>>()).collect();
     out.extend(places.into_iter().map(|place| h.folder(&|file| Path::new(file).starts_with(place))));
     out
+}
+
+/// Of a module opened, `inside`, the coarser set of its classes and one block of all else in it. None where the module has no functions.
+fn of_classes(g: &Graph, inside: &Blocks) -> Option<Blocks> {
+    let class = |b: &&Block| g.node(&b.holds[0]).is_some_and(|n| n.kind == NodeKind::Class);
+    let (classes, others): (Vec<&Block>, Vec<&Block>) = inside.blocks().iter().partition(class);
+    others.iter().find(|b| g.node(&b.holds[0]).is_some_and(|n| n.kind == NodeKind::Function))?;
+    let whole = classes.iter().map(|b| Block { name: b.holds[0].clone(), holds: b.holds.clone() });
+    let one = Block { name: "all else".into(), holds: others.iter().flat_map(|b| b.holds.clone()).collect() };
+    let rest = inside.rest().map_or(vec![], |rest| rest.holds.clone());
+    Some(Blocks::new(inside.of(), whole.chain([one]).collect(), rest, inside.tests()))
 }
 
 /// Every set of blocks a program has: each level of its picture, and the sets that say all of it.
@@ -699,10 +793,10 @@ fn on_every_program(law: impl Fn(&Graph, &Blocks) -> Result<(), String>) {
 }
 
 /// The blocks of a set are a cut of the program: no two go by one name, the rest of the program included, no id is held by two,
-/// and each module of the program stands in one of them but where it was not asked for: a test's, and what lies outside a level
-/// that is asked without its rest. A package's own module stands in a set where it holds code, or where a use starts or ends in
-/// it: a value it writes, a name it hands on, an import that names no more than the package. One with neither is no block, for
-/// it says nothing.
+/// and each module of the program, with each class and function in it, stands in one of them but where it was not asked for: a test's,
+/// and what lies outside a level that is asked without its rest. The own code of a module, of a package's as of one that is opened,
+/// stands in a set where it says something (`says`): a value it writes that others use, a name it hands on, a call it makes. One that
+/// says nothing is no block.
 #[test]
 fn a_set_of_blocks_cuts_the_program() {
     let mut broken = vec![];
@@ -726,18 +820,26 @@ fn a_set_of_blocks_cuts_the_program() {
                 blocks.of().is_empty() || part(n) == blocks.of() || format!("{}.", n.id).starts_with(&format!("{}.", blocks.of()))
             };
             let below = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
-            let bare = |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id);
+            let test = |n: &Node| !blocks.tests() && atlas_engine::test_code(n, |id| g.node(id));
+            let bare =
+                |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id || test(x));
             let ends = &ends[usize::from(blocks.tests())];
-            let door = |n: &Node| bare(n) && !ends.contains(&n.id);
-            let module = |n: &&Node| n.kind == NodeKind::Module && !n.library && (blocks.tests() || !n.test) && !door(n);
-            for n in g.nodes.iter().filter(module) {
+            // the own code of a module that says nothing: of a package's, and of one that stands in the set by what it holds
+            let opened = |m: &str| ids.iter().any(|id| g.node(id).is_some_and(|d| d.kind != NodeKind::Module && d.module == m));
+            let idle = |n: &Node| n.kind == NodeKind::Module && !says(n, ends) && (bare(n) || opened(&n.id));
+            let asked = |n: &&Node| !n.library && n.kind != NodeKind::External && (n.kind == NodeKind::Module || says(n, ends));
+            for n in g.nodes.iter().filter(asked).filter(|n| !test(n) && !idle(n)) {
                 if home(g, &blocks, &n.id).is_none() && (whole || inside(n)) {
                     broken.push(format!("{name}, inside `{}`: `{}` stands in none of {names:?}", blocks.of(), n.id));
                 }
             }
-            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)).filter(|n| bare(n)) {
-                own += 1;
-                if door(module) {
+            // a level has the blocks of tests too, which an outline leaves out
+            let of_tests = |m: &Node| !whole && g.nodes.iter().any(|x| x.module == m.id && x.id != m.id && test(x));
+            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)).filter(|m| !of_tests(m)) {
+                own += usize::from(bare(module));
+                let code =
+                    g.nodes.iter().filter(|n| home(g, &blocks, &n.id).is_some_and(|b| holds(&blocks, b, &format!("{}$", module.id))));
+                if bare(module) && !says(module, ends) || opened(&module.id) && !code.into_iter().any(|n| !test(n) && says(n, ends)) {
                     broken.push(format!("{name}, inside `{}`: `{}$` stands for nothing", blocks.of(), module.id));
                 }
             }
@@ -895,11 +997,7 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
             }
             let value = via.filter(|_| kind == EdgeKind::Imports).map(|v| format!("{dst}.{v}"));
             let class = g.node(&dst).and_then(|n| n.cls.clone()).filter(|c| home(g, blocks, c) == Some(to));
-            let rank = match kind {
-                EdgeKind::Imports => 2,
-                EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
-                _ => 0,
-            };
+            let rank = rank(kind);
             let most = ranks.entry((value.or(class).unwrap_or(dst), from)).or_insert(rank);
             *most = rank.min(*most);
         }
@@ -955,6 +1053,16 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
     });
 }
 
+/// How little a use says: what is called, built or extended says most, then a type that is taken, given or held, then what only an
+/// import names.
+fn rank(kind: EdgeKind) -> u8 {
+    match kind {
+        EdgeKind::Imports => 2,
+        EdgeKind::Takes | EdgeKind::Returns | EdgeKind::Has | EdgeKind::Variant => 1,
+        _ => 0,
+    }
+}
+
 /// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
 /// `tests` asks for it), and of the names an import brings those the module does not only hand on (`Edge::hands_on`) and no code
 /// of it uses. Of a constant or an alias the graph holds no use, so its import counts wherever it is not handed on.
@@ -989,20 +1097,31 @@ fn counted(g: &Graph, tests: bool) -> Vec<Use> {
         .collect()
 }
 
+/// Whether the block of `blocks` that goes by `name` holds `id`.
+fn holds(blocks: &Blocks, name: &str, id: &str) -> bool {
+    blocks.blocks().iter().chain(blocks.rest()).any(|b| b.name == name && b.holds.iter().any(|h| h == id))
+}
+
+/// The class or function of its own module that a piece of the code is written in, the outermost, by the names of ids: itself, where it is
+/// written in no other. None for a module, for a method of another module's class and for a sum written in place.
+fn definition<'g>(g: &'g Graph, n: &Node) -> Option<&'g str> {
+    let below = |up: &str| n.id.strip_prefix(up).is_some_and(|rest| rest.is_empty() || rest.starts_with(['.', ':']));
+    let defines = |d: &&Node| matches!(d.kind, NodeKind::Class | NodeKind::Function) && d.module == n.module && !d.library;
+    let around = g.nodes.iter().filter(defines).filter(|d| d.id.starts_with(&format!("{}.", d.module)) && below(&d.id));
+    around.map(|d| d.id.as_str()).min_by_key(|id| id.len())
+}
+
 /// The block of `blocks` a piece of the code stands in, worked out apart from the engine: the one that names the innermost of
-/// what the piece stands in. `pkg$` is the package's own module.
+/// what the piece stands in. `x$` is the own code of a module: beside the classes and functions in it, and of a package's module with
+/// all that is written there.
 fn home<'b>(g: &Graph, blocks: &'b Blocks, id: &str) -> Option<&'b str> {
     let n = g.node(id)?;
     let module = if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() };
-    let class = if n.kind == NodeKind::Class { Some(n.id.as_str()) } else { n.cls.as_deref() };
-    let inner = class.filter(|c| g.node(c).is_some_and(|c| c.module == module));
+    let within = definition(g, n);
+    let package = || g.nodes.iter().any(|m| m.kind == NodeKind::Module && m.id.starts_with(&format!("{module}.")));
     let depth = |held: &str| match held.strip_suffix('$') {
-        Some(own) => (own == module).then_some(own.len() + 1),
-        None if inner.is_some_and(|c| c == held || c.starts_with(&format!("{held}.")) || c.starts_with(&format!("{held}::")))
-            && held.len() > module.len() =>
-        {
-            Some(held.len() + 1)
-        }
+        Some(own) => (own == module && (within.is_none() || package())).then_some(own.len() + 1),
+        None if within.is_some_and(|d| d == held) => Some(usize::MAX),
         None => (module == held || module.starts_with(&format!("{held}."))).then_some(held.len()),
     };
     let all = blocks.blocks().iter().chain(blocks.rest());
@@ -1015,20 +1134,6 @@ type Use = (String, String, EdgeKind, Option<String>);
 /// The weights of the lines, and the functions of each block another block runs.
 type Quotient = (BTreeMap<(String, String), usize>, BTreeMap<String, BTreeSet<String>>);
 
-/// What building `class` runs: the function that fills in the value, the class's own or the nearest base's. A function on the
-/// class that gives one (`of`, `read`) runs only where it is called.
-fn initializer(g: &Graph, class: &str) -> Option<String> {
-    let mut near = vec![class.to_string()];
-    for _ in 0..g.nodes.len() {
-        let fills = |c: &String| g.nodes.iter().find(|n| n.ctor && !n.on_class && n.cls.as_ref() == Some(c)).map(|n| n.id.clone());
-        if let Some(own) = near.iter().find_map(fills) {
-            return Some(own);
-        }
-        near = g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && near.contains(&e.src)).map(|e| e.dst.clone()).collect();
-    }
-    None
-}
-
 /// The quotient of the uses that count by `block`, worked out apart from the engine.
 fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Quotient {
     let (mut lines, mut runs): Quotient = Default::default();
@@ -1037,7 +1142,7 @@ fn quotient(g: &Graph, tests: bool, block: &dyn Fn(&str) -> Option<String>) -> Q
     for (src, dst, kind, _) in counted(g, tests) {
         let run = match kind {
             EdgeKind::Calls => Some(dst.clone()).filter(|f| function(f)),
-            EdgeKind::Instantiates => initializer(g, &dst),
+            EdgeKind::Instantiates => common::initializer(g, &dst),
             _ => None,
         };
         if let Some((f, (_, b))) = run.and_then(|f| Some((f.clone(), apart(&src, &f)?))) {
@@ -1090,10 +1195,12 @@ fn an_outline_is_the_quotient_of_the_uses() {
 /// Quotients compose: the outline of a coarser set of blocks is the quotient of that of a finer one. Each block of a level is
 /// refined into the blocks inside it, which are all of it: the lines, names and functions of the finer outline, taken together
 /// by the block they refine, are the coarser one's, and none is left out. A name is refined as a block is: a method
-/// that goes by itself where its class stands in another block goes by its class where one block holds both.
+/// that goes by itself where its class stands in another block goes by its class where one block holds both. So the lines of a closed
+/// module are the sum of those of its classes, its functions and its own code, and its outline by its classes and one block for all
+/// else is the image of the one inside it (`of_classes`).
 #[test]
 fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
-    let refined = std::sync::atomic::AtomicUsize::new(0);
+    let (refined, functions) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
     on_every_program(|g, blocks| {
         let h = Hierarchy::of(g);
         // what a block holds that another block of the set names is that one's (a class beside its module's own code)
@@ -1104,6 +1211,8 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
             for id in &b.holds {
                 let inside = h.inside(id).map(|i| i.blocks().to_vec()).unwrap_or_default();
                 refined.fetch_add(inside.len(), std::sync::atomic::Ordering::Relaxed);
+                let function = |b: &&Block| g.node(&b.holds[0]).is_some_and(|n| n.kind == NodeKind::Function);
+                functions.fetch_add(inside.iter().filter(function).count(), std::sync::atomic::Ordering::Relaxed);
                 let mut inside: Vec<Vec<String>> = inside.into_iter().map(|i| i.holds).collect();
                 // the inside of a block leaves its test code out, which counts where the set asks for it
                 if inside.is_empty() || blocks.tests() {
@@ -1154,7 +1263,8 @@ fn the_outline_of_a_coarser_set_is_the_quotient_of_a_finer_one() {
         }
         Ok(())
     });
-    assert!(refined.into_inner() > 100, "the levels have finer ones");
+    let (refined, functions) = (refined.into_inner(), functions.into_inner());
+    assert!(refined > 100 && functions > 100, "the levels have finer ones, down to the functions: {refined}, {functions}");
 }
 
 /// What enters a place is what the rest of the program uses of the blocks in it, the interface of the closed block; and what
@@ -1192,11 +1302,22 @@ fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
 }
 
 /// A place that holds one block alone, that is no test code, is passed through to the first place that holds several, and the
-/// answer says which was asked: it is what asking for that place gives. One block stands alone only where it holds none.
+/// answer says which was asked: it is what asking for that place gives. One block stands alone only where it holds none. Asked also of a
+/// package of which nothing but its own module is no test code, which opens into the functions of that module.
 #[test]
 fn a_place_of_one_block_is_that_block_opened() {
     let mut passed = 0;
-    for (name, g) in graphs() {
+    let test = "from pack.sums import total\n\n\ndef test_total() -> None:\n    assert total(1) == 3\n";
+    let own = written(&[
+        ("pyproject.toml", "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n"),
+        ("pack/__init__.py", ""),
+        ("pack/sums/__init__.py", "def price(x: int) -> int:\n    return 2 * x\n\n\ndef total(x: int) -> int:\n    return price(x) + 1\n"),
+        ("pack/sums/test_total.py", test),
+        ("pack/tests/__init__.py", ""),
+        ("pack/tests/test_more.py", test),
+    ]);
+    assert_eq!(names_of(&top(&own).blocks), ["total", "price"]);
+    for (name, g) in graphs().iter().chain([&("a package of its own module".to_string(), own)]) {
         let h = Hierarchy::of(g);
         for blocks in whole(g) {
             let opens = |b: &Block| h.inside(&b.holds[0]).is_ok_and(|inside| inside.blocks().len() > 1);
@@ -1254,7 +1375,7 @@ fn opening_a_block_gives_finer_ones() {
 }
 
 /// The way on opens the block that holds the most functions of those that hold blocks, and there is none only where no block holds
-/// any.
+/// any. It goes further in: the place itself, which a package's own module has among its blocks when it is opened, is no way on.
 #[test]
 fn the_way_on_opens_the_block_that_holds_the_most() {
     let ways = std::sync::atomic::AtomicUsize::new(0);
@@ -1266,7 +1387,9 @@ fn the_way_on_opens_the_block_that_holds_the_most() {
             [one] => Some(one.clone()),
             _ => g.parts.iter().map(|p| &p.id).find(|id| **id == b.name).map(|id| format!("part:{id}")),
         };
-        let most = o.blocks.iter().filter(|b| !b.rest && whole(b).is_some_and(|id| several(&id))).map(|b| b.open.of).max();
+        let further = |id: &String| h.inside(id).is_ok_and(|inside| inside.of() != blocks.of() || inside.blocks() != blocks.blocks());
+        let on = |b: &&Outlined| !b.rest && whole(b).is_some_and(|id| several(&id) && further(&id));
+        let most = o.blocks.iter().filter(on).map(|b| b.open.of).max();
         let Some(next) = &o.next else {
             return most.map_or(Ok(()), |of| Err(format!("no way on, where a block of {of} functions holds blocks")));
         };
@@ -1274,7 +1397,7 @@ fn the_way_on_opens_the_block_that_holds_the_most() {
         let opened = h.inside(next).map_err(|why| format!("`{next}` opens nothing: {why}"))?;
         let from = o.blocks.iter().find(|b| Some(b.open.of) == most && b.name == *next || whole(b).as_deref() == Some(next));
         match from {
-            Some(b) if several(next) && Some(b.open.of) == most && !opened.blocks().is_empty() => Ok(()),
+            Some(b) if several(next) && Some(b.open.of) == most && !opened.blocks().is_empty() && further(next) => Ok(()),
             _ => Err(format!("`{next}` is not the block that holds the most of {:?}", names_of(&o.blocks))),
         }
     });
@@ -1430,7 +1553,9 @@ fn a_class_holds_no_blocks() {
 
 /// Each link of a cycle is told by a use that crosses it, in its direction: code of the block that uses, and what it uses of the other. An
 /// import tells it only where nothing but imports cross. The file, from the folder that holds the program, and the line are where the using
-/// code stands. The links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles
+/// code stands. Of the uses that say as much it is the first of the cut by classes, in which a module's functions are of its own code: so the
+/// outline inside a module, folded back, tells its lines by the uses the module does, and a finer cut changes nothing a coarser one says.
+/// The links stand by what is in them, and one runs against the flow only where every other has more in it. How many cycles
 /// have a tie for the thinnest, and how many links only imports cross.
 fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usize), String> {
     let (mut ties, mut imports) = (0, 0);
@@ -1442,6 +1567,15 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
                 .filter(|(a, b, ..)| home(g, blocks, a) == Some(&l.from) && home(g, blocks, b) == Some(&l.to))
                 .collect();
             let only_imports = crossing.iter().all(|u| u.2 == EdgeKind::Imports);
+            // the pieces of the cut by classes, a module's own code before its classes
+            let piece = |id: &str| {
+                let n = g.node(id).unwrap();
+                let class = |d: &&Node| d.kind == NodeKind::Class && d.module == n.module && !d.library;
+                let below = |d: &&Node| n.id == d.id || n.id.strip_prefix(&d.id).is_some_and(|rest| rest.starts_with(['.', ':']));
+                let module = if n.kind == NodeKind::Module { &n.id } else { &n.module };
+                (module.clone(), g.nodes.iter().filter(class).filter(below).map(|d| d.id.clone()).max_by_key(String::len))
+            };
+            let first = crossing.iter().min_by_key(|u| (rank(u.2), piece(&u.0), piece(&u.1)));
             imports += usize::from(only_imports);
             let tells = |(src, dst, kind, via): &Use| {
                 let (user, used) = (g.node(src).unwrap(), g.node(dst).unwrap());
@@ -1464,6 +1598,9 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
             };
             if l.uses != crossing.len() || !crossing.iter().any(tells) {
                 return Err(format!("{l:?} is told by none of {crossing:?}"));
+            }
+            if !first.is_some_and(tells) {
+                return Err(format!("{l:?} is not told by {first:?}, the first of {crossing:?}"));
             }
         }
         let fewest = c.links.iter().map(|l| l.uses).min();
@@ -1631,11 +1768,17 @@ fn the_text_and_the_diagram_say_the_outline() {
     on_every_program(|g, blocks| says_the_outline(&Outline::of(g, blocks)));
 }
 
-/// A program of small modules, drawn by its uses: each a call of the function of a module, or an import of a constant of it.
-fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
+/// What a module of a drawn program holds, each with how it calls: two functions, and two classes with a method each, in an order that is not
+/// that of their names.
+const CALLERS: [&str; 4] = ["take", "give", "Zinc.melt", "Alum.add"];
+
+/// A program of small modules, drawn by its uses: each a call of the first function of a module by one of the `CALLERS` of another, or an
+/// import of a constant of it.
+fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, Option<usize>)>) -> Graph {
     let module = |i: usize| format!("m{i}");
     let node = |id: String, kind: NodeKind, i: usize| Node {
         name: id.rsplit('.').next().unwrap_or_default().to_string(),
+        cls: if kind == NodeKind::Method { id.rsplit_once('.').map(|(class, _)| class.to_string()) } else { None },
         id,
         kind,
         module: module(i),
@@ -1656,14 +1799,21 @@ fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
         line,
         hands_on: false,
     };
-    let nodes = (0..modules).flat_map(|i| [node(module(i), NodeKind::Module, i), node(format!("m{i}.f{i}"), NodeKind::Function, i)]);
-    let holds = (0..modules).map(|i| line(module(i), format!("m{i}.f{i}"), EdgeKind::Contains, None, None));
-    let uses = uses.iter().filter(|(a, b, _)| a != b && *a.max(b) < modules).map(|&(a, b, call)| {
-        if call {
-            line(format!("m{a}.f{a}"), format!("m{b}.f{b}"), EdgeKind::Calls, None, None)
-        } else {
-            line(module(a), module(b), EdgeKind::Imports, Some(format!("C{b}")), Some(10 * a as u32 + 2))
-        }
+    let holds = |i: usize| {
+        CALLERS.iter().flat_map(move |name| match name.split_once('.') {
+            Some((class, _)) => vec![(format!("m{i}.{class}"), NodeKind::Class), (format!("m{i}.{name}"), NodeKind::Method)],
+            None => vec![(format!("m{i}.{name}"), NodeKind::Function)],
+        })
+    };
+    let nodes = (0..modules)
+        .flat_map(|i| [node(module(i), NodeKind::Module, i)].into_iter().chain(holds(i).map(move |(id, kind)| node(id, kind, i))));
+    let holds = (0..modules).flat_map(|i| holds(i).map(move |(id, _)| line(module(i), id, EdgeKind::Contains, None, None)));
+    // the graph has the uses by who uses, in the order they are written
+    let mut uses: Vec<_> = uses.iter().filter(|(a, b, _)| a != b && *a.max(b) < modules).collect();
+    uses.sort_by_key(|(a, b, by)| (a, by, b));
+    let uses = uses.into_iter().map(|&(a, b, by)| match by {
+        Some(by) => line(format!("m{a}.{}", CALLERS[by]), format!("m{b}.{}", CALLERS[0]), EdgeKind::Calls, None, None),
+        None => line(module(a), module(b), EdgeKind::Imports, Some(format!("C{b}")), Some(10 * a as u32 + 2)),
     });
     Graph {
         root: "subject".into(),
@@ -1675,12 +1825,12 @@ fn drawn(modules: usize, uses: &BTreeSet<(usize, usize, bool)>) -> Graph {
 }
 
 proptest! {
-    /// Of any program, whatever uses what in it and however many blocks it has: each link is told by a use that crosses it, and
-    /// the text and the diagram say what the outline has, a cycle of many links and a set of many blocks too.
+    /// Of any program, whatever uses what in it and however many blocks it has: each link is told by a use that crosses it, the first of
+    /// the cut by classes, and the text and the diagram say what the outline has, a cycle of many links and a set of many blocks too.
     #[test]
     fn a_drawn_program_is_told_and_said(
         modules in 1..22usize,
-        uses in proptest::collection::btree_set((0..6usize, 0..6usize, any::<bool>()), 0..24),
+        uses in proptest::collection::btree_set((0..6usize, 0..6usize, proptest::option::of(0..CALLERS.len())), 0..24),
     ) {
         let g = drawn(modules, &uses);
         let held: Vec<Block> = (0..modules).map(|i| Block { name: format!("m{i}"), holds: vec![format!("m{i}")] }).collect();

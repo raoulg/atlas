@@ -8,6 +8,42 @@ use atlas_engine::decide::{prophetize, Prophetized};
 use atlas_engine::principles::{check, Finding};
 use atlas_engine::revelation::{revelation, Stand};
 use atlas_engine::{analyze, flow, Both, EdgeKind, Graph, Options};
+use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+
+/// A number of the environment, `or` where it has none.
+fn number(name: &str, or: u64) -> u64 {
+    std::env::var(name).ok().filter(|n| !n.is_empty()).map_or(or, |n| n.parse().unwrap_or_else(|_| panic!("{name} is a number")))
+}
+
+/// How the groupings of `outlines.rs` and `grouping.rs` are drawn, in the names `sample.rs` has: from one seed, so that the suite asks the
+/// same each time and turns red for what was changed; and from a fresh one, so many times as often, by the laws every night
+/// (`.github/workflows/laws.yml`). A failure names both.
+#[allow(dead_code)]
+pub fn drawn_with() -> String {
+    format!("drawn with ATLAS_SAMPLE_SEED={} ATLAS_SAMPLE_N={}", number("ATLAS_SAMPLE_SEED", 1), times())
+}
+
+/// So many times the ordinary draws are asked.
+#[allow(dead_code)]
+pub fn times() -> usize {
+    number("ATLAS_SAMPLE_N", 1) as usize
+}
+
+/// What draws `cases` of `what`: a function of the seed and of `what`, so that a draw is the same whatever else is drawn.
+#[allow(dead_code)]
+pub fn draws(cases: usize, what: &str) -> TestRunner {
+    let mut state = what.bytes().fold(number("ATLAS_SAMPLE_SEED", 1), |s, b| (s ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    // splitmix64, as `sample.rs` has it
+    let mut next = || {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)).to_le_bytes()
+    };
+    let seed: Vec<u8> = (0..4).flat_map(|_| next()).collect();
+    let config = Config { cases: cases as u32, failure_persistence: None, ..Config::default() };
+    TestRunner::new_with_rng(config, TestRng::from_seed(RngAlgorithm::ChaCha, &seed))
+}
 
 /// Callers each of whom makes a path whole alone, the disjunction `a ∨ b` as `Touch::by` holds it.
 #[allow(dead_code)]
@@ -1498,4 +1534,51 @@ fn below(dir: &Path, out: &mut Vec<PathBuf>) {
     for d in dirs {
         below(&d, out);
     }
+}
+
+/// What building `class` runs: the function that fills in the value, the class's own or the nearest base's. A function on the
+/// class that gives one (`of`, `read`) runs only where it is called.
+#[allow(dead_code)]
+pub fn initializer(g: &Graph, class: &str) -> Option<String> {
+    let mut near = vec![class.to_string()];
+    for _ in 0..g.nodes.len() {
+        let fills = |c: &String| g.nodes.iter().find(|n| n.ctor && !n.on_class && n.cls.as_ref() == Some(c)).map(|n| n.id.clone());
+        if let Some(own) = near.iter().find_map(fills) {
+            return Some(own);
+        }
+        near = g.edges.iter().filter(|e| e.kind == EdgeKind::Inherits && near.contains(&e.src)).map(|e| e.dst.clone()).collect();
+    }
+    None
+}
+
+/// The grouping pair: two groupings of one program, the clean post office of the pair `outline` in `language`, read by the names an
+/// outline prints, which every language has alike. Who takes a parcel in stands above what prices it. In the shortcut `surcharge`, a
+/// function of the tariff, stands with the reader that knows the zones, and the two groups use one another: the outline names that
+/// function's use, `Tariff.price → surcharge`, with the line it is written on.
+#[allow(dead_code)]
+pub fn a_grouping_tells_the_use_that_runs_back(language: &str) {
+    use atlas_engine::outline::{grouping::Grouping, Hierarchy, Outline};
+    let g = pair(&format!("outline/{language}")).clean;
+    let outline = |side: &str| -> Outline {
+        let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/grouping").join(side).with_extension("json");
+        let grouping = Grouping::read(&std::fs::read_to_string(file).expect("reads the grouping")).expect("is a grouping");
+        Outline::of(&g, &Hierarchy::grouped(&g, &grouping).expect("is a grouping of the program").top())
+    };
+    let (c, s) = (outline("clean"), outline("shortcut"));
+    let groups = |o: &Outline| o.blocks.iter().filter(|b| b.group).map(|b| b.name.clone()).collect::<BTreeSet<_>>();
+    let both = BTreeSet::from(["Intake".to_string(), "Pricing".to_string()]);
+    assert_eq!((groups(&c), groups(&s)), (both.clone(), both.clone()), "{language}");
+    let layer = |name: &str| c.layers.iter().position(|l| l.iter().any(|b| b == name)).expect("a layer");
+    assert!(c.cycles.is_empty() && layer("Intake") < layer("Pricing"), "{language}: {:?}", c.layers);
+    let [cycle] = s.cycles.as_slice() else { panic!("{language}: one cycle: {:?}", s.cycles) };
+    assert_eq!(cycle.blocks.iter().cloned().collect::<BTreeSet<_>>(), both, "{language}");
+    let back = &cycle.links[0];
+    assert_eq!((back.from.as_str(), back.to.as_str(), back.uses, back.against), ("Pricing", "Intake", 1, true), "{language}");
+    assert_eq!((back.user.as_str(), back.used.as_str()), ("Tariff.price", "surcharge"), "{language}");
+    let text = std::fs::read_to_string(Path::new(&g.project_root).join(&back.file)).expect("reads the file it names");
+    let line = text.lines().nth(back.line as usize - 1).expect("the file has the line");
+    assert!(line.contains("surcharge("), "{language}: {}:{} says {line:?}", back.file, back.line);
+    // the block it was taken from says so
+    let taken = |o: &Outline| o.blocks.iter().flat_map(|b| b.without.clone()).map(|t| (t.id, t.group)).collect::<Vec<_>>();
+    assert_eq!((taken(&c), taken(&s)), (vec![], vec![("post.tariff.table.surcharge".into(), "Intake".into())]), "{language}");
 }
