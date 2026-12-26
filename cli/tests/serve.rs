@@ -226,6 +226,47 @@ fn the_page_and_the_agent_share_one_view() {
     assert!(ignored.lines().any(|l| l == "*"), "what the page and the agent share stays out of git");
 }
 
+/// An agent brings a grouping to the page and reads back the one that stands there: the page is handed the groups as they are given, and
+/// what it shows goes back to the agent with them, in the form `look` takes, and into the page a reader keeps. One that is no grouping of
+/// the code is refused in the words the outline refuses it in, and the page is asked to look nowhere.
+#[test]
+fn a_grouping_goes_to_the_page_and_back() {
+    let repo = repository("groups");
+    std::fs::write(repo.join("src/spots/draw.py"), "from spots import count\n\n\ndef draw(n: int) -> int:\n    return count(n)\n").unwrap();
+    let (_server, at) = serve(&repo);
+    complete(&at);
+    let looked = || ask(&at, "GET", "/api/look", None, SAME);
+    let view = json!({"outline": true, "focus": ["group:Pictures & <b>"], "groups": [
+        {"name": "Pictures & <b>", "holds": ["draw", {"name": "Zählen", "holds": ["spots.count"]}]},
+    ]});
+    tool(&repo, "look", json!({"view": view}));
+    assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap()["view"], view, "the page goes to the groups as they are given");
+    let shown = json!({"view": view, "selected": "", "boxes": [], "lines": []});
+    assert!(send(&at, "POST", "/api/shown", Some(&shown), true).0.contains("200"));
+    let told = tool(&repo, "shown", json!({}));
+    let told: Value = serde_json::from_str(told.lines().next().and_then(|l| l.strip_prefix("View: ")).expect("the view")).unwrap();
+    assert_eq!(told, view, "and the agent reads them back");
+    let v: String = view.to_string().bytes().map(|b| format!("%{b:02X}")).collect();
+    let (status, kept) = ask(&at, "GET", &format!("/export?v={v}"), None, SAME);
+    assert!(status.contains("200"), "{status}");
+    assert_eq!(project_of(&kept)["view"], view, "a page to keep has them");
+
+    for groups in [
+        json!([{"name": "Runs", "holds": ["spots.count"]}, {"name": "Scoring", "holds": ["count"]}]),
+        json!([{"name": "Runs", "holds": ["no.such"]}]),
+        json!([{"name": "Runs"}]),
+    ] {
+        let why = tool(&repo, "outline", json!({"groups": groups}));
+        let said = tool(&repo, "look", json!({"view": {"outline": true, "groups": groups}}));
+        assert!(!why.is_empty() && said.contains(&why), "`look` says {said}, the outline {why}");
+        assert!(looked().0.contains("204"), "the page stays where it is");
+    }
+    // a view with an empty grouping is the one without
+    tool(&repo, "look", json!({"view": {"outline": true, "groups": []}}));
+    assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap()["view"], json!({"outline": true}));
+    let _ = std::fs::remove_dir_all(repo.parent().unwrap());
+}
+
 /// What the server has drawn: the name of the drawing a page shows.
 /// Whether `child` has ended within `seconds`.
 fn ends_within(child: &mut Child, seconds: u64) -> bool {

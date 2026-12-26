@@ -437,6 +437,10 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
             if view.is_none() && at.is_none() {
                 return Err("`look` takes a `view` (`{\"route\": …, \"open\": {…}}`), a box or line to point `at`, or both.".into());
             }
+            // groups are asked of the code before the page is, so that what is no grouping is refused here and the page keeps its picture
+            if view.as_ref().is_some_and(|view| !view.groups.is_empty()) {
+                page::takes(&Asked::of(text("path"), opts)?.graph(opts)?, view.as_ref())?;
+            }
             crate::shared::look(&here(text("path")), &crate::shared::Look { view, at })
                 .map(|_| "The page of `atlas-code serve` goes there when it next asks, within a second while it is open.".to_string())
                 .map_err(|e| format!("Could not keep where to look: {e}"))
@@ -550,7 +554,7 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
 /// The sight a tool is handed as its `view`, if any.
 fn sight(args: &Value) -> Result<Option<Sight>, String> {
     args.get("view").filter(|v| !v.is_null()).map(Sight::deserialize).transpose().map_err(|e| {
-        format!("`view` is not a view the page knows ({e}): it holds `outline`, `route`, `kind`, `part`, `focus`, `beside`, `tests`, `errors`, `receivers`, `compact` and `open`.")
+        format!("`view` is not a view the page knows ({e}): it holds `outline`, `route`, `kind`, `part`, `focus`, `beside`, `groups`, `tests`, `errors`, `receivers`, `compact` and `open`.")
     })
 }
 
@@ -565,6 +569,7 @@ fn view(path: Option<&str>, sight: Option<Sight>, out: Option<&str>, opts: &Opti
     if let Some(route) = sight.as_ref().and_then(|s| s.route.as_deref()).filter(|r| graph.node(r).is_none()) {
         return Err(format!("No route `{route}` in {}; `routes` lists them.", graph.root));
     }
+    page::takes(&graph, sight.as_ref())?;
     let flow = atlas_engine::flow::of(&graph);
     let opens = page::Opens::at(&graph, compared.as_ref(), std::slice::from_ref(&folder.at), sight, None);
     let html = page::Html::of(&graph, &flow, &findings, compared.as_ref(), &opens).map_err(|e| format!("Could not draw the page: {e}"))?;

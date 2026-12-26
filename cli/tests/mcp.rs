@@ -302,6 +302,22 @@ fn a_view_of_a_route_the_program_does_not_have_is_refused_by_name() {
     }
 }
 
+/// Nor is one of groups that are no grouping of the program: they are refused in the words the outline has for it.
+#[test]
+fn a_view_of_groups_the_program_does_not_have_is_refused_as_the_outline_refuses_them() {
+    let out = std::env::temp_dir().join(format!("atlas-mcp-groups-{}.html", std::process::id()));
+    let _ = std::fs::remove_file(&out);
+    let groups = json!([{"name": "Runs", "holds": ["fixture.build.Pipeline.run"]}]);
+    let said = session(&[
+        call(1, "outline", json!({ "path": "engine/tests/fixture", "groups": groups })),
+        call(2, "view", json!({ "path": "engine/tests/fixture", "view": { "outline": true, "groups": groups }, "out": out })),
+    ]);
+    assert!(said.iter().all(|reply| reply["result"]["isError"] == true), "{said:?}");
+    assert!(text(&said[0]).contains("`fixture.build.Pipeline`"), "{}", text(&said[0]));
+    assert_eq!(text(&said[1]), text(&said[0]));
+    assert!(!out.exists(), "no page of another view is written");
+}
+
 /// A folder a tool cannot answer about is named once, with what is wrong with it: one that is not there, whatever else the
 /// tool was asked, and one the reading leaves out. Every tool that takes a folder says so in one form.
 #[test]

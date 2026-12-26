@@ -8,7 +8,7 @@
 //! picture is a link; `atlas-code view --view`, `atlas-code mcp`'s `view` and `look` hand a page the sight an
 //! agent wrote.
 //!
-//! Its serde form is the page's: `{outline, route, kind, part, focus, beside, tests, errors, receivers, compact, open: {parts, units,
+//! Its serde form is the page's: `{outline, route, kind, part, focus, beside, groups, tests, errors, receivers, compact, open: {parts, units,
 //! steps, functions, families, places, dirs, classes, bases, flat, libraries}}`, every member optional, an empty one left out:
 //! what no member names is closed, and a sight without `outline` is of the flowchart. A member the page does not know is refused, so that a sight misspelt is said, not drawn as no
 //! sight at all; but `closed`, which a link can hold, is read and says nothing.
@@ -19,6 +19,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::model::EntryKind;
+use crate::outline::grouping::Grouping;
 
 /// The fibers a picture keeps and the boxes it opens.
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq, Eq)]
@@ -47,6 +48,11 @@ pub struct Sight {
     /// folder are, drawn as what stands in it (`mathematics.md`, "An outline as a picture"). It says nothing of fewer than two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub beside: bool,
+    /// The groups the outline is drawn with, each a name and what it holds, as `atlas-code outline --groups` takes them
+    /// (`mathematics.md`, "Grouping"). In `focus` and `open.units` a group goes by its id, `group:Runs`, or by its name where no code
+    /// has that for its id. The flowchart draws none of them; a group in focus is there the code it names.
+    #[serde(default, skip_serializing_if = "Grouping::is_empty")]
+    pub groups: Grouping,
     /// The overview keeps the test code. Without it, the overview is the fiber of the code that is no
     /// test code: no test, no code a reader marks as test code, no code in a test module.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -165,6 +171,11 @@ mod tests {
         assert_eq!(serde_json::to_string(&outline.parse::<Sight>().unwrap()).unwrap(), outline, "an outline says so");
         let beside = r#"{"outline":true,"focus":["a","b.c"],"beside":true,"tests":true}"#;
         assert_eq!(serde_json::to_string(&beside.parse::<Sight>().unwrap()).unwrap(), beside, "blocks beside one another say so");
+        let groups = r#"{"outline":true,"focus":["group:Runs"],"groups":[{"name":"Runs","holds":["a",{"name":"In","holds":["b.c"]}]}]}"#;
+        assert_eq!(serde_json::to_string(&groups.parse::<Sight>().unwrap()).unwrap(), groups, "groups stand as they are given");
+        let none = r#"{"outline":true,"groups":[]}"#.parse::<Sight>().unwrap();
+        assert_eq!(none, r#"{"outline":true}"#.parse().unwrap(), "an empty grouping is none");
+        assert_eq!(serde_json::to_string(&none).unwrap(), r#"{"outline":true}"#);
         let flowchart: Sight = r#"{"focus":["a"],"open":{"units":["a.b"]}}"#.parse().unwrap();
         assert!(!flowchart.outline, "a sight that does not say which is of the flowchart");
     }
@@ -183,5 +194,9 @@ mod tests {
         assert!(e.contains("unknown field `rout`"), "{e}");
         assert!("{\"open\":{\"step\":[\"x\"]}}".parse::<Sight>().is_err());
         assert!("{\"kind\":\"command\"}".parse::<Sight>().is_err(), "a kind is an entry's kind");
+        // groups that have not the form are refused in the words the outline refuses them in
+        let groups = serde_json::json!([{"name": "Runs"}]);
+        let e = serde_json::json!({"outline": true, "groups": groups}).to_string().parse::<Sight>().unwrap_err().to_string();
+        assert!(e.contains(&Grouping::of(&groups).unwrap_err()), "{e}");
     }
 }

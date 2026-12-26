@@ -122,6 +122,36 @@ fn view_opens_the_page_in_the_view_it_names() {
     assert!(said.contains("--view") && said.contains("unknown field `opne`"), "{said}");
 }
 
+/// A view with groups opens the page in it, whatever names are in it, and none of them is read as a part of the page. Groups that are
+/// no grouping of the program are refused in the words `atlas-code outline --groups` refuses them in, and no page is written.
+#[test]
+fn a_view_opens_with_its_groups() {
+    let out = scratch("grouped.html");
+    let run = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_atlas-code")).args(args).current_dir(root()).output().unwrap();
+    let view = |groups: &Value| {
+        let view = serde_json::json!({"outline": true, "groups": groups}).to_string();
+        (run(&["view", "engine/tests/fixture", "--no-open", "--out", out.to_str().unwrap(), "--view", &view]), view)
+    };
+    let groups = serde_json::json!([{"name": "</script><b>Runs</b>", "holds": ["fixture.cli", "fixture.build.Pipeline"]}]);
+    let (made, given) = view(&groups);
+    assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+    let html = std::fs::read_to_string(&out).unwrap();
+    std::fs::remove_file(&out).unwrap();
+    assert!(!html.contains("</script><b>Runs"), "a name ends no script");
+    let data = &html[html.find("window.DATA = ").expect("the page holds its data") + "window.DATA = ".len()..];
+    let data: Value = serde_json::Deserializer::from_str(data).into_iter().next().unwrap().unwrap();
+    assert_eq!(data["projects"]["fixture"]["view"], serde_json::from_str::<Value>(&given).unwrap());
+
+    let twice = serde_json::json!([{"name": "Runs", "holds": ["fixture.cli"]}, {"name": "Scoring", "holds": ["fixture.cli"]}]);
+    let file = scratch("grouped.json");
+    std::fs::write(&file, serde_json::json!({"groups": twice}).to_string()).unwrap();
+    let outline = run(&["outline", "engine/tests/fixture", "--groups", file.to_str().unwrap()]);
+    let _ = std::fs::remove_file(&file);
+    let (refused, _) = view(&twice);
+    assert!(!refused.status.success() && !out.exists(), "no page is written");
+    assert_eq!(String::from_utf8_lossy(&refused.stderr), String::from_utf8_lossy(&outline.stderr));
+}
+
 /// An `--out` in a folder that does not exist yet makes that folder, for the page and the graph.
 #[test]
 fn out_makes_the_folders_it_names() {

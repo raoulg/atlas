@@ -1,32 +1,52 @@
 //! What someone says stands together: groups, each a name and what it holds, as they are given and before any program is asked
 //! (`docs/reference/mathematics.md`, "Grouping"). Where a group stands is the program's to say (`outline::tree`).
 
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 /// The name an outline has for the block that is the rest of the program.
 pub(super) const REST: &str = "the rest";
 
-/// Groups, as someone gives them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Groups, as someone gives them. As data it is the list of them, which is what a file's `groups` and a view's hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Grouping {
     pub groups: Vec<Group>,
 }
 
+impl Serialize for Grouping {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.groups.serialize(s)
+    }
+}
+
+/// Refused in the words of `Grouping::of`.
+impl<'de> Deserialize<'de> for Grouping {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Grouping, D::Error> {
+        Grouping::of(&Value::deserialize(d)?).map_err(serde::de::Error::custom)
+    }
+}
+
 /// A name, and what stands together under it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 pub struct Group {
     pub name: String,
     pub holds: Vec<Held>,
 }
 
 /// What a group holds: a piece of the program, by its id or by the name an outline prints of it, or a group written inside it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(untagged)]
 pub enum Held {
     Code(String),
     Group(Group),
 }
 
 impl Grouping {
+    /// Whether it says nothing: a view with it is the one without.
+    pub fn is_empty(&self) -> bool {
+        self.groups.is_empty()
+    }
+
     /// The grouping a text gives as JSON, `{"groups": [{"name": "Runs", "holds": ["shop.orders", "shop.web.page"]}]}`.
     pub fn read(text: &str) -> Result<Grouping, String> {
         const FORM: &str = "`{\"groups\": [{\"name\": \"..\", \"holds\": [\"..\"]}]}`";

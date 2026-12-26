@@ -252,7 +252,8 @@ enum Cmd {
         ///
         /// Without it a page opens on the outline of the folder named, but for one whose scripts run one module, which opens on
         /// that route, and a file on its place in the flowchart. `"outline": true` asks for the outline of the `part` or the
-        /// `focus` named, else of the program, and `"beside": true` sets the blocks in `focus` beside one another. Also
+        /// `focus` named, else of the program, `"beside": true` sets the blocks in `focus` beside one another, and `"groups"` holds
+        /// the groups it is drawn with, as the file of `atlas-code outline --groups` has them. Also
         /// `"open": {"functions": [<id>, ..]}`, `"compact": true` (a route drawn compact), and `kind`, `part`, `focus`, and the
         /// opened `parts`, `units`, `steps`, `families`, `places`, `dirs`, `classes`, `bases`, `flat`, `libraries`, as the
         /// page's address writes them.
@@ -394,6 +395,8 @@ fn view(
     let findings = read.findings();
     phases.done("check");
     let (graph, compared) = read.drawn();
+    // of two readings no outline is drawn, and the view keeps its groups
+    page::takes(&graph, sight.as_ref().filter(|_| compared.is_none())).map_err(anyhow::Error::msg)?;
     let flow = atlas_engine::flow::of(&graph);
     phases.done("flow");
     let opens = page::Opens::at(&graph, compared.as_ref(), places, sight, None);
