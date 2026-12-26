@@ -327,10 +327,10 @@ function grouping(M, name, view, two) {
     takeView({outline: true, focus: held.map(M.askedAs), beside: true, groups: view.groups});
     if (!same([...M.outlinePlace().blocks].sort(), [...held].sort())) say("groups", `${at}: ${held} of ${id} beside one another are ${M.outlinePlace().blocks}`);
   }
-  // of many names of no one block it says the first and how many more, and nothing it says of the groups is left out for them
+  // of many names that say nothing it says the first and how many more, and nothing it says of the groups is left out for them
   takeView({...written, groups: [...view.groups, {name: "Far", holds: Array.from({length: 8}, (_, i) => `no.such.${i}`)}, {name: "None", holds: []}]});
-  const Q = outlineOf(), all8 = M.groupsSaid(Q), told = M.saysUnder(Q, 900, t => t.length * 6).join(" "), more = Number(told.match(/ and (\d+) more names? of no one block/)?.[1] || 0);
-  const unknown = all8.filter(t => /which the group .* names/.test(t));
+  const Q = outlineOf(), all8 = M.groupsSaid(Q), told = M.saysUnder(Q, 900, t => t.length * 6).join(" "), more = Number(told.match(/ and (\d+) more names that say nothing/)?.[1] || 0);
+  const unknown = all8.filter(t => /which the group .* names| is to stand outside /.test(t));
   if (unknown.filter(t => told.includes(t)).length + more !== unknown.length || !all8.filter(t => !unknown.includes(t)).every(t => told.includes(t))) say("groups", `${at}: of ${JSON.stringify(all8)} it says ${told}`);
 }
 // The rows the blocks of a frame stand in say of each that it uses only what stands below it, however narrow the window

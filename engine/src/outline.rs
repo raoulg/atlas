@@ -956,7 +956,8 @@ impl Outline {
                 _ if e.at.is_empty() => {
                     format!("The {groups} {stands} beside the parts of the program, which an outline of the whole shows.")
                 }
-                _ => format!("The {groups} {stands} in `{}`, which {opens}.", bare(&e.at)),
+                _ if e.at.starts_with(PART) => format!("The {groups} {stands} in the part `{}`, which {opens}.", bare(&e.at)),
+                _ => format!("The {groups} {stands} in `{}`, which {opens}.", e.at),
             }
         });
         without.into_iter().chain(unknown).chain(elsewhere).collect()

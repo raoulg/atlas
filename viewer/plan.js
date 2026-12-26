@@ -4103,7 +4103,7 @@ const idsOf = name => {
   return [];
 };
 // what the page says beside a picture of a name in a grouping that is of no one block
-const unknownSaid = ({id, group, several}) => (several.length ? `\`${id}\`, which the group ${group} names, is the name of ${several.length} of them: ${allOf(several)}.` : `No block, class or function goes by \`${id}\`, which the group ${group} names.`);
+const unknownSaid = ({id, group, several, apart}) => (apart ? `The group ${group} is to stand outside \`${id}\`, which is around nothing it holds, so that changes nothing.` : several.length ? `\`${id}\`, which the group ${group} names, is the name of ${several.length} of them: ${allOf(several)}.` : `No block, class or function goes by \`${id}\`, which the group ${group} names.`);
 const onALine = text => text.trim().split(/\s+/).join(" ");
 // The groups of a view as they are read, each name on one line. `refused`, thrown: why they are none. What has not the form of groups is
 // refused as `Grouping::of` refuses it, in one sentence of the page's own: an address written by hand is the one way it comes here
@@ -4157,6 +4157,9 @@ const placed = given => {
   let T;
   try { T = groupsOf(readGroups(given)); } catch (e) { if (!e.refused) throw e; return {...NO_GROUPS, refused: e.refused}; }
   if (!CUT) return T;
+  // one that is to stand outside a block that is around nothing it holds stands where it would
+  for (const [id, block] of T.outside) if (!codeNamed(id, T.holds).some(code => codeWay(code).slice(1).includes(block))) T.unknown.push({id: block, group: groupName(id), several: [], apart: true});
+  T.unknown.sort((a, b) => byText(a.id, b.id) || byText(a.group, b.group));
   const {holds, moved} = T, codes = [...moved.keys()].sort(byText), was = new Map();
   const above = id => { const all = rowAround(id, holds); return all.slice(Math.min(all.indexOf(T.outside.get(id)) + 1, all.length - (PART_AROUND.size ? 0 : 1))); };
   // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it
@@ -4657,8 +4660,8 @@ const outlineSays = O => {
 const NO_CODE = "Atlas finds no code here: no module, no class and no function.";
 const saysUnder = (O, wide, size) => {
   const wrapped = text => packed(text.split(" "), " ", wide, 4, size, () => " …"), own = O.blocks.size ? outlineSays(O) : [takenHere(O)[0] ?? NO_CODE];
-  // of many names of no one block it says the first, and how many more there are
-  const said = groupsSaid(O), names = GROUPS.unknown.length, most = names > 6 ? 5 : names, groups = [...said.slice(0, most), ...(most < names ? [`and ${names - most} more names of no one block`] : []), ...said.slice(names)];
+  // of many names that say nothing it says the first, and how many more there are
+  const said = groupsSaid(O), names = GROUPS.unknown.length, most = names > 6 ? 5 : names, groups = [...said.slice(0, most), ...(most < names ? [`and ${names - most} more names that say nothing`] : []), ...said.slice(names)];
   const lines = own.some(text => size(text) > Math.max(wide, 900)) ? own.flatMap(wrapped) : packed(own, " · ", wide, 4, size, () => "");
   return [...lines, ...groups.flatMap(wrapped)];
 };

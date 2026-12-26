@@ -1269,7 +1269,8 @@ fn the_page_reads_a_grouping_as_the_engine_does() {
         })
         .collect();
     let answers = drawn(&asked);
-    let beside = ["No block, class or function goes by", " names, is the name of ", "Nothing is left of the group"];
+    let beside =
+        ["No block, class or function goes by", " names, is the name of ", "Nothing is left of the group", " is to stand outside `"];
     let (refused, unknown) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
     let faults: Vec<Vec<String>> = of_each(&asked, |i, (g, views)| {
         let mut out = vec![];

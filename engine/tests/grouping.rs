@@ -652,7 +652,7 @@ fn a_grouping_that_repeats_a_level_is_that_level() {
 }
 
 /// Groups of groups, closed, are what one grouping by the outer groups gives: a quotient of a quotient is the quotient by the
-/// composite. Only what an outer group is said to hold differs, which is what someone wrote.
+/// composite. Only what an outer group is said to hold differs, and what is said of the groups in it, which is what someone wrote.
 #[test]
 fn grouping_twice_is_grouping_by_the_composite() {
     let nested = std::sync::atomic::AtomicUsize::new(0);
@@ -682,7 +682,7 @@ fn grouping_twice_is_grouping_by_the_composite() {
             let told = |blocks: &Blocks| -> Value {
                 let mut o = Outline::of(g, blocks);
                 o.blocks.iter_mut().filter(|b| b.group).for_each(|b| b.holds.clear());
-                without(data(&o), &["next", "elsewhere"])
+                without(data(&o), &["next", "elsewhere", "unknown"])
             };
             // a place that is one group is passed through to what that holds, which is where the two differ
             if a.asked().is_empty() && b.asked().is_empty() {
@@ -1019,7 +1019,8 @@ fn no_line_of_a_group_warns() {
 
 /// No group goes unmentioned: each is a block of the outline, the place it is of or one on the way there, or is named beside the blocks
 /// with where it stands. The name that is given opens that block, of which the group is one; of a group of test code alone it opens the
-/// group; and one is empty exactly where nothing stands in it. The way on and the way to a group are one word to a shell.
+/// group; and one is empty exactly where nothing stands in it. The way on and the way to a group are one word to a shell. A group that is to
+/// stand outside a block that is around nothing it holds is said to.
 #[test]
 fn a_group_that_is_not_drawn_is_named_where_it_stands() {
     // what a shell takes for the word after `before`, as POSIX reads single quotes
@@ -1055,6 +1056,13 @@ fn a_group_that_is_not_drawn_is_named_where_it_stands() {
                 let times = usize::from(shown.contains(name)) + named.iter().filter(|n| **n == name).count();
                 if times != 1 {
                     return wrong(format!("`{name}` is told {times} times"));
+                }
+            }
+            for (group, out) in apart.outside.iter().filter_map(|(group, out)| Some((group, out.as_ref()?))) {
+                let around = apart.names(group).iter().any(|id| apart.code.above(&[id]).contains(&out.as_str()));
+                let said = o.unknown.iter().any(|u| u.apart && u.group == group["group:".len()..] && u.id == *out);
+                if said == around {
+                    return wrong(format!("`{group}` is to stand outside `{out}`, which is around something of it: {around}"));
                 }
             }
             for e in &o.elsewhere {
@@ -1173,6 +1181,16 @@ fn a_group_stands_outside_the_block_it_leaves() {
     let gone = r#"{"groups": [{"name": "Runs", "holds": ["desk"], "outside": "ledger"}]}"#;
     let gone = Outline::of(&post, &grouped(&post, &Grouping::read(gone).expect("a grouping")).top());
     assert!(gone.text(&Look::plain()).contains("No block, class or function goes by `ledger`, which the group Runs names."));
+    // a part and its package go by one name, and which of the two a group stands in is said
+    let ends = common::ends_alike();
+    let stands = |outside: &str| {
+        let text = format!(r#"{{"groups": [{{"name": "Runs", "holds": ["shop.web.page"]{outside}}}]}}"#);
+        let h = grouped(&ends, &Grouping::read(&text).expect("a grouping"));
+        Outline::of(&ends, &h.inside("part:web").expect("a part")).text(&Look::plain())
+    };
+    assert!(stands("").contains("in `shop.web`"), "{}", stands(""));
+    let further = stands(r#", "outside": "shop""#);
+    assert!(further.contains("in the part `shop`") && !further.contains("in `shop`"), "{further}");
 }
 
 /// An outline without the tests is that of the program as if they were not written. The tests of a package stand in the module they test, or

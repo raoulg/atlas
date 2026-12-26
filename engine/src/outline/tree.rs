@@ -55,7 +55,8 @@ pub(crate) fn last_name(id: &str) -> String {
 
 // ---------- where a block stands ----------
 
-/// A name in a grouping that is of no one block: the program has none of it, or `several`.
+/// A name in a grouping that says nothing: it is of no one block, since the program has none of it or `several`, or it is of a block that a
+/// group is to stand outside and that is around nothing it holds.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Unknown {
     pub id: String,
@@ -63,12 +64,18 @@ pub struct Unknown {
     pub group: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub several: Vec<String>,
+    /// The group is to stand outside it, and it is around nothing the group holds.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub apart: bool,
 }
 
 impl Unknown {
     pub(super) fn said(&self) -> String {
-        let Unknown { id, group, several } = self;
+        let Unknown { id, group, several, apart } = self;
         match several.len() {
+            _ if *apart => {
+                format!("The group {group} is to stand outside `{id}`, which is around nothing it holds, so that changes nothing.")
+            }
             0 => format!("No block, class or function goes by `{id}`, which the group {group} names."),
             n => format!("`{id}`, which the group {group} names, is the name of {n} of them: {}.", listed(several)),
         }
@@ -132,7 +139,7 @@ impl Groups {
             };
             let found = find(code).map_err(|why| format!("The group `{name}` cannot hold `{code}`: {why}"))?;
             let [found] = found.as_slice() else {
-                self.unknown.push(Unknown { id: code.clone(), group: name.clone(), several: found });
+                self.unknown.push(Unknown { id: code.clone(), group: name.clone(), several: found, apart: false });
                 continue;
             };
             if let Some(other) = self.moved.insert(found.clone(), id.clone()).filter(|other| *other != id) {
@@ -149,7 +156,7 @@ impl Groups {
             let found = find(block).map_err(|why| format!("The group `{name}` cannot stand outside `{block}`: {why}"))?;
             match found.as_slice() {
                 [one] => drop(self.outside.insert(id.clone(), one.clone())),
-                _ => self.unknown.push(Unknown { id: block.clone(), group: name.clone(), several: found }),
+                _ => self.unknown.push(Unknown { id: block.clone(), group: name.clone(), several: found, apart: false }),
             }
         }
         self.holds.insert(id, holds.into_iter().collect());
@@ -333,7 +340,13 @@ impl<'g> Tree<'g> {
     /// Puts `groups` in the tree, each in the smallest block that holds blocks and that all of its code stands in, or in the next one out
     /// of the block it is said to stand outside; as far as the group it is written in reaches, and else in that group itself. Where the
     /// block stands in a group it is not written in, it stands beside that group. Outside a part it stands in none, where there are `several`.
-    pub(super) fn place(&mut self, groups: Groups, several: bool) {
+    pub(super) fn place(&mut self, mut groups: Groups, several: bool) {
+        let beside = |(group, block): &(&String, &String)| !groups.code(group).iter().any(|code| self.written(code)[1..].contains(block));
+        let said =
+            |(group, block): (&String, &String)| Unknown { id: block.clone(), group: bare(group).into(), several: vec![], apart: true };
+        let apart: Vec<Unknown> = groups.outside.iter().filter(beside).map(said).collect();
+        groups.unknown.extend(apart);
+        groups.unknown.sort();
         let above = |group: &String| -> Vec<String> {
             let ways: Vec<Vec<String>> = groups.code(group).iter().map(|code| self.written(code).split_off(1)).collect();
             let mut all: Vec<String> = ways[0].iter().filter(|up| ways.iter().all(|way| way.contains(up))).cloned().collect();
