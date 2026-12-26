@@ -862,14 +862,12 @@ impl<'a> Eval<'a> {
         None
     }
 
-    /// The values of what a name or attribute is defined as. In a run of the program a name that is bound again is not said: which of
-    /// its values it has there hangs on what runs before.
+    /// The values of what a name or attribute is defined as. In a run of the program a name that the branches of an `if` bind has the
+    /// value of each, and one that is bound again is not said: which of its values it has there hangs on what runs before.
     fn defined(&self, at: At, e: TsNode, depth: u32) -> Option<Vec<Built>> {
         let Target::Here { file, at: offset } = self.def(at.m, e)? else { return None };
-        if self.run.is_some() && is_bound_again(self.by_file.get(&file)?, offset) {
-            return None;
-        }
-        self.follow(at, &file, offset, depth)
+        let bound = if self.run.is_some() { bindings(self.by_file.get(&file)?, offset)? } else { vec![offset] };
+        bound.into_iter().map(|offset| self.follow(at, &file, offset, depth)).reduce(|a, b| Some(union(a?, b?)))?
     }
 
     /// What the definition whose name is written at `offset` in `file` holds: an assignment's
@@ -1281,16 +1279,20 @@ fn captured<'t>(e: TsNode<'t>, name: &str, src: &[u8]) -> Option<TsNode<'t>> {
     None
 }
 
-/// Whether the function or module that binds the name written at `offset` in `m` assigns to that name at another place.
-fn is_bound_again(m: &Module, offset: usize) -> bool {
+/// Where the function or module that binds the name written at `offset` in `m` binds it: there, and in each other branch of an `if`;
+/// none where it does so again in another way, after it or before it.
+fn bindings(m: &Module, offset: usize) -> Option<Vec<usize>> {
     const BINDS: &[&str] = &["assignment", "augmented_assignment", "for_statement"];
     let root = m.tree.root_node();
-    root.descendant_for_byte_range(offset, offset).is_some_and(|own| {
-        let is_left = |p: TsNode, n: &TsNode| p.child_by_field_name("left").is_some_and(|left| left.id() == n.id());
-        let is_bound = |n: &TsNode| n.parent().is_some_and(|p| BINDS.contains(&p.kind()) && is_left(p, n));
-        let is_other = |n: &TsNode| n.start_byte() != offset && text(*n, &m.src) == text(own, &m.src);
-        walk(enclosing_def(own).unwrap_or(root), &["identifier"]).iter().any(|n| is_other(n) && is_bound(n))
-    })
+    let own = root.descendant_for_byte_range(offset, offset)?;
+    let is_left = |p: TsNode, n: &TsNode| p.child_by_field_name("left").is_some_and(|left| left.id() == n.id());
+    let is_bound = |n: &TsNode| n.start_byte() == offset || n.parent().is_some_and(|p| BINDS.contains(&p.kind()) && is_left(p, n));
+    let is_same = |n: &TsNode| text(*n, &m.src) == text(own, &m.src) && is_bound(n);
+    let bound: Vec<usize> =
+        walk(enclosing_def(own).unwrap_or(root), &["identifier"]).iter().filter(|n| is_same(n)).map(|n| n.start_byte()).collect();
+    // of two bindings the smallest piece of code with both is an `if` where they stand in branches of it
+    let is_apart = |a: usize, b: usize| root.descendant_for_byte_range(a, b).is_some_and(|both| both.kind() == "if_statement");
+    bound.windows(2).all(|pair| is_apart(pair[0], pair[1])).then_some(bound)
 }
 
 /// The id the graph knows a function by: its module, the classes around it, its name. A

@@ -2064,6 +2064,15 @@ def main() -> None:
         ] {
             assert_eq!(program(&format!("{own}{again}{TOOLS}")), found(&[]), "{again}");
         }
+        // the name is one folder or another, by which branch is taken: each is a place, and of two that hold the module neither answers
+        let either = |then: &str, other: &str| {
+            let folder = |d: &str| format!("    ROOT = Path(__file__).resolve().parents[1] / \"{d}\"\n");
+            format!("if len(sys.argv) > 3:\n{}else:\n{}sys.path.append(str(ROOT))\n", folder(then), folder(other))
+        };
+        assert_eq!(program(&either("tools", "a")), found(&["tools"]));
+        assert_eq!(program(&either("a", "tools")), found(&["tools"]));
+        assert_eq!(program(&either("tools", "other")), found(&[]));
+        assert_eq!(program(&either("a", "one").replace("sys.path", "ROOT = ROOT / \"tools\"\nsys.path")), found(&[]));
         let each = |folders: &str| format!("for d in [{folders}]:\n    sys.path.append(str(Path(__file__).resolve().parents[1] / d))\n");
         assert_eq!(program(&each("\"a\", \"b\", \"tools\"")), found(&["tools"]));
         for line in [
