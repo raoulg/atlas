@@ -2442,8 +2442,9 @@ there is out of the block it stood in. Which places there are to go to is what t
 place in it.
 
 *In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and
-else as near to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and a
-group that is gone is in focus by what it held. What a step moved out of the picture is said in words, with where it stands.
+else as near to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and
+so is a group of which all went into it; any other group that is gone is in focus by what it held. What a step moved out of the picture is
+said in words, with where it stands.
 
 *Taken back.* A step leads from one view to another. Taken back, what is different between the two is made as it was, and what was changed
 in the view since is left as it is: a block opened since stays open. So a step and its undo give back the view there was, and the steps

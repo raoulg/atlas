@@ -4388,13 +4388,13 @@ const groupOffers = ids => {
   ].filter(offer => !offer.step.why);
 };
 // Takes the step `step` on the view. What is looked at stays in the picture: of several blocks in focus those that go into a group are there by
-// that group, and a group that is gone is there by what it held
+// that group, and so is a group of which all went into it; any other that is gone is there by what it held
 const followStep = ({groups, moved, to = null, called = []}) => {
   const held = GROUPS.holds, asked = [...V.focus].map(name => [name, blockAsked(name)]);
   V.groups = groups;
   regroup(groups);
   const as = id => (id === called[0] ? called[1] : id), gone = id => held.has(id) && !GROUPS.holds.has(as(id)), left = id => (gone(id) ? held.get(id).flatMap(left) : [as(id)]);
-  V.focus = new Set(asked.flatMap(([name, id]) => (to && asked.length > 1 && moved.includes(id) ? [to] : isGroup(id) ? left(id).map(askedAs) : [name])));
+  V.focus = new Set(asked.flatMap(([name, id]) => (to && (gone(id) || (asked.length > 1 && moved.includes(id))) ? [to] : isGroup(id) ? left(id).map(askedAs) : [name])));
   V.open.units = new Set([...V.open.units].filter(id => !gone(id)).map(as));
 };
 // The steps taken and those taken back, the last at the end, each with the view it was taken on (`from`) and the one it gave (`gave`). What

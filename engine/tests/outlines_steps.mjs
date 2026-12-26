@@ -89,8 +89,6 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (!step.why) { M.keepStep(() => M.followStep(step), step); if (M.turnStep("undone", "taken")) say("back", `${name}: after a new step there is one to take again`); }
     }
   }
-  // A group of the first two blocks in a block that is opened: taken out by its button, dropped on the ground around that block, or written so
-  // by hand, it stands beside the block; and by the button back, or dropped on the block, it stands in it as it did
   // A look of an agent is a step where it changes the groups: taken back, the page is where it was, or stays where the reader went since
   M.takeView({outline: true, groups: null});
   Object.assign(M.STEPS, {taken: [], undone: []});
@@ -103,6 +101,18 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
   const looked = M.turnStep("taken", "undone"), backTo = (since, part) => { M.takeView({...looks[1], ...since}); M.takeView(M.viewWith(M.viewData(), looked)); if (!same([V.part, M.viewData().groups], [part, looks[0].groups])) say("back", `${name}: a look taken back gives ${JSON.stringify(M.viewData())}`); };
   backTo({}, "one");
   backTo({part: "a third"}, "a third");
+  // A group that is looked at and goes whole into another is looked at by that one, whether it is dropped on it or all it holds is put in
+  M.takeView({outline: true, groups: null});
+  const [a, b, other] = M.outlinePlace().blocks;
+  if (other) for (const step of [() => M.intoGroup([a, b], "group:Other"), () => M.droppedOn([a, b], "group:Other")]) {
+    M.takeView({outline: true, focus: ["group:Mine"], groups: [{name: "Mine", holds: [a, b]}, {name: "Other", holds: [other]}]});
+    if (M.placed(V.groups).refused) break;
+    const s = step();
+    if (!s.why) M.followStep(s);
+    if (s.why || !same([...V.focus], ["group:Other"])) say("seen", `${name}: all of the group that is looked at goes into Other, and what is looked at is ${[...V.focus]}: ${s.why || ""}`);
+  }
+  // A group of the first two blocks in a block that is opened: taken out by its button, dropped on the ground around that block, or written so
+  // by hand, it stands beside the block; and by the button back, or dropped on the block, it stands in it as it did
   M.takeView({outline: true});
   for (const [block, held] of Object.entries(CUT.inside).filter(([id, held]) => id !== `part:${data.root}` && held.filter(k => k !== id).length > 1).slice(0, 6)) {
     const two = held.filter(k => k !== block).slice(0, 2), id = "group:Runs", start = {outline: true, groups: [{name: "Runs", holds: two}]};
