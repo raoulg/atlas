@@ -7,7 +7,7 @@ import fs from "node:fs";
 import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, plan, turned, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -301,6 +301,11 @@ function grouping(M, name, view, two) {
     if (!same(more, [...flowchart, other].sort()) || !same(blocks(), flowchart)) say("groups", `${at}: with ${other} its flowchart is of ${more}, and without it again of ${blocks()} for ${flowchart}`);
   }
   V.focus = new Set(written.focus);
+  // and a package around some of that code takes its place, as it does where the code is in focus by its own names
+  const up = CUT.pieces.length < 400 && Object.keys(M.UNITS.kids).find(u => flowchart.some(b => M.idStandsIn(b.replace(/^(cls|fam):/, ""), u)) && !flowchart.includes(u));
+  const put = names => { V.focus = new Set(names); M.plan(); M.putInFocus(up); return blocks(); };
+  if (up && !same(put(written.focus), put(focus))) say("groups", `${at}: with ${up} around some of ${flowchart} its flowchart is of ${put(written.focus)}, and that of ${focus} of ${put(focus)}`);
+  V.focus = new Set(written.focus);
   const [first, ...others] = focusNames();
   if (others.length) { M.letGo(first); if (!same(focusNames().sort(), others.sort())) say("groups", `${at}: let go of ${first} its flowchart is of ${focusNames()}`); }
   V.focus = new Set(written.focus);
@@ -495,6 +500,17 @@ function called({CUT, blockNames, blocksCalled, blockFrom, blockAround, askedAs,
   const M = new Function("D", "window", model)(JSON.parse(fs.readFileSync(askedJson, "utf8"))[0].data, {});
   let seed = 7;
   const any = (from, to) => { seed = (seed * 48271) % 2147483647; return from + seed / 2147483647 * (to - from); };
+  // a link of a cycle runs from the one block down and up to the other, straight or in right angles, and never back the way it came,
+  // wherever the two blocks stand beside the point it turns at, whose two ends stand some way apart
+  for (let i = 0; i < 2000; i++) {
+    const turn = any(0, 1000), apart = any(-40, 40), leg = t => { const y = any(0, 100), a = any(-400, 1400), lane = any(200, 300); return i % 3 && any(0, 3) < 1 ? [{x: t, y}, {x: t, y: 400}] : [{x: a, y}, {x: a, y: lane}, {x: t, y: lane}, {x: t, y: 400}]; };
+    const out = leg(turn), into = leg(turn + apart);
+    if (out.length === 2 && into.length === 2) continue;
+    for (const high of [true, false]) {
+      const pts = M.turned(out, into, high), step = n => [pts[n + 1].x - pts[n].x, pts[n + 1].y - pts[n].y], turns = pts.slice(2).map((_, n) => [step(n), step(n + 1)]);
+      if (!same([pts[0], pts.at(-1)], [out[0], into[0]]) || pts.slice(1).some((_, n) => Math.min(...step(n).map(Math.abs)) > .5) || turns.some(([[ax, ay], [bx, by]]) => (Math.abs(ay) + Math.abs(by) < 1 && ax * bx < 0) || (Math.abs(ax) + Math.abs(bx) < 1 && ay * by < 0))) say("curve", `from ${JSON.stringify(out)} and ${JSON.stringify(into)} the line runs ${JSON.stringify(pts)}`);
+    }
+  }
   // what groups took from a block, in the room of a card: the names and the groups are each there or counted, and the first group stands in
   // full, on one line or on the two that a longer name of several words takes
   for (let i = 0; i < 4000; i++) {

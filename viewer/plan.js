@@ -4752,8 +4752,14 @@ const columnsLaid = (O, size) => {
   P.stands.set("", {rows: [order], grid: null});
   return {...P, w, h, root: {id: "root", children: order.map(id => ({id})), edges: [...P.links].map(([id, {a, b}]) => ({id, sources: [a], targets: [b]}))}};
 };
-// the points of a line, each once
-const sharp = pts => pts.filter((q, i) => !i || Math.hypot(q.x - pts[i - 1].x, q.y - pts[i - 1].y) > .5);
+// the points of a line, each once, and none it goes to and comes straight back from: the two ends at a turn stand some way apart
+const sharp = pts => pts.reduce((out, q) => {
+  const near = (a, b) => Math.abs(a - b) <= .5, back = ([p, m]) => (near(p.y, m.y) && near(m.y, q.y) && (m.x - p.x) * (q.x - m.x) < 0) || (near(p.x, m.x) && near(m.x, q.x) && (m.y - p.y) * (q.y - m.y) < 0);
+  while (out.length > 1 && back(out.slice(-2))) out.pop();
+  const last = out.at(-1);
+  if (!last || !near(last.x, q.x) || !near(last.y, q.y)) out.push(q);
+  return out;
+}, []);
 // A link of a cycle, from the run down out of the one block and the run down out of the other. Where words stand at the turn it runs
 // over them. Where none do it turns as soon as it is below both blocks, and goes from the one to the other without the way to a
 // turning point that lies beside them both: the lane of the one farther from that point runs past the other. A block right above

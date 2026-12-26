@@ -792,11 +792,12 @@ fn the_rows_of_an_outline_keep_the_order_in_every_window() {
     held(&["rows"]);
 }
 
-/// A line of more uses is thicker, on one scale for a place whatever is opened in it; a card stands in the window, beside the
+/// A line of more uses is thicker, on one scale for a place whatever is opened in it, and a link of a cycle never runs back the way it
+/// came; a card stands in the window, beside the
 /// picture where there is room; and a page with a block opened stands where the names can be read and that block is whole.
 #[test]
 fn the_measures_of_an_outline_follow_from_what_they_stand_for() {
-    held(&["width", "card", "stand"]);
+    held(&["width", "curve", "card", "stand"]);
 }
 
 /// A view has its groups (mathematics.md, "An outline as a picture", groups): its address is read back as it and gives the same picture,
@@ -859,6 +860,10 @@ fn several_blocks_are_the_outline_the_engine_has_of_them() {
         let parts: Vec<String> = parts(g).into_iter().map(|part| format!("part:{part}")).collect();
         of.retain(|_| parts.len() < 5);
         of.extend((2..5).contains(&parts.len()).then(|| json!([{"name": "Parts", "holds": parts[1..]}])));
+        // and with the package a part has its name from in a group of its own, which leaves the part that name and the group
+        let named =
+            Cut::of(g).parts.into_iter().find_map(|(part, holds)| holds.into_iter().find(|id| part.strip_prefix("part:") == Some(id)));
+        of.extend(named.filter(|_| parts.len() < 5).map(|id| json!([{"name": "Held", "holds": [id]}])));
     }
     let asked: Vec<(&Graph, Vec<Value>)> = programs
         .iter()
@@ -907,7 +912,9 @@ fn beside_one_another(g: &Graph, view: &Value, held: &Vec<String>) -> Vec<Value>
     // a part goes by the name one of its packages may have
     if held.iter().all(|id| id.starts_with("part:")) {
         let of = Cut::of(g).parts.into_iter().filter(|(part, _)| held.iter().take(6).any(|id| id == part));
-        sets.extend(of.filter_map(|(part, holds)| Some((vec![part.clone(), holds.into_iter().next()?], vec![part]))));
+        let named =
+            |part: &str, holds: Vec<String>| holds.iter().find(|id| part.strip_prefix("part:") == Some(id)).or(holds.first()).cloned();
+        sets.extend(of.filter_map(|(part, holds)| Some((vec![part.clone(), named(&part, holds)?], vec![part]))));
     }
     let named = |id: &String| {
         let class = g.node(id).is_some_and(|n| n.kind == NodeKind::Class);
@@ -1322,12 +1329,10 @@ fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
             |(i, (own, writes))| json!({"name": format!("Apart {i}"), "holds": [writes, {"name": format!("Alone {i}"), "holds": [own]}]});
         let alone: Vec<Value> = own.enumerate().map(alone).collect();
         of.extend((!alone.is_empty()).then(|| json!(alone)));
-        // and a group by the whole name of a function shown with another of its last name, which stand in one group beside it
+        // and a group by the whole name of a block shown with another of its last name, which stand in one group beside it
         let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_string();
-        let (short, long): (Vec<String>, Vec<String>) = ids(g)
-            .into_iter()
-            .filter(|id| g.node(id).is_some_and(|n| n.kind != NodeKind::Module))
-            .partition(|id| id.matches('.').count() == 1);
+        let named = |id: &String| id.contains('.') && !id.ends_with('$') && !id.starts_with("part:");
+        let (short, long): (Vec<String>, Vec<String>) = ids(g).into_iter().filter(named).partition(|id| id.matches('.').count() == 1);
         let twins = short
             .iter()
             .find_map(|a| Some((a, long.iter().find(|b| last(b) == last(a) && !b.starts_with(&a[..a.len() - last(a).len()]))?)));
