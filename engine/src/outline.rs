@@ -1399,11 +1399,19 @@ impl<'g> Hierarchy<'g> {
     /// child: a package beside its tests, a module of functions.
     fn through(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
         let (mut at, mut asked, mut passed, mut held) = (of.to_string(), "", vec![], held);
-        while let Some(id) = Some(held.as_slice()).filter(|held| held.len() == 1 && !tests).and_then(|held| self.id(&held[0])) {
-            let mut inner = self.opened(&id);
+        let inside = |id: &str| {
+            let mut inner = self.opened(id);
             inner.retain(|b| b.holds.iter().any(|id| self.counts(id, tests)));
-            // a module of neither classes nor functions is its own code
-            if inner.is_empty() || matches!(inner.as_slice(), [own] if own.name.trim_end_matches('$') == id.trim_end_matches('$')) {
+            inner
+        };
+        // the own code of `id` alone is `id`: a module of neither classes nor functions, or a package of which no more counts
+        let own = |inner: &[Block], id: &str| match inner {
+            [own] => own.holds[0].trim_end_matches('$') == id.trim_end_matches('$'),
+            _ => inner.is_empty(),
+        };
+        while let Some(id) = Some(held.as_slice()).filter(|held| held.len() == 1 && !tests).and_then(|held| self.id(&held[0])) {
+            let inner = inside(&id);
+            if own(&inner, &id) && inner.first().is_none_or(|b| own(&inside(&b.holds[0]), &id)) {
                 break;
             }
             asked = if of.is_empty() { &self.g.root } else { bare(of) };
@@ -1674,8 +1682,8 @@ impl<'g> Hierarchy<'g> {
         let goes_by = |id: &str| id == name || id.ends_with(&ends);
         let code = self.g.own_code(true);
         let held: Vec<&Node> = code.values().copied().filter(|n| n.kind != NodeKind::Module && goes_by(&n.id)).collect();
-        // a sum written in place is a class the module does not define
-        let moves = held.iter().filter(|n| above(&n.id) == Some(&n.module)).map(|n| n.id.clone()).collect();
+        // the blocks of a module, by whatever name it has them (`app.GET /notes`): a sum written in place is a class no module defines
+        let moves = held.iter().filter(|n| self.tree.within(&n.id, &n.module) == [n.id.as_str()]).map(|n| n.id.clone()).collect();
         let moves = self.outermost_of(own_first(moves, |id| self.tree.is_test(code[id])));
         // a constant or an alias is no piece of the graph, which has it by what imports it, what sets it and what a function changes
         let imported =

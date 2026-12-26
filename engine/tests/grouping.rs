@@ -135,7 +135,7 @@ fn graphs() -> &'static [(String, Graph)] {
     static READ: OnceLock<Vec<(String, Graph)>> = OnceLock::new();
     READ.get_or_init(|| {
         let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs");
-        let dirs = common::programs(&["outline", "parts", "layers", "folders"].map(|d| pairs.join(d)));
+        let dirs = common::programs(&["outline", "parts", "layers", "folders", "methods"].map(|d| pairs.join(d)));
         let read = |dir: PathBuf| {
             let g = analyze_repo(&[dir.clone()], &Options::default()).unwrap_or_else(|e| panic!("reads {}: {e}", dir.display()));
             (dir.strip_prefix(&pairs).unwrap_or(&dir).to_string_lossy().replace('\\', "/"), g)
@@ -1050,17 +1050,20 @@ fn one(name: &str, holds: &[&str]) -> Grouping {
     Grouping { groups: vec![Group { name: name.into(), holds: holds.iter().map(|id| Held::Code(id.to_string())).collect() }] }
 }
 
-/// What an outline gives an id of, a group can hold by that id: each block of each level, and of the names of an interface each class,
-/// each function and each module. A method and a constant stay with what holds them, and are refused with its name.
+/// What an outline gives an id of, a group can hold by that id: each block of each level and of each module opened, and of the names of an
+/// interface each class, each function and each module. A method and a constant stay with what holds them, and are refused with its name.
 #[test]
 fn an_id_an_outline_gives_is_one_a_group_can_hold() {
     let (mut held, mut stays) = (0, 0);
     for (name, g) in graphs() {
         let h = Hierarchy::of(g);
         let mut ids: BTreeMap<String, bool> = BTreeMap::new();
-        for level in h.levels() {
+        let levels = h.levels();
+        let opened = levels.iter().flat_map(|l| l.blocks()).filter_map(|b| h.inside(&b.holds[0]).ok());
+        // of code that is no test's, as the levels are
+        for level in opened.filter(|inside| !inside.tests()).chain(h.levels()) {
             let o = Outline::of(g, &level);
-            for b in &o.blocks {
+            for b in o.blocks.iter().filter(|b| !b.rest) {
                 ids.extend(b.holds.iter().map(|id| (id.clone(), true)));
                 let moves = |n: &atlas_engine::outline::Name| !matches!(n.kind, None | Some(NodeKind::Method));
                 ids.extend(b.interface.iter().map(|n| (n.id.clone(), moves(n))));
