@@ -74,6 +74,11 @@ impl Blocks {
         &self.asked
     }
 
+    /// The way in, by ids: the place that was asked of, and each block that was passed through to the one these blocks stand in, the last.
+    pub fn way_in(&self) -> impl Iterator<Item = &str> {
+        self.passed.iter().chain([&self.of]).map(String::as_str)
+    }
+
     /// The blocks, but for the rest of the program.
     pub fn blocks(&self) -> &[Block] {
         &self.blocks

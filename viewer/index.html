@@ -2265,7 +2265,7 @@ const outlineTitle = O => {
   const {asked, beside, through} = O.place;
   if (beside) return inLine(O.frames.get("")).map(k => OUTLINE.cards.get(k).title).join(" · ");
   const said = id => groupSaid(id, lastBlock(id));
-  if (asked) return [asked.map(said).join(", "), ...through.slice(1).map(said)].join(" › ");
+  if (asked) return [asked.map(said).join(", "), ...through.slice(asked.length === 1 ? 1 : 0).map(said)].join(" › ");
   return [D.root, ...through.filter(id => lastBlock(id) !== D.root).map(said)].join(" › ");
 };
 const lastBlock = id => cutTo(lastName(id), CARD.max, t => textSize("title", t));

@@ -2070,7 +2070,8 @@ and `shop.web` are the outermost blocks. Asked for by its name it is one block, 
 of a part beside other parts is that part, and one that holds a single block is that block.
 
 A quotient to one block has no lines and says nothing of the program, so a place that holds one block alone, that is no test
-code, is passed through to the first place in it that holds several, and where none does to the last there is. So the outline of a
+code, is passed through to the first place in it that holds several, and where none does to the last there is. A part that holds one
+block is that block, on the way in too. So the outline of a
 script that is one module is of the functions in it.
 
 Test code is in an outline where a reader asks for it, or where what is asked for holds nothing else. A block in which test code alone does

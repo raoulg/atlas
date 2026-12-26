@@ -56,7 +56,8 @@ const laysOut = async ({name, data, views}) => {
   // the blocks `ids` beside one another: the columns are the same in whatever order they are asked for, and one that opens keeps its
   // place in the row and leaves every other as wide as it was; every one of them opened, and what stands in them
   const columns = async (several, groups) => {
-    const ids = [...new Set(several)];
+    // two that hold the same code are one, a part and the one block in it
+    const ids = [...new Map(several.map(id => [M.codeOf(id).join(), id])).values()];
     if (ids.length < 2) return;
     beside++;
     const view = {focus: ids.map(M.askedAs), beside: true, groups}, closed = await draw(view, []), opens = P => [...P.O.blocks.values()].filter(b => b.opens).map(b => b.id);

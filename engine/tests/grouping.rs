@@ -18,7 +18,6 @@ use atlas_engine::{analyze, EdgeKind, Graph, Node, NodeKind, Options};
 
 use proptest::prelude::*;
 use proptest::sample::Index;
-use proptest::test_runner::{Config, TestRunner};
 use serde_json::{json, Value};
 
 mod common;
@@ -403,15 +402,15 @@ fn drawn() -> impl Strategy<Value = Drawn> {
     (any::<Index>(), names, within).prop_map(|(program, names, within)| Drawn { program, names, within })
 }
 
-/// Asks `law` of `cases` programs with a grouping drawn on each.
-fn on_drawn_groupings(cases: u32, law: impl Fn(&Graph, &Grouping) -> Result<(), String>) {
-    let mut runner = TestRunner::new(Config { cases, failure_persistence: None, ..Config::default() });
+/// Asks `law` of `cases` programs with a grouping drawn on each, the same ones for each law.
+fn on_drawn_groupings(cases: usize, law: impl Fn(&Graph, &Grouping) -> Result<(), String>) {
+    let mut runner = common::draws(cases * common::times(), "a grouping");
     let asked = runner.run(&drawn(), |drawn| {
         let (name, g) = drawn.graph();
         let Some(grouping) = drawn.grouping() else { return Ok(()) };
         law(g, &grouping).map_err(|why| TestCaseError::fail(format!("{name}, {grouping:?}: {why}")))
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
 }
 
 fn grouped<'g>(g: &'g Graph, grouping: &Grouping) -> Hierarchy<'g> {
@@ -676,7 +675,7 @@ fn grouping_twice_is_grouping_by_the_composite() {
 fn outside_the_block_a_group_stands_in_nothing_changes() {
     let met = std::sync::atomic::AtomicUsize::new(0);
     let draw = (any::<Index>(), any::<Index>(), prop::collection::vec(any::<Index>(), 1..5));
-    let mut runner = TestRunner::new(Config { cases: 300, failure_persistence: None, ..Config::default() });
+    let mut runner = common::draws(300 * common::times(), "a group in a block");
     let asked = runner.run(&draw, |(program, around, names)| {
         let (name, g) = program.get(graphs());
         let ids = nameable(g);
@@ -708,7 +707,7 @@ fn outside_the_block_a_group_stands_in_nothing_changes() {
         }
         Ok(())
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
     assert!(met.into_inner() > 100, "there are places outside the block");
 }
 
@@ -717,7 +716,7 @@ fn outside_the_block_a_group_stands_in_nothing_changes() {
 #[test]
 fn an_opened_group_shows_its_blocks_as_they_are() {
     let met = std::sync::atomic::AtomicUsize::new(0);
-    let mut runner = TestRunner::new(Config { cases: 300, failure_persistence: None, ..Config::default() });
+    let mut runner = common::draws(300 * common::times(), "a group of several blocks");
     let draw = (any::<Index>(), prop::collection::vec(any::<Index>(), 2..6));
     let asked = runner.run(&draw, |(program, names)| {
         let (name, g) = program.get(graphs());
@@ -755,7 +754,7 @@ fn an_opened_group_shows_its_blocks_as_they_are() {
         prop_assert!(is.1 == was.1 && was.0.is_subset(&is.0), "{name}, {holds:?}: opened {is:?}, alone {was:?}");
         Ok(())
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
     assert!(met.into_inner() > 40, "groups of several blocks are opened");
 }
 
@@ -1594,7 +1593,7 @@ fn follows(o: &Outline) -> Value {
 /// interfaces, openness, entries, touches and order.
 fn a_proposal_is_what_the_code_that_carries_it_out_is(language: &str) {
     let (moved, crossed) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
-    let mut runner = TestRunner::new(Config { cases: 48, failure_persistence: None, ..Config::default() });
+    let mut runner = common::draws(48 * common::times(), "a proposal");
     let asked = runner.run(&sketch(), |sketch| {
         let (was, is) = sketch.places();
         if was == is {
@@ -1615,7 +1614,7 @@ fn a_proposal_is_what_the_code_that_carries_it_out_is(language: &str) {
         }
         Ok(())
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
     let (moved, crossed) = (moved.into_inner(), crossed.into_inner());
     assert!(moved > 20 && crossed > 3, "definitions move, also between packages: {moved}, {crossed}");
 }

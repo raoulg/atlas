@@ -23,6 +23,8 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
     const one = ({doc, interface: names, open, entries, touches, rest, packages, group, called, without}) => ({doc, group, called, without, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest, packages: packages || []});
     return {
       tests, place: place.blocks, beside: place.beside,
+      // the blocks passed through on the way in, after the one that is asked for
+      through: place.through.slice(place.asked?.length === 1 ? 1 : 0),
       // the blocks the flowchart of the same view is of
       flowchart: [...M.focusBlocks()].sort(),
       blocks: Object.fromEntries([...blocks].map(([k, b]) => [said(k), one(b)])),
@@ -31,7 +33,7 @@ const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views
       groups: M.groupsSaid(O), away: M.groupsAway(O),
       lines: lines.map(drawn),
       frames: [...frames.values()].map(F => ({
-        of: F.id || "", without: F.without,
+        of: F.id || "", without: F.without, through: F.through.slice(1),
         names: Object.fromEntries(F.held.map(k => [said(k), F.names.get((blocks.get(k) || frames.get(k)).id)])),
         lines: F.lines.map(drawn),
         layers: F.layers.map(l => l.map(said)),

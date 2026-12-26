@@ -3656,6 +3656,8 @@ const blockStepOf = id => (bareId(id) !== id ? id : ({class: "cls:", function: "
 const functionOf = b => { const n = byId.get(b.id); return n?.kind === "function" ? n : null; };
 const outlineOpen = id => { const [open, k] = openSet(id); return open.has(k); };
 const codeOf = id => CUT.parts[id] || [id];
+// a block, as which it is passed through: a part that holds one block is that block (`Hierarchy::id`)
+const itself = id => (codeOf(id).length === 1 ? codeOf(id)[0] : id);
 // What is drawn is a function of the view and the data: the outline where the view asks for it and the page has the cut of one
 // reading, else the flowchart, of the same place. The view goes on asking, so the outline is back with the page of one reading
 const drawnAs = () => (V.outline && CUT ? "outline" : "plaat");
@@ -3743,10 +3745,12 @@ const closeOutline = id => {
 // what is open in the block `id` stays open, and no other block does
 const keepOpenIn = id => { for (const open of [...V.open.units]) if (!codeOf(id).some(h => standsAt(open).includes(h))) V.open.units.delete(open); };
 // the blocks among `ids` that count: those with code of the program, and with test code where it is asked for. A level of one block
-// that is no test code is passed through: `through` names the blocks on the way
+// that is no test code is passed through: `through` names the blocks on the way, a part that holds one block as that block, whose level is
+// the part's where the cut has none by its name
 const outlineLevel = (ids, tests, apart = [], through = []) => {
   const code = ids.filter(id => !CUT.bare.has(id)), alone = code.every(id => CUT.tests.has(id)), all = tests || alone, held = code.filter(id => all || !CUT.tests.has(id));
-  return (held.length === 1 && !alone && !through.includes(held[0]) && insideOf(held[0], tests, apart, [...through, held[0]])) || {blocks: held, tests: all, through};
+  const one = held.length === 1 && !alone && itself(held[0]);
+  return (one && !through.includes(one) && insideOf(CUT.inside[one] ? one : held[0], tests, apart, [...through, one])) || {blocks: held, tests: all, through};
 };
 // whether the block `k` stands in the block `b` and is not it
 const standsWithin = (k, b) => k !== b && codeOf(b).some(h => standsAt(k).includes(h));
@@ -3760,9 +3764,9 @@ const blocksWithin = (b, among) => (CUT.parts[b] ? among.filter(o => !CUT.parts[
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
 // is the block's own code alone, and in a block that is none
 const insideOf = (id, tests, apart = [], through = [id]) => {
-  const beside = apart.filter(b => standsWithin(b, id));
+  const beside = apart.filter(b => standsWithin(b, id)), one = itself(id);
   const level = CUT.inside[id] && !CUT.bare.has(id) && outlineLevel(CUT.inside[id].flatMap(k => leftOf(k, beside)), tests, apart, through);
-  return level?.blocks?.length && !(level.blocks.length === 1 && level.through.at(-1) === id && [id, `${id}$`].includes(level.blocks[0])) ? level : null;
+  return level?.blocks?.length && !(level.blocks.length === 1 && level.through.at(-1) === one && [one, `${one}$`].includes(level.blocks[0])) ? level : null;
 };
 // what stands in a block beside the block itself, and the outermost blocks of the code: those of every part. They are the
 // blocks of the uses, so a package's own module is one where a use ends in it, though the flowchart draws no box for it
@@ -3825,12 +3829,10 @@ const saysBeside = () => V.beside && V.focus.size > 1;
 const outlinePlace = () => {
   const named = blocksInFocus(), row = saysBeside() && named.length > 1;
   const asked = named.length ? named : CUT.parts[`part:${V.part}`] ? [`part:${V.part}`] : null;
-  const levelOf = tests => (asked?.length === 1 && insideOf(asked[0], tests)) || (asked ? {...outlineLevel(asked, tests || (row && asked.some(b => CUT.tests.has(b)))), through: []} : outlineLevel(CUT.top, tests));
+  const levelOf = tests => (asked?.length === 1 && insideOf(asked[0], tests)) || outlineLevel(asked || CUT.top, tests || (row && asked.some(b => CUT.tests.has(b))));
   const level = levelOf(V.tests), beside = row && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
   return {...level, asked, beside, brought: levelOf(false).tests, rest: outsideOf(level.blocks, level.tests)};
 };
-// the block whose inside a place shows, the last it passed through; a part that is the one block in it is that block
-const openedAt = place => place.through.findLast(id => codeOf(id).join() !== place.blocks.join());
 // of several blocks beside one another those that open, and those of them that are closed
 const columnsThatOpen = () => {
   const {beside, blocks, tests} = outlinePlace(), opens = beside ? blocks.filter(b => insideOf(b, tests, blocks)) : [];
@@ -3933,7 +3935,7 @@ const outlineOf = () => {
   const insideShown = F => F.through.at(-1) ?? (one ? place.asked[0] : null), isIn = b => b.id?.endsWith("$") && b.id === insideShown(frames.get(b.parent));
   for (const b of all) Object.assign(b, {group: isGroup(b.id), called: (GROUPS.holds.get(b.id) || []).map(id => calledAt(id, b.id)), without: b.rest || isIn(b) ? [] : lacks(b.holds.length === 1 ? b.holds[0] : b.id)});
   // so does an opened block, and the place, but for what is opened there or stands in a block of it, as in a folder
-  const of = openedAt(place), shown = place.blocks.flatMap(codeOf);
+  const of = place.through.at(-1), shown = place.blocks.flatMap(codeOf);
   for (const F of frames.values()) F.without = F.key ? lacks(F.id) : one ? lacks(place.asked[0]).filter(({id}) => !(of && standsAt(of).includes(id)) && !standsAt(id).some(up => shown.includes(up))) : [];
   for (const b of all) Object.assign(b, {doc: docOf(b), runs: new Set(), functions: 0, entries: [], touches: new Map()});
   CUT.pieces.forEach((p, i) => {
@@ -4196,7 +4198,8 @@ const regroup = given => {
     for (const at of new Set([...was.keys(), ...moved.keys(), ...groups.map(id => moved.get(id))])) {
       if (!at || isGroup(at) || (!CODE.inside[at] && (/^part:|\$$/.test(at) || kindIs(at, "class", "function")))) continue;
       const held = level(at, writtenIn(at));
-      if (CODE.inside[at] || held.join() !== `${at}$`) cut.inside[at] = held;
+      // but for one of which nothing is left but its own code, which holds nothing else either
+      if (CODE.inside[at] || CODE.inside[`${at}$`] || held.join() !== `${at}$`) cut.inside[at] = held;
     }
     for (const id of groups) cut.inside[id] = level(id, holds.get(id).filter(held => !isGroup(held)));
     cut.top = level(PART_AROUND.size ? "" : partAround(""), CODE.top);
@@ -4396,7 +4399,7 @@ const takenHere = O => [...O.frames.values()].flatMap(F => {
 // The groups that are not in the picture, each with the block it stands in and why (`Hierarchy::elsewhere`): nothing is left of it, it
 // holds one block alone, which is opened in its place, it stands in another block, or it holds test code alone and the outline none
 const groupsAway = O => {
-  const {through} = O.place, drawn = new Set([...O.blocks.values(), ...O.frames.values()].map(b => b.id).concat(openedAt(O.place))), {gone, holds, empty} = GROUPS;
+  const {through} = O.place, drawn = new Set([...O.blocks.values(), ...O.frames.values()].map(b => b.id).concat(through.at(-1))), {gone, holds, empty} = GROUPS;
   const away = [...holds.keys()].sort(byText).filter(id => !drawn.has(id)).map(id => {
     const at = standsAt(id)[1] ?? "", why = gone.has(id) || gone.has(at) ? "empty" : through.includes(id) ? "opened" : !O.tests && (CUT.tests.has(id) || CUT.bare.has(id)) ? "test" : "there";
     return {id, name: groupName(id), at, why};
@@ -4405,7 +4408,7 @@ const groupsAway = O => {
 };
 // the groups of the view, those of nothing the program has last, each with why it is not in the picture, where it is not (`groupsAway`)
 const groupsStand = O => {
-  const away = new Map(groupsAway(O).map(g => [g.id, g])), at = openedAt(O.place), all = [...GROUPS.holds.keys(), ...GROUPS.empty.map(name => GROUP + name)];
+  const away = new Map(groupsAway(O).map(g => [g.id, g])), at = O.place.through.at(-1), all = [...GROUPS.holds.keys(), ...GROUPS.empty.map(name => GROUP + name)];
   return all.map(id => away.get(id) ?? {id, name: groupName(id), at: "", why: id === at || id === O.place.asked?.join() ? "opened" : ""});
 };
 // what there is to say of a grouping beside the picture: the names of no one block, the groups nothing is left of, or why it is refused

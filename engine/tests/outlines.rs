@@ -21,7 +21,6 @@ use atlas_engine::{flow, Graph, NodeKind, Options};
 use proptest::prelude::*;
 use proptest::sample::Index;
 use proptest::strategy::ValueTree;
-use proptest::test_runner::{Config, TestRunner};
 use serde_json::{json, Value};
 
 mod common;
@@ -101,7 +100,7 @@ fn said(g: &Graph, asked: &Blocks) -> (Value, Value, Value, Value) {
             for by in n["by"].as_array_mut().expect("who uses it") {
                 by["block"] = at(&by["block"]);
             }
-            n["by"].as_array_mut().expect("who uses it").sort_by_key(|by| by["block"].to_string());
+            n["by"].as_array_mut().expect("who uses it").sort_by_key(|by| by["block"].as_str().map(str::to_string));
         }
         let k = at(&b["name"]);
         let one = json!({"doc": b.get("doc").cloned().unwrap_or(json!("")), "interface": b["interface"], "open": b["open"],
@@ -143,6 +142,8 @@ fn sorted(mut lines: Vec<Value>) -> Vec<Value> {
 #[derive(Clone)]
 struct Place {
     of: String,
+    /// The blocks passed through on the way in, after the one that was asked for.
+    through: Vec<String>,
     blocks: Vec<Block>,
     rest: Vec<String>,
     tests: bool,
@@ -160,7 +161,8 @@ fn whole_name(b: &Block) -> Block {
 impl Place {
     fn of(level: &Blocks) -> Place {
         let blocks = level.blocks().iter().map(whole_name).collect();
-        Place { of: level.of().to_string(), blocks, rest: level.rest().map_or(vec![], |r| r.holds.clone()), tests: level.tests() }
+        let through = level.way_in().skip(1).map(str::to_string).collect();
+        Place { of: level.of().to_string(), through, blocks, rest: level.rest().map_or(vec![], |r| r.holds.clone()), tests: level.tests() }
     }
 
     /// The blocks `held` of the block `of` in this place, each by the name `Blocks::new` gives it.
@@ -274,6 +276,9 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
     if page_tests(page) != o.place.tests {
         return Some(format!("the page says of its tests {}, the engine {}", page["tests"], o.place.tests));
     }
+    if page["through"] != json!(o.place.through) {
+        return Some(format!("on the way in the page passes through {}, the engine through {:?}", page["through"], o.place.through));
+    }
     let is_test = |id: &str| g.node(id).is_some_and(|n| n.kind != NodeKind::Module && atlas_engine::test_code(n, |id| g.node(id)));
     if let Some(k) = page["blocks"].as_object()?.keys().find(|k| !o.place.tests && is_test(k)) {
         return Some(format!("{k} is a block of tests"));
@@ -313,6 +318,9 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
         let held = &place.blocks;
         let opened: BTreeMap<String, String> =
             held.iter().filter_map(|b| Some((key(b), format!("opened {}", o.opened(b, &[id])?.0)))).collect();
+        if !id.is_empty() && frame["through"] != json!(place.through) {
+            return Some(format!("into `{id}` the page passes through {}, the engine through {:?}", frame["through"], place.through));
+        }
         // an opened block says what it is without, as the place it is where it is asked for
         if let Some(inside) = o.open.get(id).filter(|inside| frame["without"] != inside.without) {
             return Some(format!("`{id}` opened is without {}, the engine {}", frame["without"], inside.without));
@@ -439,7 +447,7 @@ fn of_each<T: Sync, A: Send>(items: &[T], law: impl Fn(usize, &T) -> A + Sync) -
 
 fn none_of(faults: Vec<String>, what: &str) {
     let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
-    assert!(faults.is_empty(), "{} {what}:\n{shown}", faults.len());
+    assert!(faults.is_empty(), "{} {what}, {}:\n{shown}", faults.len(), common::drawn_with());
 }
 
 /// The page's outline is the engine's, for every place of a program and for every set of open blocks reached from it by opening
@@ -646,19 +654,19 @@ fn a_folder_that_holds_the_whole_is_the_whole() {
 /// picture a person comes to by opening the blocks.
 #[test]
 fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
-    // of one program in four with groups too, another four each time
-    let nth = (0..4usize).new_tree(&mut TestRunner::new(Config::default())).expect("is drawn").current();
+    // of one program in four with groups too, another four for another seed
+    let nth = (0..4usize).new_tree(&mut common::draws(1, "one in four")).expect("is drawn").current();
     let views = |g: &Graph, of: &[Value]| {
         let grouped = of.iter().flat_map(|groups| some_places(g, groups, 1).into_iter().map(|view| with(&view, groups)));
         places(g).into_iter().map(|(view, _)| view).chain(grouped).collect::<Vec<_>>()
     };
-    let programs: Vec<Value> = (graphs().iter().zip(drawn_on(1, (0, 0))).enumerate())
+    let programs: Vec<Value> = (graphs().iter().zip(drawn_on("laid out", 1, (0, 0))).enumerate())
         .map(|(i, ((name, g), of))| json!({"name": name, "data": page(g), "views": views(g, if i % 4 == nth { &of } else { &[] })}))
         .collect();
     let answer = node("outlines_laid.mjs", &["../viewer/vendor/elk.bundled.js"], &programs);
     let faults: Vec<&str> = answer["faults"].as_array().expect("what is broken").iter().filter_map(Value::as_str).collect();
     let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
-    assert!(faults.is_empty(), "{} faults in {} pictures:\n{shown}", faults.len(), answer["laid"]);
+    assert!(faults.is_empty(), "{} faults in {} pictures, {}:\n{shown}", faults.len(), answer["laid"], common::drawn_with());
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
     assert!(answer["beside"].as_u64() > Some(200), "{} sets of blocks beside one another", answer["beside"]);
     assert!(answer["outside"].as_u64() > Some(100), "{} blocks with a group in them", answer["outside"]);
@@ -682,7 +690,7 @@ fn held(laws: &[&str]) {
             let both = ids.iter().map(|id| [id.clone(), format!("{id}$")]).find(|[_, own]| parts(g).len() < 5 && ids.contains(own));
             both.map(|both| json!([{"name": "Twice", "holds": both}]))
         };
-        let programs: Vec<Value> = (graphs().iter().zip(drawn_on(1, (0, 0))))
+        let programs: Vec<Value> = (graphs().iter().zip(drawn_on("held", 1, (0, 0))))
             .map(|((name, g), of)| {
                 let of: Vec<Value> = of.into_iter().chain(twice(g)).collect();
                 json!({"name": name, "data": page(g), "views": views(g), "groupings": groupings(g, &of)})
@@ -695,7 +703,7 @@ fn held(laws: &[&str]) {
     let faults: Vec<&str> =
         laws.iter().filter_map(|law| answer["faults"][law].as_array()).flatten().map(|why| why.as_str().expect("a sentence")).collect();
     let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
-    assert!(faults.is_empty(), "{} faults:\n{shown}", faults.len());
+    assert!(faults.is_empty(), "{} faults, {}:\n{shown}", faults.len(), common::drawn_with());
 }
 
 /// Opening a block and closing it undo each other: the view is what it was. A block closes with what is opened in it and with
@@ -864,7 +872,7 @@ fn with_the_tests_an_outline_is_the_engines_of_the_whole_code() {
 fn several_blocks_are_the_outline_the_engine_has_of_them() {
     let ids = |page: &Value| page["place"].as_array().expect("its blocks").iter().filter_map(Value::as_str).map(str::to_string).collect();
     let programs = graphs();
-    let mut groupings = drawn_on(1, (0, 0));
+    let mut groupings = drawn_on("beside", 1, (0, 0));
     for ((_, g), of) in programs.iter().zip(&mut groupings) {
         let parts: Vec<String> = parts(g).into_iter().map(|part| format!("part:{part}")).collect();
         of.retain(|_| parts.len() < 5);
@@ -900,7 +908,7 @@ fn several_blocks_are_the_outline_the_engine_has_of_them() {
         }
     }
     let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
-    assert!(faults.is_empty(), "{} faults:\n{shown}", faults.len());
+    assert!(faults.is_empty(), "{} faults, {}:\n{shown}", faults.len(), common::drawn_with());
     assert!(beside > 200, "{beside} pictures of blocks beside one another");
     assert!(in_groups > 200, "{in_groups} of a grouping with a block opened");
 }
@@ -1148,11 +1156,15 @@ impl Drawn {
     }
 }
 
-/// `n` groupings drawn on each program, its pieces named as `said` has it (`grouping`).
-fn drawn_on(n: usize, said: (u32, u32)) -> Vec<Vec<Value>> {
-    let mut runner = TestRunner::new(Config::default());
-    let mut draw = |g: &Graph| (0..n).map(|_| grouping(said).new_tree(&mut runner).expect("is drawn").current().on(g)).collect();
-    graphs().iter().map(|(_, g)| draw(g)).collect()
+/// `n` groupings drawn on each program for `what`, its pieces named as `said` has it (`grouping`). A program of a few parts has so many
+/// times `n` as the draws are asked; one of many has as many places as some hundred others.
+fn drawn_on(what: &str, n: usize, said: (u32, u32)) -> Vec<Vec<Value>> {
+    let one = |name: &str, g: &Graph, i: usize| {
+        let mut runner = common::draws(1, &format!("{what} {} {i}", name.replace('\\', "/")));
+        grouping(said).new_tree(&mut runner).expect("is drawn").current().on(g)
+    };
+    let times = |g: &Graph| if parts(g).len() < 5 { n * common::times() } else { n };
+    graphs().iter().map(|(name, g)| (0..times(g)).map(|i| one(name, g, i)).collect()).collect()
 }
 
 /// What the engine makes of the groups of a view: the blocks of the program with them, or its words where it refuses them.
@@ -1203,7 +1215,7 @@ fn shared_with_tests(g: &Graph) -> Vec<String> {
 #[test]
 fn the_page_reads_a_grouping_as_the_engine_does() {
     let programs = graphs();
-    let drawn_groups = drawn_on(6, (3, 3));
+    let drawn_groups = drawn_on("read", 6, (3, 3));
     // the same names in two groups, two groups of one name, a group of none, and the name an outline has for the rest
     let wrong = |g: &Graph| {
         let id = &ids(g)[0];
@@ -1323,7 +1335,7 @@ fn beside(g: &Graph, asked: &Blocks, page: &Value) -> Option<String> {
 /// said of the groups are those of the engine.
 #[test]
 fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
-    let mut groupings = drawn_on(3, (3, 0));
+    let mut groupings = drawn_on("outlined", 2, (3, 0));
     // one of a program of many parts, which has as many places as some hundred others
     graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() >= 5).for_each(|(_, of)| of.truncate(1));
     // and in a program of a few parts the first package of each, which leaves the parts without it; and each package's own module alone in a
@@ -1338,6 +1350,21 @@ fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
             |(i, (own, writes))| json!({"name": format!("Apart {i}"), "holds": [writes, {"name": format!("Alone {i}"), "holds": [own]}]});
         let alone: Vec<Value> = own.enumerate().map(alone).collect();
         of.extend((!alone.is_empty()).then(|| json!(alone)));
+        // and parts as all of a group that has another part's name, whole and with one block left, the part's own code where it has any: a part
+        // that holds one block is that block on the way in
+        let took = |part: &str| -> Vec<&String> {
+            let held: Vec<&String> = cut.inside.get(part).into_iter().flatten().collect();
+            let own = |id: &&String| id.ends_with('$');
+            held.iter().filter(|id| !own(id)).skip(usize::from(!held.iter().any(own))).copied().collect()
+        };
+        for ((part, holds), (other, _)) in cut.parts.iter().zip(cut.parts.iter().skip(1)).flat_map(|(a, b)| [(a, b), (b, a)]).take(4) {
+            let named = |id: &str| json!({"name": other.trim_start_matches("part:"), "holds": [id]});
+            let took = took(part);
+            // the part, and the first package it holds, which may be all of it
+            let left = [part].into_iter().chain(holds).take(2).map(|id| json!([named(id), {"name": "Took", "holds": took}]));
+            of.push(json!([named(part)]));
+            of.extend(left.filter(|_| !took.is_empty()));
+        }
         // and a group called as a block in another package is, by the least of its name: beside that block it stands in the rest
         let last = |id: &str| id.trim_end_matches('$').rsplit('.').next().unwrap_or(id).to_string();
         let mut opens = cut
