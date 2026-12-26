@@ -1216,8 +1216,8 @@ impl<'g> Hierarchy<'g> {
         Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare }
     }
 
-    /// The blocks `held` of the place `of`, `rest` around them.
-    fn blocks(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
+    /// The blocks `held` of the place `of`, `rest` around them, as `Blocks::new` makes them, in the tree with the groups.
+    pub fn blocks(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
         Blocks { groups: self.tree.groups.clone(), ..Blocks::new(of, held, rest, tests) }
     }
 

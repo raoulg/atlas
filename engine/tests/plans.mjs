@@ -1213,9 +1213,9 @@ const COORDINATES = {route: null, kind: null, part: null, focus: "set", tests: "
 // the coordinates that are sets of boxes: what the reader opens
 const BOXES = ["open"];
 // the coordinates of another question of the same place: what its blocks use of one another, which is no image of a fine plan of
-// what flows, and whether they stand beside one another there. Those pictures are held to the engine's outline (`outlines.rs`), and
-// here both are off
-const OTHER = ["outline", "beside"];
+// what flows, whether they stand beside one another there, and the groups they stand in. Those pictures are held to the engine's outline
+// (`outlines.rs`), and here all three are off
+const OTHER = ["outline", "beside", "groups"];
 // the coordinates each view reads; the others leave its picture as it is
 const READS = {
   route: ["route", "errors", "receivers", "compact", "open.steps", "open.functions", "open.families", "open.places", "open.dirs"],
@@ -1238,7 +1238,7 @@ function coordinateFaults() {
 }
 const blank = () => ({route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, ...Object.fromEntries(BOXES.map(g => [g, Object.fromEntries(Object.keys(COORDINATES[g]).map(k => [k, new Set()]))]))});
 const setState = S => {
-  V.outline = V.beside = false;
+  V.outline = V.beside = false; V.groups = null;
   V.route = S.route; V.kind = S.kind; V.part = S.part; V.focus = new Set(S.focus); V.tests = S.tests; V.errors = !!S.errors; V.receivers = !!S.receivers; V.compact = !!S.compact;
   for (const g of BOXES) for (const k of Object.keys(V[g] || {})) V[g][k] = new Set(S[g]?.[k] || []);
 };

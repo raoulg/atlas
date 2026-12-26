@@ -214,7 +214,7 @@ const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // members, coarse places into their parts, directories into their files, a library or a home of the program's own types into
 // its types. What is not named is closed. `compact` draws a route with each fact its steps share once (`compactOf`), and `beside`
 // sets the blocks in focus beside one another in the outline
-const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, outline: false, beside: false, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
+const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, outline: false, beside: false, groups: null, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
 const short = id => id.startsWith(ROOT) ? id.slice(ROOT.length) : id.replace(/^ext:/, "");
 const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", mutates:"types", variant:"types", inherits:"inherits"};
 
@@ -581,15 +581,17 @@ const blocksNamed = name => {
   const part = partNamed(name), of = part === null ? blocksOfCode(boxNamed(name)) : topUnits(part);
   return of.length || byId.get(name)?.kind !== "function" ? of : [name];
 };
+// the code in focus: a group is the code it names, since the flowchart's blocks are the code's own
+const codeInFocus = () => [...V.focus].flatMap(name => (isGroup(name) ? codeNamed(name).map(id => (kindIs(id, "class") ? "cls:" + id : id)) : [name]));
 // what the flowchart has in focus: the names as it reads them, those in a package that stands there for its own module left to it
 const focusNames = () => {
-  const names = [...V.focus], around = names.filter(n => boxNamed(n) !== n).map(boxNamed);
+  const names = codeInFocus(), around = names.filter(n => boxNamed(n) !== n).map(boxNamed);
   return [...new Set(names.map(boxNamed))].filter(n => !around.some(p => n !== p && idStandsIn(n, p)));
 };
 const focusBlocks = () => new Set(focusNames().flatMap(blocksNamed));
 // a name the flowchart has in focus is let go of with the names it stands for
-const letGo = name => { for (const n of V.focus.has(name) ? [name] : [...V.focus].filter(n => idStandsIn(n, name))) V.focus.delete(n); };
-const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (u.startsWith("part:")) return u.slice(5); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
+const letGo = name => { if (!V.focus.has(name)) V.focus = new Set(codeInFocus()); for (const n of V.focus.has(name) ? [name] : [...V.focus].filter(n => idStandsIn(n, name))) V.focus.delete(n); };
+const unitLabel = u => { if (u === "~in" || u === "~out" || u === REST) { const n = FOCUS.rest.length; return `the rest · ${n} ${n === 1 ? "package" : "packages"}`; } if (u.startsWith("~")) return unitLabel(u.slice(4)); if (bareId(u) !== u) return bareId(u); if (/^(cls|fam):/.test(u)) return BLOCK_TITLE.get(u) || u.slice(4).split("@")[0].split(".").pop(); const base = u.replace(/\$$/, ""), last = base === "_root" ? "scripts at the root" : base.split(".").pop(); return u.endsWith("$") ? `${last} itself` : last; };
 const partOfUnit = u => { const m = [...byId.values()].find(n => n.kind === "module" && inUnit(n.id, u)); return m ? partOf(m) : partOf({}); };
 // the rest of the code around a focus is one block (`~rest`), drawn on both sides of the focus: as `~in` it hands data to
 // the focus, as `~out` it takes data from it; opened, each side holds the packages of the rest (`~in:app.serve`)
@@ -616,6 +618,7 @@ const putInFocus = key => {
   const blocks = [...focusBlocks()];
   if (blocks.length === 1 && blocks[0] === key) { V.focus.clear(); return; }
   if (blocks.some(b => within(key, b))) { V.focus = new Set([key]); return; }
+  V.focus = new Set(codeInFocus());
   // a package around one block of a name is around all of them: the blocks of a name are the coarsest that go by it
   for (const name of [...V.focus]) if (blocksNamed(name).some(b => within(b, key))) V.focus.delete(name);
   V.focus.add(key);
@@ -3623,10 +3626,16 @@ const united = () => {
 // a part; two readings drawn as one have no cut, since what their outline is is not derived
 const CUT = D.outline || null;
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+// a part and a group may go by the name of a block of the code, and their ids tell them from it (`outline::tree`): `part:shop`,
+// `group:Runs`. `groupName`: the name of the group an id is of, null for any other
+const GROUP = "group:";
+const groupName = id => (id?.startsWith(GROUP) ? id.slice(GROUP.length) : null);
+const bareId = id => id.replace(/^(part|group):/, "");
 // the names of the blocks `ids` beside one another, each the least that tells it apart, as `Blocks::new` gives them: the fewest of
-// the id's last names that are the end of no other's, and what it holds where the whole names are alike; a part by its own name
-const namedApart = ids => {
-  const ends = ids.map(id => { if (id.startsWith("part:")) return [id.slice(5)]; const own = id.endsWith("$") ? " itself" : "", at = id.replace(/\$$/, "").split("."); return at.map((_, i) => at.slice(at.length - 1 - i).join(".") + own); });
+// the id's last names that are the end of no other's, and what it holds where the whole names are alike; a part and a group by their own,
+// and one that has a name in `known` by that
+const namedApart = (ids, known = new Map()) => {
+  const ends = ids.map(id => { if (known.has(id) || bareId(id) !== id) return [known.get(id) ?? bareId(id)]; const own = id.endsWith("$") ? " itself" : "", at = id.replace(/\$$/, "").split("."); return at.map((_, i) => at.slice(at.length - 1 - i).join(".") + own); });
   const names = ends.map((mine, i) => mine.find(e => ends.every((others, j) => i === j || !others.includes(e))) ?? mine.at(-1));
   for (;;) {
     const twice = names.filter((n, i) => names.indexOf(n) !== i);
@@ -3634,10 +3643,10 @@ const namedApart = ids => {
     names.forEach((n, i) => { if (twice.includes(n)) names[i] = `${n} (${codeOf(ids[i])[0]})`; });
   }
 };
-const lastName = id => { const last = id.replace(/\$$/, "").split(".").pop().split("::").pop(); return id.endsWith("$") ? `${last} itself` : last; };
+const lastName = id => { if (bareId(id) !== id) return bareId(id); const last = id.replace(/\$$/, "").split(".").pop().split("::").pop(); return id.endsWith("$") ? `${last} itself` : last; };
 const idStandsIn = (inner, id) => inner.startsWith(id) && (inner.length === id.length || inner[id.length] === "." || inner[id.length] === "$");
 // a block by the name the flowchart gives its box, so that a note on a package is on it in both views
-const blockStepOf = id => (id.startsWith("part:") ? id : ({class: "cls:", function: ""}[byId.get(id)?.kind] ?? "unit:") + id);
+const blockStepOf = id => (bareId(id) !== id ? id : ({class: "cls:", function: ""}[byId.get(id)?.kind] ?? "unit:") + id);
 // the function a block is, where it is one
 const functionOf = b => { const n = byId.get(b.id); return n?.kind === "function" ? n : null; };
 const outlineOpen = id => { const [open, k] = openSet(id); return open.has(k); };
@@ -3657,8 +3666,8 @@ const addressed = (hash, start) => {
 // program says nothing, and needs no words where the page starts there
 const viewSaid = (view, start) => (start || Object.keys(view).length ? `&v=${encodeURIComponent(JSON.stringify(view))}` : "");
 // The view the page is in, written down: in the address, so that a picture can be linked, and what `atlas-code view --view` (an
-// agent's) hands the page. An outline is a function of the place, the test code, the opened blocks and whether those in focus stand
-// beside one another; a route shown before waits in its own tab. `takeView` is the way back
+// agent's) hands the page. An outline is a function of the place, the test code, the opened blocks, the groups and whether those in focus
+// stand beside one another; a route shown before waits in its own tab. `takeView` is the way back
 const viewData = () => {
   const o = {}, flows = drawnAs() !== "outline";
   if (V.outline) o.outline = true;
@@ -3667,6 +3676,7 @@ const viewData = () => {
   if (V.part) o.part = V.part;
   if (V.focus.size) o.focus = [...V.focus];
   if (saysBeside()) o.beside = true;
+  if (V.groups) o.groups = V.groups;
   if (V.tests) o.tests = true;
   if (V.errors && flows) o.errors = true;
   if (V.receivers && flows) o.receivers = true;
@@ -3682,10 +3692,15 @@ const takeView = o => {
   V.route = !V.outline && o.route || null;
   V.kind = !V.outline && o.kind || null;
   V.part = o.part || null;
-  V.focus = new Set(o.focus || []);
+  V.groups = Array.isArray(o.groups) && !o.groups.length ? null : o.groups ?? null;
+  regroup(V.groups);
+  V.focus = new Set((o.focus || []).map(groupAsked));
   for (const k of ["beside", "tests", "errors", "receivers", "compact"]) V[k] = !!o[k];
   for (const k of Object.keys(V.open)) V.open[k] = new Set((o.open || {})[k] || []);
+  V.open.units = new Set([...V.open.units].map(groupAsked));
 };
+// a name in a view as an id: that of a group by its name, where no code has the name for its id
+const groupAsked = name => (GROUPS.holds.has(GROUP + name) && !byId.has(name) && !CODE?.known.has(name) && !PACKAGES.has(name) && partNamed(name) === null ? GROUP + name : name);
 // the view as it is drawn: what an agent is told is on the page, and what a note is written on
 const drawnData = () => { const {outline, beside, ...o} = viewData(); return drawnAs() === "outline" ? {outline, ...(beside ? {beside} : {}), ...o} : o; };
 // What a block, or a piece of the code, stands in by its id, itself first where it is a block, as the engine has it (`Tree::written`):
@@ -3693,10 +3708,18 @@ const drawnData = () => { const {outline, beside, ...o} = viewData(); return dra
 // module and the packages around it. `blockAround`: the first of these that is a block
 const idsAbove = id => (id ? [id, ...idsAbove(id.slice(0, Math.max(0, id.lastIndexOf("."), id.lastIndexOf("::"))))] : []);
 const PACKAGES = new Set(modules.flatMap(m => idsAbove(m.id).slice(1)));
-const standsAt = id => {
+const writtenAt = id => {
   const n = byId.get(id), code = n && n.kind !== "module", m = code ? n.module : id.replace(/\$$/, ""), own = m + "$";
   const within = code ? idsAbove(id).filter(k => k !== m && idStandsIn(k, m) && ["class", "function"].includes(byId.get(k)?.kind)) : [];
   return [...within, ...(id === own || (code && (!within.length || PACKAGES.has(m))) ? [own] : []), ...idsAbove(m)];
+};
+// The same in the program's tree with the groups of the view in it (`regroup`): everything the outline says of where a block stands is
+// read from here, so nothing else in it asks whether a block is a group
+const standsAt = id => {
+  const {ways, moved} = GROUPS;
+  if (!ways) return writtenAt(id);
+  if (!ways.has(id)) ways.set(id, wayOf(id, moved));
+  return ways.get(id);
 };
 const blockAround = id => standsAt(id).find(k => CUT.known.has(k)) ?? null;
 // every block that stands in the block `id`, at any depth
@@ -3722,11 +3745,11 @@ const outlineLevel = (ids, tests, apart = [], through = []) => {
 // whether the block `k` stands in the block `b` and is not it
 const standsWithin = (k, b) => k !== b && codeOf(b).some(h => standsAt(k).includes(h));
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
-// is the block's own code alone
+// is the block's own code alone, and in a block that is none
 const insideOf = (id, tests, apart = [], through = [id]) => {
   const beside = apart.filter(b => standsWithin(b, id));
-  const level = CUT.inside[id] && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || standsWithin(k, b))), tests, apart, through);
-  return level?.blocks.length && !(level.blocks.length === 1 && [id, `${id}$`].includes(level.blocks[0])) ? level : null;
+  const level = CUT.inside[id] && !CUT.bare.has(id) && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || standsWithin(k, b))), tests, apart, through);
+  return level?.blocks?.length && !(level.blocks.length === 1 && level.through.at(-1) === id && [id, `${id}$`].includes(level.blocks[0])) ? level : null;
 };
 // what stands in a block beside the block itself, and the outermost blocks of the code: those of every part. They are the
 // blocks of the uses, so a package's own module is one where a use ends in it, though the flowchart draws no box for it
@@ -3739,7 +3762,8 @@ const outsideOf = (ids, tests) => {
   const walk = id => {
     const of = codeOf(id);
     if (of.every(inside)) return;
-    if (of.every(untouched)) { out.push(...of); return; }
+    // what stands in a block of the same part is told by that
+    if (of.every(untouched)) { out.push(...of.filter(u => !of.some(up => up !== u && standsAt(u).includes(up)))); return; }
     // the own code of a package's module, beside the classes and functions in it
     if (CUT.inside[id]?.includes(id)) out.push(id);
     blocksIn(id).forEach(walk);
@@ -3749,16 +3773,17 @@ const outsideOf = (ids, tests) => {
 };
 // A block as it is asked for from outside what holds it: a module's own code (`shop.orders$`) is told from its classes and functions
 // inside the module alone, and is the module beside other blocks. `askedAs`: the name it is put in focus by
-const blockFrom = id => { const module = id.replace(/\$$/, ""); return CUT.inside[module]?.some(k => ["class", "function"].includes(byId.get(k)?.kind)) ? module : id; };
+const blockFrom = id => { const module = id.replace(/\$$/, ""); return standsAt(id)[1] === module && CUT.inside[module]?.some(k => ["class", "function"].includes(byId.get(k)?.kind)) ? module : id; };
 const askedAs = id => { const b = blockFrom(id); return byId.get(b)?.kind === "class" ? "cls:" + b : b; };
 // the names a package, a module, a class or a function can be typed by, each with its block
-const blockNames = () => [...CUT.known].filter(id => !id.endsWith("$") && !CUT.bare.has(id)).map(id => ({name: id.startsWith("part:") ? id.slice(5) : short(id), id}));
+const blockNames = () => [...CUT.known].filter(id => !id.endsWith("$") && !CUT.bare.has(id)).map(id => ({name: bareId(id) === id ? short(id) : bareId(id), id}));
 // The blocks a typed name can stand for, each with the whole name it goes by: a block by its id, else by its name in the program,
 // else by the last of it; and by each of these a function after the other blocks, and a method, whose block is the one it is written
 // in. Test code gives way to the program's, as in the text (`Hierarchy::find`). One is what the name stands for, and of several the
-// name says none
+// name says none. A group's name is of the group (`Hierarchy::find`)
 const blocksCalled = text => {
-  const names = blockNames().map(b => ({...b, last: lastName(b.id)})), code = OWN.filter(n => n.kind === "method" || n.kind === "composition").map(n => ({name: short(n.id), id: n.id, last: n.name, in: blockAround(n.id)}));
+  if (CUT.known.has(GROUP + text)) return [{name: text, id: GROUP + text}];
+  const names = blockNames().filter(b => !isGroup(b.id)).map(b => ({...b, last: lastName(b.id)})), code = OWN.filter(n => n.kind === "method" || n.kind === "composition").map(n => ({name: short(n.id), id: n.id, last: n.name, in: blockAround(n.id)}));
   const [functions, blocks] = [true, false].map(is => names.filter(b => (byId.get(b.id)?.kind === "function") === is)), ways = [b => b.id === text, b => b.name === text, b => b.last === text || b.id.endsWith("." + text)];
   const found = (ways.flatMap(goes => [blocks.filter(goes), [...functions, ...code].filter(goes)]).find(way => way.length) || []).map(b => ({name: b.name, id: blockFrom(b.in || b.id)})), own = found.filter(b => !CUT.tests.has(b.id));
   return [...new Map((own.length ? own : found).map(b => [b.id, b])).values()];
@@ -3791,6 +3816,8 @@ const outlinePlace = () => {
   const level = levelOf(V.tests), beside = row && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
   return {...level, asked, beside, brought: levelOf(false).tests, rest: outsideOf(level.blocks, level.tests)};
 };
+// the block whose inside a place shows, the last it passed through; a part that is the one block in it is that block
+const openedAt = place => place.through.findLast(id => codeOf(id).join() !== place.blocks.join());
 // of several blocks beside one another those that open, and those of them that are closed
 const columnsThatOpen = () => {
   const {beside, blocks, tests} = outlinePlace(), opens = beside ? blocks.filter(b => insideOf(b, tests, blocks)) : [];
@@ -3881,6 +3908,14 @@ const outlineOf = () => {
     });
   };
   const home = homes([...blocks.keys()]), lines = linesBy(home), add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
+  // of a group what it holds, and of a block what groups took from it, said of a part of one package as of that package, but for the own
+  // code that stands in the block it is opened in, which never held what is written beside it
+  const lacks = id => takenFrom(id).map(t => ({id: t.id, name: calledAt(t.id, id), group: groupName(t.group)}));
+  const isIn = b => b.key.startsWith("own:") || (place.asked?.join() === b.id && b.id.endsWith("$"));
+  for (const b of all) Object.assign(b, {group: isGroup(b.id), called: (GROUPS.holds.get(b.id) || []).map(id => calledAt(id, b.id)), without: b.rest || isIn(b) ? [] : lacks(b.holds.length === 1 ? b.holds[0] : b.id)});
+  // so does an opened block, and the place, but for what is opened there or stands in a block of it, as in a folder
+  const one = place.asked?.length === 1, of = openedAt(place), shown = place.blocks.flatMap(codeOf);
+  for (const F of frames.values()) F.without = F.key ? lacks(F.id) : one ? lacks(place.asked[0]).filter(({id}) => !(of && standsAt(of).includes(id)) && !standsAt(id).some(up => shown.includes(up))) : [];
   for (const b of all) Object.assign(b, {doc: CUT.docs[b.id] || byId.get(b.id?.replace(/\$$/, ""))?.doc || "", runs: new Set(), functions: 0, entries: [], touches: new Map()});
   CUT.pieces.forEach((p, i) => {
     const b = blocks.get(home[i]);
@@ -3915,7 +3950,7 @@ const outlineOf = () => {
       if (from === REST) add(around.above, packageAt(u.from), timesOf(u));
       if (to === REST) add(around.below, packageAt(u.to), timesOf(u));
     }
-    const near = rest.filter(h => around.above.has(h) || around.below.has(h)), names = namedApart([...near, ...place.blocks]);
+    const near = rest.filter(h => around.above.has(h) || around.below.has(h)), names = namedApart([...near, ...place.blocks], frames.get("").names);
     around.packages = near.map(h => ({name: names.get(h), holds: [h]}));
   }
   // the lines and the order of each frame are those among the blocks it holds, and the rest stands in the frame of the place alone
@@ -3951,11 +3986,225 @@ const outlineHome = ({blocks, frames}, id) => {
   const boxes = new Map([...[...frames.values()].filter(F => F.key).flatMap(F => codeOf(F.id).map(h => [h, F.key])), ...[...blocks.values()].filter(b => !b.rest).flatMap(b => b.holds.map(h => [h, b.key]))]);
   return standsAt(byId.get(id)?.kind === "module" ? `${id}$` : id).map(k => boxes.get(k)).find(Boolean) ?? null;
 };
-if (CUT) {
-  CUT.tests = new Set(CUT.tests); CUT.bare = new Set(CUT.bare);
-  CUT.known = new Set([...CUT.top, ...Object.keys(CUT.inside), ...Object.values(CUT.inside).flat()]);
+// ---- the groups of a view: nodes put into the program's tree (docs/reference/mathematics.md, "Grouping") ----
+// A view is read from an address, where there is no engine to ask, so the page puts the groups where the engine does
+// (`outline::tree`): what a group names stands in it, and it stands in the smallest block of the code that all of it stands in.
+// `regroup` gives the cut of the tree they make, and the outline is taken of that as it is of the code's own. The engine's outline of
+// a grouping, and its words on what it cannot place and on what it refuses, are the page's (`engine/tests/outlines.rs`)
+//
+// `holds`: what each group holds, by its id; `moved`: what stands elsewhere than the code says, with where; `unknown`: the names of no one
+// block; `empty`: the groups of nothing the program has; `refused`: why there are none. Once each stands in its place, `ways`: what a
+// thing stands in; `was`: the code groups name, by what holds it in the code; `gone`: the blocks and groups of which nothing is left
+const NO_GROUPS = {holds: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: null, was: new Map(), gone: new Set()};
+let GROUPS = NO_GROUPS;
+const isGroup = id => groupName(id) !== null;
+// the cut as the engine hands it, of the code's own tree; none in a page of two readings, where a group is the code it names and no more
+const CODE = CUT && {...CUT, tests: new Set(CUT.tests), bare: new Set(CUT.bare), known: new Set([...CUT.top, ...Object.keys(CUT.inside), ...Object.values(CUT.inside).flat()])};
+// `id` and what it stands in as the code has it, up to its part
+const headOf = id => id.split(".")[0].replace(/\$$/, "");
+const PART_AROUND = new Map(CUT ? Object.entries(CUT.parts).flatMap(([part, held]) => [...held, ...CUT.inside[part]].map(id => [headOf(id), part])) : []);
+const partAround = id => PART_AROUND.get(headOf(id)) ?? `part:${UNITS.tops[0]?.[0] ?? D.root}`;
+const codeWay = id => (bareId(id) === id ? [...writtenAt(id), partAround(id)] : [id]);
+// `id` and what it stands in: as the code has it up to the first thing a group names, then the group and those around it, and on from
+// where the outermost of them stands (`Tree::way`)
+const wayOf = (id, moved) => {
+  const out = [];
+  for (let next = codeWay(id); ;) {
+    const i = next.findIndex(up => moved.has(up));
+    if (i < 0) return [...out, ...next];
+    out.push(...next.slice(0, i + 1));
+    let at = moved.get(next[i]);
+    for (; isGroup(at); at = moved.get(at)) out.push(at);
+    if (!at) return out;
+    next = codeWay(at);
+  }
+};
+// Names in words: `a, b and c`, and the first `most` of them with how many more there are
+const allOf = names => [names.slice(0, -1).join(", "), names.at(-1)].filter(Boolean).join(" and ");
+const firstOf = (names, most) => (names.length <= most + 1 ? names.join(", ") : `${names.slice(0, most).join(", ")}, + ${names.length - most}`);
+// What goes by a name, by each name it goes by: its id, the ends of that, and its last name (`orders`, `shop.orders`; `shop itself`)
+const under = (by, key, item) => { if (!by.has(key)) by.set(key, []); by.get(key).push(item); };
+const byNames = (items, idOf = id => id) => {
+  const by = new Map();
+  for (const item of items) { const id = idOf(item), steps = id.split("."); for (const name of new Set([lastName(id), ...steps.map((_, i) => steps.slice(i).join("."))])) under(by, name, item); }
+  return by;
+};
+const kindIs = (id, ...kinds) => kinds.includes(byId.get(id)?.kind);
+// The names a group can hold something by, each with what goes by it: the packages and modules, then what else a module holds, then the
+// classes and functions; and what stays with its class, and with its module (`Hierarchy::named`). Made once a view has groups
+let NAMES = null;
+const namesOf = () => {
+  if (NAMES) return NAMES;
+  const own = id => id.endsWith("$") && !PACKAGES.has(id.slice(0, -1)), known = CODE?.known ?? new Set([...[...UNITS.tops, ...Object.entries(UNITS.kids)].flatMap(([, ids]) => ids), ...modules.map(m => m.id + "$")]), blocks = [...known].filter(id => bareId(id) === id && !own(id) && !kindIs(id, "class", "function")).sort(byText);
+  // the own code of a module is a block where it holds something, or where the module holds nothing else
+  const others = [...new Set(modules.flatMap(m => writtenAt(m.id + "$")))].filter(id => !id.endsWith("$") || (own(id) && (known.has(id) || !CODE?.inside[id.slice(0, -1)]))).sort(byText);
+  const code = OWN.filter(n => !["module", "external"].includes(n.kind)), held = code.filter(n => writtenAt(n.id).filter(id => kindIs(id, "class", "function")).join() === n.id);
+  // a constant and an alias the graph has by what imports them, what sets them and what a function changes
+  const values = [
+    ...D.edges.filter(e => e.kind === "imports" && e.via).map(e => [e.dst, e.via]),
+    ...D.nodes.flatMap(n => n.touches || []).filter(t => t.kind === "global" && t.artifact.includes(".")).map(t => [t.artifact.slice(0, t.artifact.lastIndexOf(".")), t.artifact.split(".").pop()]),
+    ...modules.flatMap(m => [...(m.binds || []), ...(m.sites || []).flatMap(s => s.gives || [])].filter(b => b.name).map(b => [m.id, b.name])),
+  ].filter(([m]) => byId.has(m) && !byId.get(m).library && !kindIs(m, "external"));
+  return (NAMES = {blocks: new Set([...blocks, ...modules.map(m => m.id), ...PACKAGES]), goBy: [blocks, others].map(ids => byNames(ids)), held: byNames(held.map(n => n.id)), code: byNames(code, n => n.id), values: byNames(values, ([m, value]) => `${m}.${value}`)});
+};
+// whether the code of `id` counts, as the code has it: code of the program, or test code too where `tests` are asked for
+const countsIn = (id, tests) => {
+  if (byId.has(id) && !kindIs(id, "module")) return tests || !testCode(byId.get(id));
+  if (CODE && (CODE.known.has(id) || PART_AROUND.has(id))) return !CODE.bare.has(id) && (tests || !CODE.tests.has(id));
+  return modules.some(m => (id.endsWith("$") ? m.id + "$" === id : idStandsIn(m.id, id)) && (tests || !m.test));
+};
+// The ids the name `name` in a grouping is of: the block it is, else those of the blocks that go by it, else the classes and functions;
+// those of the program where its tests have the name too, and of several the one that stands furthest out, whose id has the fewest
+// names, where there is one. A name of a piece of the code that no group can hold is refused with what it stays with
+const idsOf = name => {
+  const {blocks, goBy, held, code, values} = namesOf(), part = `part:${name.replace(/^part:/, "")}`;
+  if (blocks.has(name)) return [name];
+  if (UNITS.tops.some(([p]) => part === `part:${p}`)) return [part];
+  const all = [...goBy, held].map(by => by.get(name)).find(ids => ids?.length);
+  if (all) {
+    const own = all.filter(id => countsIn(id, false)), of = own.length ? own : all, depth = id => idsAbove(id).length, least = Math.min(...of.map(depth)), out = of.filter(id => depth(id) === least);
+    return out.length === 1 ? out : of;
+  }
+  const up = n => n.cls ?? (kindIs(idsAbove(n.id)[1], "class") ? idsAbove(n.id)[1] : null), classes = (code.get(name) || []).map(up).filter(Boolean);
+  const [what, holder, of] = classes.length ? ["method", "class", classes] : ["constant or an alias", "module", (values.get(name) || []).map(([m]) => m)], ids = [...new Set(of)].sort(byText).map(id => `\`${id}\``);
+  if (ids.length) throw {refused: ids.length === 1 ? `it is a ${what} of the ${holder} ${ids[0]} and stays with it. Name ${ids[0]}.` : `it is a ${what} of each of ${firstOf(ids, 5)}, and stays with its ${holder}. Name the ${holder}.`};
+  return [];
+};
+// what the page says beside a picture of a name in a grouping that is of no one block
+const unknownSaid = ({id, group, several}) => (several.length ? `\`${id}\`, which the group ${group} names, is the name of ${several.length} of them: ${allOf(several)}.` : `No block, class or function goes by \`${id}\`, which the group ${group} names.`);
+// The groups of a view as they are read, each name on one line (`Grouping::of`). `refused`, thrown: why they are none
+const readGroups = given => {
+  const FORM = "`groups` is a list of groups, each with a `name` and what it `holds`.", line = text => text.trim().split(/\s+/).join(" ");
+  const read = (g, within) => {
+    if (typeof g?.name !== "string" || !g.name.trim() || !Array.isArray(g.holds)) throw {refused: FORM};
+    const name = line(g.name);
+    if (name === LABEL.rest) throw {refused: `A group in ${within} has the name \`${name}\`, by which an outline says what stands around its blocks.`};
+    return {name, holds: g.holds.map(h => (typeof h === "string" ? line(h) : read(h, `the group \`${name}\``)))};
+  };
+  if (!Array.isArray(given)) throw {refused: FORM};
+  return given.map(g => read(g, "`groups`"));
+};
+// what each of the groups `given` holds (`Groups::of`)
+const groupsOf = given => {
+  const T = {...NO_GROUPS, holds: new Map(), moved: new Map(), unknown: [], empty: []}, seen = new Map();
+  const saidOf = g => g.holds.map(h => (typeof h === "string" ? `\`${h}\`` : `the group \`${h.name}\``)).join(", ");
+  const fill = group => {
+    const {name} = group, id = GROUP + name, other = seen.get(name), own = new Set();
+    if (other) throw {refused: `Two groups go by the name \`${name}\`: one holds ${saidOf(other)}, the other ${saidOf(group)}.`};
+    seen.set(name, group);
+    for (const held of group.holds) {
+      if (typeof held !== "string") { if (fill(held)) own.add(GROUP + held.name); continue; }
+      let found;
+      try { found = idsOf(held); } catch (e) { throw e.refused ? {refused: `The group \`${name}\` cannot hold \`${held}\`: ${e.refused}`} : e; }
+      if (found.length !== 1) { T.unknown.push({id: held, group: name, several: found}); continue; }
+      const at = T.moved.get(found[0]);
+      if (at && at !== id) throw {refused: `\`${found[0]}\` stands in two groups, \`${bareId(at)}\` and \`${name}\`. A piece of the code stands in one.`};
+      T.moved.set(found[0], id);
+      own.add(found[0]);
+    }
+    if (own.size) T.holds.set(id, [...own].sort(byText)); else T.empty.push(name);
+    return own.size > 0;
+  };
+  given.forEach(fill);
+  T.unknown.sort((a, b) => byText(a.id, b.id) || byText(a.group, b.group));
+  T.empty.sort(byText);
+  if (!T.holds.size) throw {refused: `Nothing is left of the grouping, which is to hold blocks, classes and functions of the program. ${T.unknown.map(unknownSaid).join(" ") || "It names none."}`};
+  return T;
+};
+// The groups `given`, each in its place: in the smallest block that holds blocks and that all of its code stands in, as far as the group
+// it is written in reaches, and else in that group itself; and where the block stands in a group it is not written in, beside that
+// group (`Tree::place`). Those that are refused are none, with why
+const placed = given => {
+  if (!given) return NO_GROUPS;
+  let T;
+  try { T = groupsOf(readGroups(given)); } catch (e) { if (!e.refused) throw e; return {...NO_GROUPS, refused: e.refused}; }
+  if (!CUT) return T;
+  const {holds, moved} = T, codes = [...moved.keys()].sort(byText), was = new Map();
+  const above = id => { const [first, ...ways] = codeNamed(id, holds).map(code => codeWay(code).slice(1)); return first.filter(up => ways.every(way => way.includes(up))); };
+  // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it
+  for (const [id, up] of [...holds.keys()].sort(byText).map(id => [id, above(id)]).sort((a, b) => a[1].length - b[1].length)) {
+    const around = [...holds].find(([, held]) => held.includes(id))?.[0], way = up.length ? wayOf(up[0], moved) : [];
+    const within = around ? way.slice(0, Math.max(0, way.indexOf(around))) : way, at = within[within.findLastIndex(isGroup) + 1] ?? around;
+    if (at) moved.set(id, at);
+  }
+  for (const code of codes) for (const up of codeWay(code).slice(1)) under(was, up, code);
+  return {...T, ways: new Map(), was};
+};
+// the code a group and the groups in it name; an id of the code is itself
+const codeNamed = (id, holds = GROUPS.holds) => (holds.get(id) || [id]).flatMap(held => (held === id ? [id] : codeNamed(held, holds)));
+// What groups took from the block `id`, each with where it is now: the outermost group around it that does not hold the block as well,
+// else the group that names it beside the block (`Tree::taken`)
+const takenFrom = id => {
+  const {moved, was} = GROUPS, gone = [...new Set(codeNamed(id).flatMap(code => was.get(code) || []))].filter(code => !standsAt(code).includes(id)).sort(byText), around = gone.length && new Set(standsAt(id));
+  return gone.map(code => { const way = standsAt(code), met = way.findIndex(up => around.has(up)); return {id: code, group: (met < 0 ? way : way.slice(0, met)).findLast(isGroup) ?? moved.get(code)}; });
+};
+// what `id` is called beside the block `block` it is said of: a group by its name, and code by its id from where that block stands
+// (`Tree::called`)
+const calledAt = (id, block) => {
+  if (isGroup(id)) return `${groupName(id)} (a group)`;
+  const from = standsAt(block).find(up => !isGroup(up))?.replace(/\$$/, "") ?? "part:", whole = id => bareId(id).replace(/\$$/, " itself");
+  return from.startsWith("part:") ? whole(id) : id.startsWith(from + ".") ? whole(id.slice(from.length + 1)) : lastName(id);
+};
+// The pieces of the code that do something, without the test code and with it: a class, a function, and a module that calls, touches the
+// world or is run by it, or in which a use starts or ends (`Hierarchy::does`)
+let DOES = null;
+const doesOf = () => {
+  if (DOES) return DOES;
+  DOES = [new Set(), new Set()];
+  const mark = (id, test) => { DOES[1].add(id); if (!test) DOES[0].add(id); };
+  for (const n of OWN) {
+    const own = n.kind === "module", way = writtenAt(own ? n.id + "$" : n.id), code = way.filter(id => kindIs(id, "class", "function"));
+    if (own ? n.touches?.length || n.sites?.length || n.entry : n.kind === "class" ? idStandsIn(n.id, n.module) : n.kind !== "external") mark(code.find(id => kindIs(id, "class")) ?? code.at(-1) ?? way[0], testCode(n));
+  }
+  for (const u of CUT.uses) for (const p of [u.from, u.to]) mark(CUT.pieces[p].id, CUT.pieces[u.from].test || CUT.pieces[u.to].test);
+  return DOES;
+};
+// What the code has in the block `id` (`Hierarchy::written`): of a package the picture passes through, which is a block where a group
+// names it, the outermost of the blocks that stand in it; of a module of neither classes nor functions, its own code
+const writtenIn = id => {
+  if (CODE.inside[id]) return CODE.inside[id];
+  const below = PACKAGES.has(id) ? new Set([...CODE.known].filter(u => u !== id && idStandsIn(u, id) && (byId.get(u)?.kind ?? "module") === "module")) : new Set();
+  return below.size ? [...below].filter(u => !writtenAt(u).slice(1).some(up => below.has(up))).sort(byText) : [`${id}$`];
+};
+// The cut the outline is taken of: of the program's tree with the groups `given` in it. What stands in each block (`Hierarchy::level`),
+// what is left of a block that groups took something from, and where nothing is, that it is none (`Hierarchy::counts`)
+const regroup = given => {
+  const had = GROUPS;
+  GROUPS = placed(given);
+  if (!CUT || (GROUPS === NO_GROUPS && had === GROUPS && CUT.known)) return;
+  const {holds, moved, was} = GROUPS, groups = [...holds.keys()].sort(byText), cut = {...CODE};
+  if (groups.length) {
+    // what stands in the block `at` and in no other block of it, where `held` is all that does as the code has it
+    const level = (at, held) => {
+      const all = new Set(held), next = id => standsAt(id).slice(1).find(up => up === at || isGroup(up) || all.has(up)) ?? "", stays = id => { const up = next(id); return id === at || up === at || !isGroup(up); };
+      return [...held.filter(stays), ...groups.filter(id => next(id) === at)];
+    };
+    // the levels around what a group names and where a group stands, which alone are other than the code's
+    cut.inside = {...CODE.inside};
+    for (const at of new Set([...was.keys(), ...moved.keys(), ...groups.map(id => moved.get(id))])) {
+      if (!at || isGroup(at) || (!CODE.inside[at] && (/^part:|\$$/.test(at) || kindIs(at, "class", "function")))) continue;
+      const held = level(at, writtenIn(at));
+      if (CODE.inside[at] || held.join() !== `${at}$`) cut.inside[at] = held;
+    }
+    for (const id of groups) cut.inside[id] = level(id, holds.get(id).filter(held => !isGroup(held)));
+    cut.top = level(PART_AROUND.size ? "" : partAround(""), CODE.top);
+    cut.parts = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
+    cut.known = new Set([...cut.top, ...Object.keys(cut.inside), ...Object.values(cut.inside).flat()]);
+    // the blocks groups took something from, and those of them in which something is left that does something
+    const lack = new Set([...was.keys(), ...moved.keys()].filter(id => !isGroup(id) && takenFrom(id).length)), left = doesOf().map(does => new Set(CUT.pieces.filter(p => does.has(p.id)).flatMap(p => standsAt(p.id)).filter(id => lack.has(id))));
+    const counts = (id, tests) => { const held = holds.get(id) || cut.parts[id]; return held ? held.some(id => counts(id, tests)) : !(lack.has(id) && !left[+tests].has(id)) && countsIn(id, tests); };
+    const other = new Set([...groups, ...lack, ...Object.keys(cut.parts)]), those = (code, is) => new Set([...[...code].filter(id => !other.has(id)), ...[...other].filter(is)]);
+    cut.bare = those(CODE.bare, id => !counts(id, true));
+    cut.tests = those(CODE.tests, id => counts(id, true) && !counts(id, false));
+    GROUPS.gone = new Set([...lack].filter(id => !left[1].has(id)));
+    for (const id of groups) if (codeNamed(id).every(code => GROUPS.gone.has(code))) GROUPS.gone.add(id);
+    // a part is for what the one package it holds is for, else for what the package of its name is
+    cut.docs = Object.fromEntries(Object.entries(cut.parts).map(([part, held]) => { const code = held.filter(id => !isGroup(id)), of = code.length === 1 ? code[0] : code.find(id => `part:${id}` === part); return [part, byId.get(of)?.doc || ""]; }));
+  }
+  Object.assign(CUT, cut);
   for (const p of CUT.pieces) p.frames = standsAt(p.id);
-}
+};
+regroup(null);
 
 // ---- the outline as a picture: what each block says of itself, and the graph the layout places ----
 const CARD = {w: 360, max: 440, pad: 14, bar: 44, sign: 14, chip: 18, gap: 12, rest: 26};
@@ -4103,11 +4352,37 @@ const orderSaid = O => {
 };
 // Which blocks are shown without all they hold, since some of it is asked for as a block of its own: `metrics` where its class
 // `Repeats` stands beside it. The own code of the module that is opened never held what is written beside it
+const listedShort = names => (names.length > 2 ? `${names.slice(0, 2).join(", ")} and ${names.length - 2} more` : names.join(" and "));
 const withoutSaid = O => O.place.blocks.filter(b => !O.place.through.includes(b)).flatMap(b => {
   const apart = O.place.blocks.filter(k => standsWithin(k, b)), names = O.frames.get("").names, out = apart.filter(k => !apart.some(a => standsWithin(k, a))).map(k => names.get(k)), one = out.length === 1;
-  const listed = out.length > 2 ? `${out.slice(0, 2).join(", ")} and ${out.length - 2} more` : out.join(" and ");
-  return out.length ? [`${names.get(b)} is shown without ${listed}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
+  return out.length ? [`${names.get(b)} is shown without ${listedShort(out)}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
 });
+// The same of what groups took: a closed block says it itself, of an opened one and of the place it stands here
+const takenHere = O => [...O.frames.values()].flatMap(F => {
+  const by = new Map(), name = F.key ? O.frames.get(F.parent).names.get(F.id) : lastName(O.place.asked?.[0] ?? "");
+  for (const t of F.without) under(by, t.group, t.name);
+  return [...by].map(([group, names]) => `${name} is shown without ${listedShort(names)}, which ${names.length > 1 ? "stand" : "stands"} in ${group}`);
+});
+// The groups that are not in the picture, each with the block it stands in and why (`Hierarchy::elsewhere`): nothing is left of it, it
+// holds one block alone, which is opened in its place, it stands in another block, or it holds test code alone and the outline none
+const groupsAway = O => {
+  const {through} = O.place, drawn = new Set([...O.blocks.values(), ...O.frames.values()].map(b => b.id).concat(openedAt(O.place))), {gone, holds, empty} = GROUPS;
+  const away = [...holds.keys()].sort(byText).filter(id => !drawn.has(id)).map(id => {
+    const at = standsAt(id)[1] ?? "", why = gone.has(id) || gone.has(at) ? "empty" : through.includes(id) ? "opened" : !O.tests && (CUT.tests.has(id) || CUT.bare.has(id)) ? "test" : "there";
+    return {id, name: groupName(id), at, why};
+  });
+  return [...empty.map(name => ({id: GROUP + name, name, at: "", why: "empty"})), ...away];
+};
+// the groups of the view, those of nothing the program has last, each with why it is not in the picture, where it is not (`groupsAway`)
+const groupsStand = O => {
+  const away = new Map(groupsAway(O).map(g => [g.id, g])), at = openedAt(O.place), all = [...GROUPS.holds.keys(), ...GROUPS.empty.map(name => GROUP + name)];
+  return all.map(id => away.get(id) ?? {id, name: groupName(id), at: "", why: id === at || id === O.place.asked?.join() ? "opened" : ""});
+};
+// what there is to say of a grouping beside the picture: the names of no one block, the groups nothing is left of, or why it is refused
+const groupsSaid = O => {
+  const {refused, unknown} = GROUPS, none = groupsAway(O).filter(g => g.why === "empty").map(g => g.name);
+  return refused ? [`The groups are not drawn. ${refused}`] : [...unknown.map(unknownSaid), ...(none.length ? [`Nothing is left of the group${none.length > 1 ? "s" : ""} ${allOf(none)}.`] : [])];
+};
 // what stands under the title: the order, what the bar on a block says, the way in, and how to see what a line to an opened block
 // stands for; each where the picture has one
 const outlineSays = O => {

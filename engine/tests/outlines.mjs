@@ -6,28 +6,31 @@
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, outlineOf, focusBlocks, worldKindOf};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, outlineOf, focusBlocks, worldKindOf, takeView, groupsSaid, groupsAway};";
 const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views, places, pieces}) => {
   const M = new Function("D", "window", model)(data, {});
   if (places) return places.map(M.worldKindOf);
   if (pieces) return M.CUT.pieces.map(p => p.frames);
   return views.map(view => {
+    M.takeView({...view, outline: true});
     // a coordinate the outline does not read leaves it as it is: a route shown before, and what is open in it
-    Object.assign(M.V, {route: data.nodes.find(n => n.entry)?.id || null, kind: "script", errors: true, receivers: true, compact: true, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true, beside: !!view.beside});
-    for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(["parts", "units"].includes(k) ? (view.open || {})[k] || [] : data.nodes.map(n => n.id));
-    const {place, frames, blocks, lines, tests} = M.outlineOf();
+    Object.assign(M.V, {route: data.nodes.find(n => n.entry)?.id || null, kind: "script", errors: true, receivers: true, compact: true});
+    for (const k of Object.keys(M.V.open)) if (!["parts", "units"].includes(k)) M.V.open[k] = new Set(data.nodes.map(n => n.id));
+    const O = M.outlineOf(), {place, frames, blocks, lines, tests} = O;
     const said = k => (blocks.has(k) ? blocks.get(k).holds.join("+") : `opened ${frames.get(k).id}`);
     const drawn = l => ({from: said(l.from), to: said(l.to), uses: l.uses, names: l.names.map(({name, id, uses}) => ({name, id, uses}))});
-    const one = ({doc, interface: names, open, entries, touches, rest, packages}) => ({doc, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest, packages: packages || []});
+    const one = ({doc, interface: names, open, entries, touches, rest, packages, group, called, without}) => ({doc, group, called, without, interface: names.map(n => ({...n, by: n.by.map(b => ({block: said(b.block), uses: b.uses})).sort((x, y) => (x.block < y.block ? -1 : 1))})), open, entries, touches: touches.map(({kind, places}) => ({kind, places})), rest: !!rest, packages: packages || []});
     return {
       tests, place: place.blocks, beside: place.beside,
       // the blocks the flowchart of the same view is of
       flowchart: [...M.focusBlocks()].sort(),
       blocks: Object.fromEntries([...blocks].map(([k, b]) => [said(k), one(b)])),
-      opens: [...blocks.values()].filter(b => b.opens).map(b => b.id),
+      opens: [...blocks].filter(([, b]) => b.opens).map(([k, b]) => [b.id, said(k)]),
+      // what the page says of the groups beside the blocks
+      groups: M.groupsSaid(O), away: M.groupsAway(O),
       lines: lines.map(drawn),
       frames: [...frames.values()].map(F => ({
-        of: F.id || "",
+        of: F.id || "", without: F.without,
         names: Object.fromEntries(F.held.map(k => [said(k), F.names.get((blocks.get(k) || frames.get(k)).id)])),
         lines: F.lines.map(drawn),
         layers: F.layers.map(l => l.map(said)),
