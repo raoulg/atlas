@@ -338,7 +338,7 @@ impl<'g> Tree<'g> {
             let ways: Vec<Vec<String>> = groups.code(group).iter().map(|code| self.written(code).split_off(1)).collect();
             let mut all: Vec<String> = ways[0].iter().filter(|up| ways.iter().all(|way| way.contains(up))).cloned().collect();
             let beyond = groups.outside.get(group).and_then(|block| all.iter().position(|up| up == block)).map_or(0, |at| at + 1);
-            all.split_off(beyond.min(all.len() - usize::from(!several)))
+            all.split_off(beyond.min(all.len().saturating_sub(usize::from(!several))))
         };
         let mut placed: Vec<(Vec<String>, String)> = groups.holds.keys().map(|group| (above(group), group.clone())).collect();
         // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it

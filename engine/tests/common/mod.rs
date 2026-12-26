@@ -1515,6 +1515,33 @@ pub fn programs(dirs: &[PathBuf]) -> Vec<PathBuf> {
     out
 }
 
+/// Two parts, of which the one ends in the names of the other: beside the package `web` with a function `page` and a module `form` stands a
+/// package `shop` with a package `web` in it, which has a module `page` and a module `form`.
+#[allow(dead_code)]
+pub fn ends_alike() -> Graph {
+    let form = "from pathlib import Path\n\n\ndef filled(x: int) -> int:\n    return x\n\n\nPath(\"started.txt\").write_text(\"now\")\n";
+    let page = "def page(x: int) -> int:\n    return x\n";
+    let manifest = "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n";
+    let root = std::env::temp_dir().join(format!("atlas-ends-{}", std::process::id()));
+    for (file, text) in [
+        ("one/pyproject.toml", manifest),
+        ("one/web/__init__.py", page),
+        ("one/web/form.py", form),
+        ("two/pyproject.toml", manifest),
+        ("two/shop/__init__.py", ""),
+        ("two/shop/web/__init__.py", form),
+        ("two/shop/web/page.py", "def show(x: int) -> int:\n    return x\n"),
+        ("two/shop/web/form.py", form),
+    ] {
+        let file = root.join(file);
+        std::fs::create_dir_all(file.parent().expect("has a folder")).expect("makes the folder");
+        std::fs::write(file, text).expect("writes the file");
+    }
+    let g = atlas_engine::parts::analyze_repo(&[root.clone()], &atlas_engine::Options::default()).expect("reads the program");
+    let _ = std::fs::remove_dir_all(&root);
+    g
+}
+
 /// Every program below `dir`: a directory with a manifest, and one that holds several beside one another, but for the two sides of
 /// a pair, a repository of several parts.
 fn below(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -37,7 +37,7 @@ fn written(files: &Files) -> Graph {
         std::fs::create_dir_all(file.parent().expect("has a folder")).expect("makes the folder");
         std::fs::write(file, text).expect("writes the file");
     }
-    let g = analyze_repo(&[root.clone()], &Options::default()).expect("reads the program");
+    let g = analyze(&root, &Options::default()).expect("reads the program");
     let _ = std::fs::remove_dir_all(root.parent().expect("has a parent"));
     g
 }
@@ -123,24 +123,6 @@ fn values() -> Graph {
     ])
 }
 
-/// Two parts, of which the one ends in the names of the other: beside the package `web` with a function `page` and a module `form` stands a
-/// package `shop` with a package `web` in it, which has a module `page` and a module `form`.
-fn ends_alike() -> Graph {
-    let part = |of: &str, files: &[(&str, &str)]| -> Files {
-        let files = files.iter().map(|(file, text)| (file.to_string(), text.to_string()));
-        manifest("python").into_iter().chain(files).map(|(file, text)| (format!("{of}/{file}"), text)).collect()
-    };
-    let form = "from pathlib import Path\n\n\ndef filled(x: int) -> int:\n    return x\n\n\nPath(\"started.txt\").write_text(\"now\")\n";
-    let page = "def page(x: int) -> int:\n    return x\n";
-    let inner =
-        [("shop/__init__.py", ""), ("shop/web/__init__.py", form), ("shop/web/page.py", "def show(x: int) -> int:\n    return x\n")];
-    let of = [
-        part("one", &[("web/__init__.py", page), ("web/form.py", form)]),
-        part("two", &[&inner[..], &[("shop/web/form.py", form)]].concat()),
-    ];
-    written(&of.concat())
-}
-
 /// The Python program `pack` of `files`.
 fn python(files: &[(&str, &str)]) -> Graph {
     written(&manifest("python").into_iter().chain(files.iter().map(|(file, text)| (file.to_string(), text.to_string()))).collect())
@@ -166,7 +148,7 @@ fn graphs() -> &'static [(String, Graph)] {
             ("many".to_string(), many()),
             ("deep".to_string(), deep()),
             ("values".to_string(), values()),
-            ("ends".to_string(), ends_alike()),
+            ("ends".to_string(), common::ends_alike()),
         ]);
         let parts = read.iter().filter(|(_, g)| g.parts.len() > 1).count();
         assert!(read.len() > 20 && parts > 2, "{} programs, {parts} of several parts", read.len());
@@ -1177,6 +1159,12 @@ fn a_group_stands_outside_the_block_it_leaves() {
         assert_eq!(is.iter().map(String::as_str).collect::<BTreeSet<_>>(), beside.iter().copied().collect(), "outside `{outside}`");
     }
     assert_eq!(at(parts, r#""billing.main.read""#, "part:billing"), ["billing", "orders", "Runs"], "beside the parts");
+    // the one part of a program is all of it, and nothing stands around a group that holds that
+    for outside in ["", r#", "outside": "tariff""#] {
+        let all = format!(r#"{{"groups": [{{"name": "All", "holds": ["part:post"]{outside}}}]}}"#);
+        let top = grouped(&post, &Grouping::read(&all).expect("a grouping")).top();
+        assert!(top.blocks().iter().map(|b| b.name.as_str()).eq(["desk", "parcels", "tariff"]), "{top:?}");
+    }
     let within = r#"{"groups": [{"name": "Work", "holds": ["tariff", {"name": "In", "holds": ["tariff.table"], "outside": "tariff"}]}]}"#;
     let within = grouped(&post, &Grouping::read(within).expect("a grouping"));
     let work = within.inside("Work").expect("a block");

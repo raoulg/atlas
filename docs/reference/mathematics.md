@@ -2110,16 +2110,17 @@ opened block stands the picture it had closed (Refinement keeps what it does not
 cannot appear outside that package. A group of pieces of two packages stands where those two stand beside one another, and each of
 the two is then without what the group took.
 
-*Further out.* Someone may mean a group to stand further out than that: a new package, made of modules of one. The blocks that hold all of a
-group's code stand in one another, so there is one row of places a group can have, from the smallest of these blocks out to the program, and
-to say where it stands is to pick one of them. The member `outside` does: it names a block of the row, and the group stands in the smallest one
-outside that, the next in the row. Named is the block it leaves, not the one it comes to stand in. Each place but the first has a block right inside it, so all of them can be said, the program
-itself too, which has no name where it has several parts. And it goes on holding while the code and the group change: a group that comes to
-hold something of another package stands outside that block already, and the member adds nothing. Nor does one that names a block that is not
-around the group. A package the picture passes through is a block of no level (Outline), so in it and just outside it a group is drawn alike, but for the picture of
-that package itself. Outside the outermost, a group stands in no part, beside the parts; a program of one part is that part, and outside it is no place. A group
-written in another stands as far out as that one reaches, and in that group itself at the last. All else follows as it did: the group stands
-strictly above each thing it names, and outside the block it stands in the picture is what it was.
+*Further out.* Someone may mean a group to stand further out than that: a new package, made of modules of one. The blocks that hold all of
+a group's code stand in one another, so there is one row of places a group can have, from the smallest of these blocks out to the program,
+and to say where it stands is to pick one of them. The member `outside` does: it names a block of the row, and the group stands in the
+smallest one outside that, the next in the row. Named is the block it leaves, not the one it comes to stand in. Each place but the first
+has a block right inside it, so all of them can be said, the program itself too, which has no name where it has several parts. And it goes
+on holding while the code and the group change: a group that comes to hold something of another package stands outside that block already,
+and the member adds nothing. Nor does one that names a block that is not around the group. A package the picture passes through is a block
+of no level (Outline), so in it and just outside it a group is drawn alike, but for the picture of that package itself. Outside the
+outermost, a group stands in no part, beside the parts; a program of one part is that part, and outside it is no place. A group written in
+another stands as far out as that one reaches, and in that group itself at the last. All else follows as it did: the group stands strictly
+above each thing it names, and outside the block it stands in the picture is what it was.
 
 In another group a group stands only where it is written in it. Someone may put `measure` in one group and one of its modules in
 another, to ask what follows when that module stands elsewhere than the rest. The smallest block that holds the module is `measure`,
@@ -2128,20 +2129,19 @@ on up. A group written inside another stands in the smallest block of the code t
 `measure` with `record` leaves a group of two modules of `measure` where it was, inside `measure`, when it is written in the new
 one. Where the group around it does not reach that block, it stands in that group itself.
 
-*It is a tree.* From a piece the way goes up: from what a group names to the group, from a group to where it stands, and from
-everything else to where the code puts it. The block all of a group stands in is, in the code's tree, strictly above each thing it
-names, and to stand further out or beside another group is to stand higher still. So where the way has passed a group it goes on higher in the code
-than it left it, and it ends at the program. No grouping runs in circles, whatever it names, and none has to be refused for it.
+*It is a tree.* From a piece the way goes up: from what a group names to the group, from a group to where it stands, and from everything
+else to where the code puts it. The block all of a group stands in is, in the code's tree, strictly above each thing it names, and to
+stand further out or beside another group is to stand higher still. So where the way has passed a group it goes on higher in the code than
+it left it, and it ends at the program. No grouping runs in circles, whatever it names, and none has to be refused for it.
 
-*What a group can name.* An id the outline gives: a part, a package, a package's or a module's own code, a module, a class or a
-function. A piece stands in the innermost of these that a group names, as it stands in the innermost id that a block names. A
-function is the smallest of them. A method stays with its class, since a class is the arrow it carries (Currying), and a variant
-with its sum. A constant stays with its module. An id is of the one block it is, though the ids of others may end in it (`web.page`, a
-function of a package `web`, beside the module `shop.web.page`). A name an
-outline prints says as much as an id: of several blocks of one name the one that stands furthest out is meant, where there is one.
-How far out one stands is how many names its id has. A function stands in its module and the module in its package, and a
-package's own module is the package: what that writes (`shop.Config`) is a name of the package, as its modules are, and stands
-further out than what one of these writes (`shop.web.Config`).
+*What a group can name.* An id the outline gives: a part, a package, a package's or a module's own code, a module, a class or a function.
+A piece stands in the innermost of these that a group names, as it stands in the innermost id that a block names. A function is the
+smallest of them. A method stays with its class, since a class is the arrow it carries (Currying), and a variant with its sum. A constant
+stays with its module. An id is of the one block it is, though the ids of others may end in it (`web.page`, a function of a package `web`,
+beside the module `shop.web.page`). A name an outline prints says as much as an id: of several blocks of one name the one that stands
+furthest out is meant, where there is one. How far out one stands is how many names its id has. A function stands in its module and the
+module in its package, and a package's own module is the package: what that writes (`shop.Config`) is a name of the package, as its
+modules are, and stands further out than what one of these writes (`shop.web.Config`).
 
 The own code of a module, `x$`, stands in the module beside its classes and functions (Outline). So a group that names it
 leaves these in the module. The own module of a package that holds others is a block of the package's level with all that is
@@ -2412,44 +2412,47 @@ refused is not drawn: the page says why, in the engine's words, and stays on the
 address is opened or the code is read anew, that is the picture of the code's own tree, and the view goes on asking.
 
 *Choosing.* A person chooses blocks in the picture or by their names, to set them beside one another or to put them in a group. A name
-stands for the block that has it, a method's for the class it is written in; one that several blocks go by stands for none, and which they are is
-said. The choice is a mark on the picture, as a pin is, and no part of what the picture is a
-function of; what is asked for with it, the blocks in focus beside one another or the groups, is. It keeps each block as it was chosen: a
-module's own code beside its classes is that code in a group, and the module in a row of columns, where it stands beside other modules.
+stands for the block that has it, a method's for the class it is written in; one that several blocks go by stands for none, and which they
+are is said. The choice is a mark on the picture, as a pin is, and no part of what the picture is a function of; what is asked for with
+it, the blocks in focus beside one another or the groups, is. It keeps each block as it was chosen: a module's own code beside its classes
+is that code in a group, and the module in a row of columns, where it stands beside other modules.
 
 *Steps.* To move a piece is to name it in another group (Grouping), so whatever a person does with groups in the picture is a change of
-which group names what. A step is a function of the grouping and of what is asked, and what it gives is a grouping, or why it is none. So a
-gesture, the button for it and the grouping written by hand agree, since they are one function and its value. There are four: blocks go into a group, a new
-one or one there is; they come out of the group that holds them, and a group out of the block it stands in too, one place further out
-(Grouping), and back; a group is taken apart, which is all it holds coming out; and a group is called otherwise. What a step names it names by its id, which is of one block, so that it says the same when the code is read again.
+which group names what. A step is a function of the grouping and of what is asked, and what it gives is a grouping, or why it is none. So
+a gesture, the button for it and the grouping written by hand agree, since they are one function and its value. There are four: blocks go
+into a group, a new one or one there is; they come out of the group that holds them, and a group out of the block it stands in too, one
+place further out (Grouping), and back; a group is taken apart, which is all it holds coming out; and a group is called otherwise. What a
+step names it names by its id, which is of one block, so that it says the same when the code is read again.
 
 A block goes as it stands in the picture. What groups took from it stays where it is, and a group that stands in it goes along: a group
-stands in another only where it is written in it, so it is written where the block goes. What goes into a group stands in the group itself: two blocks of which one holds the other are two
-blocks of it, as they are where they stand beside one another.
+stands in another only where it is written in it, so it is written where the block goes. What goes into a group stands in the group
+itself: two blocks of which one holds the other are two blocks of it, as they are where they stand beside one another.
 
-Outside a block that a group stands in nothing changes by the group (Grouping). So a new group is written in the innermost group
-that all its blocks stand in, and what comes out of a group stands in what holds that group: where the code has it, as far as that stands
-there, and else named by it. Blocks that are put in a group which is then taken apart stand as they stood. A group of which the last block
-came out is none, as a block of which nothing is left is none.
+Outside a block that a group stands in nothing changes by the group (Grouping). So a new group is written in the innermost group that all
+its blocks stand in, and what comes out of a group stands in what holds that group: where the code has it, as far as that stands there,
+and else named by it. Blocks that are put in a group which is then taken apart stand as they stood. A group of which the last block came
+out is none, as a block of which nothing is left is none.
 
-What changes nothing is no step: a block is not put in the group that holds it. Nor is one put in a group that stands in it, since the group,
-which stands around what it holds, would come to stand around the block, and the step would have moved the group. Dropped on a block of the code, two blocks
-are one group with the name of the block that was there, in the group that one stands in, since it is the other that moved. Where the code
-has the block in the one it is dropped on, no group need say so: it stands there by being named in none, and a group by standing outside
-nothing that is in it. The ground of the picture is what its blocks stand in, so a group that is dragged there is out of the block it stood in. Which places
-there are to go to is what the picture tells apart: a package it passes through is no place in it.
+What changes nothing is no step: a block is not put in the group that holds it. Nor is one put in a group that stands in it, since the
+group, which stands around what it holds, would come to stand around the block, and the step would have moved the group. Dropped on a
+block of the code, two blocks are one group with the name of the block that was there, in the group that one stands in, since it is the
+other that moved. Where the code has the block in the one it is dropped on, no group need say so: it stands there by being named in none,
+and a group by standing outside nothing that is in it. The ground of the picture is what its blocks stand in, so a group that is dragged
+there is out of the block it stood in. Which places there are to go to is what the picture tells apart: a package it passes through is no
+place in it.
 
-*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and else as near
-to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and a group that is gone is in focus by what
-it held. What a step moved out of the picture is said in words, with where it stands.
+*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and
+else as near to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and a
+group that is gone is in focus by what it held. What a step moved out of the picture is said in words, with where it stands.
 
-*Taken back.* A step leads from one view to another. Taken back, what is different between the two is made as it was, and what was changed in the
-view since is left as it is: a block opened since stays open. So a step and its undo give back the view there was, and the steps are kept as what each
-changed of the view. An agent's look that changes the groups or has none is a step too, and so the grouping of a reader is not lost by it. The page
-has one address, which each view replaces, and no entry in the history of the browser for any of them; so it has none for a step.
+*Taken back.* A step leads from one view to another. Taken back, what is different between the two is made as it was, and what was changed
+in the view since is left as it is: a block opened since stays open. So a step and its undo give back the view there was, and the steps
+are kept as what each changed of the view. An agent's look that changes the groups or has none is a step too, and so the grouping of a
+reader is not lost by it. The page has one address, which each view replaces, and no entry in the history of the browser for any of them;
+so it has none for a step.
 
-*Pointing.* What is pointed at, from the row of groups, by its name or by an agent, is lit where it stands. A block that stands whole in the window leaves the
-picture where it is, and any other is brought in by the least move.
+*Pointing.* What is pointed at, from the row of groups, by its name or by an agent, is lit where it stands. A block that stands whole in
+the window leaves the picture where it is, and any other is brought in by the least move.
 
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotients by what
 each frame holds and by what is closed; `standsFor`, the lines a line stands for, and `linesAt`, those of a block; `outlineLaid`, which lays each frame out by

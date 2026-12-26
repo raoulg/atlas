@@ -45,6 +45,7 @@ fn graphs() -> &'static [(String, Graph)] {
             let threads: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
             threads.into_iter().flat_map(|t| t.join().expect("reads")).collect()
         });
+        read.push(("made/ends".to_string(), common::ends_alike()));
         read.sort_by(|a, b| a.0.cmp(&b.0));
         assert!(read.len() > 100, "{} programs", read.len());
         read
@@ -1429,12 +1430,15 @@ fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
             let own = |id: &&String| id.ends_with('$');
             held.iter().filter(|id| !own(id)).skip(usize::from(!held.iter().any(own))).copied().collect()
         };
-        for ((part, holds), (other, _)) in cut.parts.iter().zip(cut.parts.iter().skip(1)).flat_map(|(a, b)| [(a, b), (b, a)]).take(4) {
+        for ((part, holds), (other, others)) in cut.parts.iter().zip(cut.parts.iter().skip(1)).flat_map(|(a, b)| [(a, b), (b, a)]).take(4) {
             let named = |id: &str| json!({"name": other.trim_start_matches("part:"), "holds": [id]});
             let took = took(part);
             // the part, and the first package it holds, which may be all of it
             let left = [part].into_iter().chain(holds).take(2).map(|id| json!([named(id), {"name": "Took", "holds": took}]));
             of.push(json!([named(part)]));
+            // and a part of which one group is all that stands in it, which has something of a package that went elsewhere
+            let first = holds.first().and_then(|id| Some((id, cut.inside.get(id)?.iter().find(|k| *k != id)?)));
+            of.extend(first.map(|(id, one)| json!([{"name": "Alone", "holds": [one], "outside": id}, {"name": "All", "holds": holds.iter().chain(others.first()).collect::<Vec<_>>()}])));
             of.extend(left.filter(|_| !took.is_empty()));
         }
         // and a group called as a block in another package is, by the least of its name: beside that block it stands in the rest
