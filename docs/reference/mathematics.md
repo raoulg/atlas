@@ -2053,8 +2053,9 @@ and `Role.ADMIN`, which reads the enum, use what they name, and so does a signat
 piece whose body reads the name, a function, a method or a class, and of the module where its own code does, in the module
 that writes the name as in any other; a decorator is read by what it stands on. What a piece calls, builds or extends, or
 takes as a type, it names too, and that is the one use: to read the name is no second beside it. A name is what is meant where
-it stands: one that a parameter, a local or a pattern of the body binds is not the module's, and a label (a field, a keyword, a
-key) names nothing of it. The graph holds a constant, an alias and a member of neither as a piece: the use ends at the module
+it stands: one that a parameter, a local or a pattern of the body binds is not the module's, one that an import in the body
+gives is what that import names, there alone, and of two the innermost says; and a label (a field, a keyword, a key) names
+nothing of the module. The graph holds a constant, an alias and a member of neither as a piece: the use ends at the module
 that writes it, with its name (`orders.lines.LIMIT`). A value a module keeps and its functions change is a place where data
 rests, and to read it is to take from that place, and no use of the module.
 
@@ -2064,7 +2065,10 @@ only trace the graph holds, and it is counted. A name a module hands on is one n
 (`orders.price` is `orders.lines.price`, where `orders/__init__.py` imports it), so an import ends where what it names is
 written, through however many modules hand it on, by its name or by a star or a glob that takes every name. A package may
 hand on a name that one of its modules has too (`settings`, from `orders/settings.py`): the path `orders.settings` then names
-what the package hands on, as it does where the program runs, and not the module. What an import names is then one of three
+what the package hands on, as it does where the program runs, and not the module. So it is at each step of a path: the module
+the step stands in says first what it binds the name to, a library's among them, and only a name it binds to nothing is the
+piece that has that path. A name a module exports something under (`export { price as cost }`) is one it gives others, and its
+own code goes by what it writes. What an import names is then one of three
 things: a definition with what it holds; a constant or an alias, by its own name in the module that writes it
 (`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a module, for what is written in it
 and what it hands on from below it. The rule is about the module that imports and what the import names, and about no block,
