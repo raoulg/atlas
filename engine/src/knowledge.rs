@@ -2390,6 +2390,10 @@ pub const PYTHON_PATH_FUNCTIONS: &[(&str, &str, PathFn)] = &[
 pub const PYTHON_RUN_PATHS: &[(&str, &str, PathFn)] =
     &[("os", "getcwd", PathFn::Here), ("posixpath", "dirname", PathFn::Parent), ("ntpath", "dirname", PathFn::Parent)];
 
+/// The names every module has, whatever its code: they say nothing of which module it is.
+pub const PYTHON_MODULE_NAMES: &[&str] =
+    &["__name__", "__file__", "__path__", "__doc__", "__dict__", "__package__", "__spec__", "__loader__", "__cached__", "__builtins__"];
+
 /// The list Python looks for a module in.
 pub const PYTHON_PATH: &str = "sys.path";
 

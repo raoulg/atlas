@@ -296,15 +296,13 @@ impl Paths {
         put: &[(PathBuf, PathBuf)],
         imports: &mut HashMap<String, HashMap<String, String>>,
     ) -> BTreeMap<usize, BTreeSet<SystemPathBuf>> {
+        let code = |file: File| parsed_module(db, db.program_file(file).python_file(db)).load(db);
         let given: RefCell<HashMap<PathBuf, Option<HashSet<String>>>> = RefCell::default();
         let gives = |file: &Path, name: &str| {
-            let names = |path: &PathBuf| {
-                let file = db.file(&SystemPathBuf::from_path_buf(path.clone()).ok()?)?;
-                gives(parsed_module(db, db.program_file(file).python_file(db)).load(db).suite())
-            };
+            let names = |path: &PathBuf| gives(code(db.file(&SystemPathBuf::from_path_buf(path.clone()).ok()?)?).suite());
             given.borrow_mut().entry(file.to_path_buf()).or_insert_with_key(names).as_ref().is_none_or(|names| names.contains(name))
         };
-        let read: Vec<(&Path, &[(Import, Option<Named>)])> = self.files.iter().map(|f| (f.path.as_path(), &f.names[..])).collect();
+        let read: Vec<_> = self.files.iter().map(|f| (f.path.as_path(), &f.names[..], Import::used(code(f.file).suite()))).collect();
         let found = self.folders.put(&read, put, &|name| self.library(name), &gives);
         let mut from: BTreeMap<usize, BTreeSet<SystemPathBuf>> = BTreeMap::new();
         for (f, i, named) in found {
