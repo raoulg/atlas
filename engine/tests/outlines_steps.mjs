@@ -186,6 +186,17 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     if (!same(offers.map(o => [o.say, o.step.why]), [["as one group", why]]) || !offers[0].title.includes(why)) say("offered", `${name}: while the groups are refused the bar has ${JSON.stringify(offers)}`);
     M.takeView({outline: true, groups: null});
   }
+  // A group of nothing the program has can be said to stand outside what no group can: a block that is put in it, or dropped on it, is refused
+  // for that, in the words the grouping is refused with where it is written so by hand
+  const none = (outside, ...held) => [{name: "Mine", holds: [b]}, {name: "None", holds: ["ext:none", ...held], outside}], full = outside => none(outside, a);
+  const never = b && data.nodes.map(n => n.id).find(id => !M.placed(none(id)).refused && M.placed(full(id)).refused?.includes("cannot stand outside"));
+  if (never) {
+    M.takeView({outline: true, groups: none(never)});
+    const {refused: why} = M.placed(full(never)), steps = [M.intoGroup([a], "group:None"), M.droppedOn([a], "group:None")];
+    taken.never = (taken.never || 0) + 1;
+    if (steps.some(step => step.why !== why)) say("refused", `${name}: ${a} into a group outside ${never} is none, since ${steps.map(step => step.why)}, and not since ${why}`);
+    M.takeView({outline: true, groups: null});
+  }
   // A group of the first two blocks in a block that is opened: taken out by its button, dropped on the ground around that block, or written so
   // by hand, it stands beside the block; and by the button back, or dropped on the block, it stands in it as it did
   M.takeView({outline: true});
@@ -344,7 +355,7 @@ function refused(M, {kind, ids, to, on, text, step, frame}, at) {
   const stays = id => isGroup(id) && placeIn(wayUp(id)) !== by.get(id) && !M.placesFor(M.groupsByIds(M.V.groups), id).next;
   const reason = {back: kind === "back" && !goesBack(M, to), ground: kind === "ground" && !frame, one: false, into: around || ids.every(there), out: !ids.some(id => (isGroup(id) ? placeIn(wayUp(id)) : by.get(id)) && !stays(id)), apart: false, called: name === "the rest" || (by.has(`group:${name}`) && (name === to.slice(6) || step.why.includes("is taken"))), dropped: around || ids.every(there)}[kind];
   // or the group would come to hold something, and cannot stand outside what it is said to
-  if (!reason && !(kind === "into" && step.why.includes("cannot stand outside"))) say("refused", `${at}: it is none, since ${step.why}`);
+  if (!reason && !(isGroup(goal || "") && step.why.includes("cannot stand outside"))) say("refused", `${at}: it is none, since ${step.why}`);
 }
 // What each step does to the groups a piece of the code stands in: a piece in a block that moves is in those of it that move with the block,
 // and then in those the block comes to stand in; and any other stands where it stood

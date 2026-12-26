@@ -4275,8 +4275,8 @@ const groupStep = (make, out = false) => {
     const {refused, holds, moved: ways} = placed(left.length ? left : null), there = ids => ids.filter(id => !isGroup(id) || holds.has(id));
     // what each stood in and stands in, as far as the picture tells it
     const picture = pictureOf(), stood = id => placeIn(wayUp(id), GROUPS.moved, picture), stands = id => placeIn(wayOf(id, ways), ways, picture), moved = there(asked).filter(id => stood(id) !== stands(id));
-    if (!moved.length && sameSaid(groupsIn(groups), groupsIn(before))) throw {refused: "nothing changes by it"};
     if (about.to && refused) throw {refused};
+    if (!moved.length && sameSaid(groupsIn(groups), groupsIn(before))) throw {refused: "nothing changes by it"};
     const once = ids => [...new Set(ids)].filter(Boolean), of = moved.filter(id => !wayOf(id, ways).includes(stood(id))).map(stood);
     return {groups: left.length ? left : null, ...about, moved, was: was ?? moved, now: there(now ?? moved), of: once(of), at: once(moved.map(stands))};
   } catch (e) { if (!e.refused) throw e; return {why: e.refused}; }
