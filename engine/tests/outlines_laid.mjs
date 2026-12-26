@@ -3,19 +3,20 @@
 // blocks opened, and with one in it and one beside it opened too (`outlineLaid` in `viewer/plan.js`, by the layout engine the page
 // has and in the way the page asks it), and each view in a narrow window and as one of many blocks, and prints how many it laid out
 // and what it found broken. Of each view it lays the blocks out beside one another too, closed and opened, and of programs made
-// at random. `engine/tests/outlines.rs` holds that to be nothing.
+// at random; and of each block that opens it puts a group in it, and holds the picture around it to what it was. A view may have groups.
+// `engine/tests/outlines.rs` holds that to be nothing.
 import fs from "node:fs";
 import {createRequire} from "node:module";
 
 const [planJs, elkJs, askedJson] = process.argv.slice(2);
 const elk = new (createRequire(import.meta.url)(elkJs))();
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineLaid, CARD, askedAs, withinOutline, outlinePlace, standOn, startsOn, READABLE};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, outlineLaid, CARD, askedAs, withinOutline, outlinePlace, standOn, startsOn, READABLE, takeView, codeOf};";
 // the page measures its letters; here each is as wide as the widest of its kind of text
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const WIDE = {w: 1380, h: 620}, NARROW = {w: 580, h: 540};
 
 const faults = [];
-let laid = 0, opened = 0, beside = 0;
+let laid = 0, opened = 0, beside = 0, outside = 0;
 const opening = ids => ({parts: ids.filter(id => id.startsWith("part:")).map(id => id.slice(5)), units: ids.filter(id => !id.startsWith("part:"))});
 const programs = JSON.parse(fs.readFileSync(askedJson, "utf8"));
 for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
@@ -34,11 +35,10 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
     return done;
   };
   const draw = async (view, open, room = WIDE, many = glance) => {
-    Object.assign(M.V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), beside: !!view.beside, tests: false});
-    for (const k of Object.keys(M.V.open)) M.V.open[k] = new Set(opening(open)[k] || []);
+    M.takeView({outline: true, part: view.part, focus: view.focus, beside: view.beside, groups: view.groups, open: opening(open)});
     M.CUT.glance = many;
     laid++;
-    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify({part: view.part, focus: view.focus, beside: view.beside})} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
+    const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify({part: view.part, focus: view.focus, beside: view.beside, groups: view.groups})} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
     faults.push(...[...broken(P, M.CARD, many), ...(P.O.place.beside ? inColumns(P, M) : [])].map(why => `${said}: ${why}`));
     return {...P, said};
   };
@@ -51,14 +51,14 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
     }
   };
   const drawn = P => JSON.stringify([[...P.pos], [...P.runs]]);
-  const placed = view => { Object.assign(M.V, {part: view.part || null, focus: new Set(view.focus || []), beside: false}); return M.outlinePlace().blocks; };
+  const placed = view => { M.takeView({outline: true, part: view.part, focus: view.focus, groups: view.groups}); return M.outlinePlace().blocks; };
   // the blocks `ids` beside one another: the columns are the same in whatever order they are asked for, and one that opens keeps its
   // place in the row and leaves every other as wide as it was; every one of them opened, and what stands in them
-  const columns = async several => {
+  const columns = async (several, groups) => {
     const ids = [...new Set(several)];
     if (ids.length < 2) return;
     beside++;
-    const view = {focus: ids.map(M.askedAs), beside: true}, closed = await draw(view, []), opens = P => [...P.O.blocks.values()].filter(b => b.opens).map(b => b.id);
+    const view = {focus: ids.map(M.askedAs), beside: true, groups}, closed = await draw(view, []), opens = P => [...P.O.blocks.values()].filter(b => b.opens).map(b => b.id);
     if (!closed.O.place.beside) return faults.push(`${closed.said}: several blocks do not stand beside one another`);
     if (drawn(await draw({...view, focus: [...view.focus].reverse()}, [])) !== drawn(closed)) faults.push(`${closed.said}: asked for in another order the picture is another`);
     await draw(view, opens(closed), WIDE, 1);
@@ -69,7 +69,7 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
       if (k < M.READABLE - 1e-9 || (P.w * k > win.w && Math.abs(first.x * k + x - win.x) > 1) || (first.h * k > win.h && Math.abs(whole.y * k + y - win.y) > 1)) faults.push(`${P.said}: the page stands at ${k}, its first column at ${first.x * k + x}`);
     }
     // the same names as one place stand in layers, as those of a folder do; a program made at random is asked for its columns alone
-    if (!name.startsWith("random") && (await draw({focus: view.focus}, [])).O.place.beside) faults.push(`${closed.said}: one place stands beside itself`);
+    if (!name.startsWith("random") && (await draw({focus: view.focus, groups}, [])).O.place.beside) faults.push(`${closed.said}: one place stands beside itself`);
     let open = [], P = closed;
     for (const id of opens(closed)) {
       const Q = await draw(view, open = [...open, id]);
@@ -83,12 +83,21 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
   for (const view of views) {
     // all the blocks of the place; and one of them beside what stands in the next, and beside what stands in itself
     const ids = placed(view), first = id => [...M.withinOutline(id)].filter(k => k !== id && !M.CUT.bare.has(k) && !M.CUT.tests.has(k)).at(-1);
-    await columns(ids.slice(0, 18));
-    if (ids.length > 1 && first(ids[1])) await columns([ids[0], first(ids[1])]);
+    await columns(ids.slice(0, 18), view.groups);
+    if (ids.length > 1 && first(ids[1])) await columns([ids[0], first(ids[1])], view.groups);
     const holds = ids.find(id => first(id));
-    if (holds) await columns([...ids.slice(0, 3).filter(id => id !== holds), holds, first(holds)]);
+    if (holds) await columns([...ids.slice(0, 3).filter(id => id !== holds), holds, first(holds)], view.groups);
     if (name.startsWith("random")) continue;
     const closed = await draw(view, []);
+    // outside a block that holds all of a group's code the picture is what it was: the same boxes, with the same words, in the same places
+    const inner = b => [...M.withinOutline(b.id)].filter(k => k !== b.id && !M.CUT.bare.has(k)), wide = [...closed.O.blocks.values()].filter(b => b.opens && !b.id.startsWith("part:") && inner(b).length > 2);
+    for (const b of view.groups ? [] : wide.slice(0, 1)) {
+      const within = inner(b), [one, other] = [within[0], within.at(-1)];
+      const P = await draw({...view, groups: [{name: "Runs", holds: [one, other]}]}, []), of = Q => JSON.stringify([[...Q.pos], [...Q.runs], [...Q.cards]]);
+      outside++;
+      if (of(P) !== of(closed)) faults.push(`${P.said}: with a group in ${b.id} the picture around it is another`);
+    }
+    M.takeView({outline: true, part: view.part, focus: view.focus});
     await draw(view, [], NARROW);
     await draw(view, [], WIDE, 1);
     for (const b of closed.O.blocks.values()) {
@@ -202,7 +211,7 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   // crosses no other block, no title, no words of another line and no border of an opened block; and it goes no way twice
   const drawn = [...O.frames.values()].flatMap(F => F.lines.map(L => `${L.from}>${L.to}`));
   // the link that runs against the order says in the layers which use it is, and no other line has words
-  if (!O.place.beside) for (const [id, {line, text}] of links) if ((text || []).join(" ") !== (line.against ? `${line.telling.user} → ${line.telling.used}` : "")) say(`the line ${id} has the words ${text}`);
+  if (!O.place.beside) for (const [id, {line, text}] of links) if ((text || []).join(" ") !== (line.against && ![line.from, line.to].some(k => k.startsWith("group:")) ? `${line.telling.user} → ${line.telling.used}` : "")) say(`the line ${id} has the words ${text}`);
   if (JSON.stringify([...links.keys()].sort()) !== JSON.stringify(drawn.sort())) say(`the picture has the lines ${[...links.keys()]} for ${drawn}`);
   const around = k => { const out = new Set(); for (let f = (O.blocks.get(k) || O.frames.get(k))?.parent; f; f = O.frames.get(f).parent) out.add(f); return out; };
   for (const [id, {line, a, b}] of links) {
@@ -225,7 +234,7 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   }
   // every word stands in its box
   const wide = {
-    title: r => r.opens + size("title", r.text) + (r.open ? size("open", r.open.text) + (r.open.bar === null ? 0 : CARD.bar + 8) : 0), doc: r => size("doc", r.text), rest: r => size("rest", r.text),
+    title: r => r.opens + size("title", r.text) + (r.open ? size("open", r.open.text) + (r.open.bar === null ? 0 : CARD.bar + 8) : 0), doc: r => size("doc", r.text), holds: r => size("doc", r.text), without: r => size("doc", r.text), rest: r => size("rest", r.text),
     name: r => (r.x || 0) + size("name", r.text), kinds: r => Math.max(...r.chips.map(c => c.x + (c.text ? CARD.chip + size(c.role, c.text) : CARD.sign))),
   };
   for (const [k, card] of cards) {
@@ -240,4 +249,4 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   }
   return [...new Set(out)];
 }
-process.stdout.write(JSON.stringify({laid, opened, beside, faults}));
+process.stdout.write(JSON.stringify({laid, opened, beside, outside, faults}));

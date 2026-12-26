@@ -3964,6 +3964,9 @@ const outlineOf = () => {
   }
   return {place, tests, frames, blocks, lines, most: Math.max(1, ...frames.get("").lines.map(L => L.uses))};
 };
+// whether a line is marked as one that runs against the flow of the code: the thinnest link of a cycle, but none that ends at a group, of
+// which nobody has said what it is for (`Outline::warns`)
+const warns = L => !!L.against && ![L.from, L.to].some(isGroup);
 // the name of the box `k` among those of the frame `F`
 const nameIn = (O, F, k) => F.names.get((O.blocks.get(k) || O.frames.get(k)).id);
 // a line by its two ends, as the page and an agent name it; and where it ends in the picture: at a block, or at the rest, which
@@ -4273,6 +4276,10 @@ const placeSaid = ({kind, places}) => {
   return modules.some(m => idStandsIn(named, m.id)) ? lastName(named) : named;
 };
 const NO_PURPOSE = "no purpose written";
+// what a block is for, in its author's words; of a group, that it is one and what it holds
+const purposeSaid = b => (b.group ? `a group: ${b.called.join(", ")}` : b.doc || NO_PURPOSE);
+// what groups took from a block, by the group it is in now
+const takenSaid = without => { const by = new Map(); for (const t of without) under(by, t.group, t.name); return `without ${[...by].map(([group, names]) => `${names.join(", ")}, now in ${group}`).join("; ")}`; };
 // what a closed block says: on one line its name and how much of it is used from outside; what it is for; the names it offers, or of a
 // function its signature; and
 // on one line what the world starts in it and the places it touches, those that find no room by the sign of their kind alone. Each
@@ -4287,8 +4294,12 @@ const cardOf = (b, title, few, size, wide = 0) => {
   const row = (kind, h, said) => { rows.push({kind, y, h, ...said}); y += h; };
   row("title", 25, {text: fits("title", opens + right)(title), opens, open});
   if (few) {
-    const purpose = b.doc ? packed(b.doc.split(/\s+/).map(fits("doc", 14)), " ", inner, 2, t => size("doc", t), () => "…") : [NO_PURPOSE];
-    for (const text of purpose) row("doc", 17, {text: text.replace(/[\s,;:([]+…$/, "…"), gap: !b.doc});
+    // a group holds what it does where a block has its purpose, which leaves a line for what groups took from it
+    const said = t => size("doc", t), lead = "a group: ", held = b.group && packed(b.called.map(name => cutTo(name, inner - said(lead + ", + 99"), said)), ", ", inner - said(lead), 1, said, n => `, + ${n}`);
+    const purpose = b.doc ? packed(b.doc.split(/\s+/).map(fits("doc", 14)), " ", inner, b.without.length ? 1 : 2, said, () => "…") : [NO_PURPOSE];
+    if (held) row("holds", 17, {text: lead + held[0], all: [purposeSaid(b)]});
+    else for (const text of purpose) row("doc", 17, {text: text.replace(/[\s,;:([]+…$/, "…"), gap: !b.doc});
+    if (b.without.length) row("without", 17, {text: fits("doc", 0)(takenSaid(b.without)), all: [takenSaid(b.without)]});
     const fn = functionOf(b), offers = b.interface.map(n => fits("name", size("name", more(b.interface.length)))(n.name));
     const names = fn ? signed(fn, inner, t => size("name", t)) : packed(offers, " · ", inner, 1, t => size("name", t), more);
     if (names.length) y += 3;
@@ -4320,7 +4331,7 @@ const restCard = (b, side, w, size) => {
   const uses = p => b[side].get(p.holds[0]) || 0, near = b.packages.filter(uses).sort((x, y) => uses(y) - uses(x) || byText(x.name, y.name));
   const x = size("rest", LABEL.rest) + 16;
   if (!near.length) w = Math.max(w, x + size("name", NO_USE.rest) + 2 * CARD.pad);
-  const inner = w - 2 * CARD.pad - x, named = near.length ? near.map(p => p.name) : [NO_USE.rest];
+  const inner = w - 2 * CARD.pad - x, named = near.length ? near.map(p => p.name + (isGroup(p.holds[0]) ? " (a group)" : "")) : [NO_USE.rest];
   const text = packed(named.map(n => cutTo(n, inner - (named.length > 1 ? 50 : 0), t => size("name", t))), " · ", inner, 1, t => size("name", t), n => ` · + ${n}`)[0];
   return {w, h: CARD.rest, title: LABEL.rest, rest: true, rows: [{kind: "rest", y: 4, h: 18, text: LABEL.rest}, {kind: "name", y: 5, h: 17, x, text}]};
 };
@@ -4388,7 +4399,15 @@ const groupsSaid = O => {
 const outlineSays = O => {
   const blocks = [...O.blocks.values()].filter(b => !b.rest), few = b => O.frames.get(b.parent).held.length <= CUT.glance;
   const crosses = [...O.frames.values()].some(F => F.lines.some(L => O.frames.has(L.from) || O.frames.has(L.to)));
-  return [orderSaid(O), ...withoutSaid(O), blocks.some(b => few(b) && openSaid(b)?.bar) && "the bar: how many of its functions the others use", blocks.some(b => b.opens) && "click a block to open it", crosses && "point at a line or a block: which of the blocks inside use which"].filter(Boolean);
+  return [orderSaid(O), ...withoutSaid(O), ...takenHere(O), blocks.some(b => few(b) && openSaid(b)?.bar) && "the bar: how many of its functions the others use", blocks.some(b => b.opens) && "click a block to open it", crosses && "point at a line or a block: which of the blocks inside use which"].filter(Boolean);
+};
+// The lines under the title, each at most `wide` by what `size` says of a text: what the picture says of itself, and on lines of their own
+// what there is to say of its groups. A sentence with a name too long for a line runs on over the next ones
+const NO_CODE = "Atlas finds no code here: no module, no class and no function.";
+const saysUnder = (O, wide, size) => {
+  const wrapped = text => packed(text.split(" "), " ", wide, 4, size, () => " …"), own = O.blocks.size ? outlineSays(O) : [takenHere(O)[0] ?? NO_CODE], groups = groupsSaid(O), most = groups.length > 6 ? 5 : groups.length;
+  const lines = own.some(text => size(text) > Math.max(wide, 900)) ? own.flatMap(wrapped) : packed(own, " · ", wide, 4, size, () => "");
+  return [...lines, ...groups.slice(0, most).flatMap(wrapped), ...(most < groups.length ? [`and ${groups.length - most} more names of no one block`] : [])];
 };
 // How the page stands on an outline: in `win`, the part of the window that is free, the picture `whole` and in it the block `at`
 // that was opened or closed last, if one was. The whole of it, as large as fits, as long as the names on the blocks can be read;
@@ -4499,9 +4518,9 @@ const trimmed = P => {
 // how far blocks stand apart, from side to side and from row to row, where each says what it is for and where it is a name
 const APART = {few: {side: 32, row: 38}, many: {side: 22, row: 28}};
 // an opened block: its title, the way to close it, stands at the left above what is in it, and names the levels passed through on
-// the way in
+// the way in, each name as long as a card's
 const FRAME = {title: 38, top: 44, pad: 20};
-const titleOf = (O, F) => `▾ ${[O.frames.get(F.parent).names.get(F.id), ...F.through.slice(1).map(lastName)].join(" › ")}`;
+const titleOf = (O, F, fits = name => name) => `▾ ${[O.frames.get(F.parent).names.get(F.id), ...F.through.slice(1).map(lastName)].map(fits).join(" › ")}${isGroup(F.id) ? ", a group" : ""}`;
 // A picture laid out: `pos`, where each box stands; `runs`, the points each line goes through; `cards`, what each box says;
 // `links`, the lines by their ids; `stands`, the rows and the grid of each frame. `putIn` puts one in another, its corner at `x`, `y`
 const picture = () => ({pos: new Map(), runs: new Map(), cards: new Map(), links: new Map(), stands: new Map()});
@@ -4516,6 +4535,7 @@ const putIn = (into, P, x, y) => {
 const stripsOf = rest => (rest ? ["above", "below"].filter(side => rest[side].size || (side === "above" && !rest.below.size)) : []);
 // One frame of an outline laid out in rows, with the frames in it, as a picture `w` by `h`
 const frameLaid = async (O, key, size, lay, room) => {
+  const short = name => cutTo(name, CARD.max, t => size("title", t));
   // a level of more blocks than a reader oversees at a glance is drawn by its names and its order, and what each block says stands
   // on it once it is opened, or under the pointer. It is asked of a level and not of the picture, so that opening one block
   // leaves what the others say as it was
@@ -4530,7 +4550,7 @@ const frameLaid = async (O, key, size, lay, room) => {
     if (frames.has(k)) {
       const Q = await frameLaid(O, k, size, lay, room);
       inner.set(k, Q);
-      cards.set(k, {title: name(k), frame: true, few, says: titleOf(O, frames.get(k))});
+      cards.set(k, {title: name(k), frame: true, few, says: titleOf(O, frames.get(k), short), whole: titleOf(O, frames.get(k))});
       return {id: k, width: Q.w, height: Q.h};
     }
     const card = cardOf(blocks.get(k), name(k), few, size);
@@ -4549,7 +4569,7 @@ const frameLaid = async (O, key, size, lay, room) => {
     const id = lineId(L), [a, b] = endsOf(L), edge = (from, to, more = "") => root.edges.push({id: id + more, sources: [from], targets: [to]});
     links.set(id, {line: L, a, b});
     if (!L.round) { edge(a, b); continue; }
-    const text = L.against ? [L.telling.user, `→ ${L.telling.used}`] : [], w = Math.max(28, ...text.map(t => size("link", t) + 10)), by = `turn:${id}`;
+    const text = warns(L) ? [L.telling.user, `→ ${L.telling.used}`] : [], w = Math.max(28, ...text.map(t => size("link", t) + 10)), by = `turn:${id}`;
     put({id: by, width: w, height: text.length ? 36 : 2}, 2 * rows.findIndex(l => l.includes(a)) + 2);
     edge(a, by);
     edge(b, by, "<");
@@ -4602,7 +4622,7 @@ const frameLaid = async (O, key, size, lay, room) => {
     runs.set(id, L.round ? turned(leg, legs.get(`${id}<`), !links.get(id).text.length) : L.to === REST ? [...leg.slice(0, -1), {...leg.at(-1), y: leg.at(-1).y + down}] : leg);
   }
   if (key) {
-    const title = size("title", titleOf(O, F)) + 8;
+    const title = size("title", titleOf(O, F, short)) + 8;
     pos.set(`title:${key}`, {x: pad, y: 0, w: title, h: FRAME.title});
     w = Math.max(w, title + 2 * pad);
   }

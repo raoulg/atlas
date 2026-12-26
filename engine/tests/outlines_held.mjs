@@ -1,23 +1,21 @@
 // What an outline does and says as a person uses it, held to what the picture and the uses are: `node outlines_held.mjs PLAN_JS
 // ASKED_JSON` reads a list of programs, each the page's data and the views it is asked for, reaches from each view the views a
 // person comes to by opening one block after another, asks the laws of each and prints how many views it asked and what it found
-// broken. `engine/tests/outlines.rs` holds that to be nothing, law by law.
+// broken. A program may come with `groupings` too, each a list of groups, and the places it is then asked at. `engine/tests/outlines.rs`
+// holds what is broken to be nothing, law by law.
 import fs from "node:fs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let asked = 0, closed = 0;
 
-for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
+for (const {name, data, views, groupings = []} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
   const M = new Function("D", "window", model)(data, {});
-  const {V, REST} = M, start = view => {
-    Object.assign(V, {route: null, kind: null, part: view.part || null, focus: new Set(view.focus || []), tests: !!view.tests, outline: true, beside: !!view.beside});
-    for (const k of Object.keys(V.open)) V.open[k] = new Set((view.open || {})[k] || []);
-  };
+  const {V, REST} = M, start = view => M.takeView({...view, outline: true});
   const state = () => ["parts", "units"].map(k => [...V.open[k]].sort()), frames = O => [...O.frames.keys()].sort();
   // a class and a function are blocks a person puts in focus too, though the engine opens none
   const definitions = ["class", "function"].flatMap(kind => data.nodes.filter(n => n.kind === kind && M.CUT.known.has(n.id)).slice(0, 4)).map(n => ({focus: [M.askedAs(n.id)]}));
@@ -30,7 +28,9 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
   // a package the picture passes through beside the part that holds it, which has no block of it to leave out
   const levels = new Set([...M.CUT.top, ...Object.values(M.CUT.inside).flat()]), passed = Object.keys(M.CUT.inside).filter(id => !levels.has(id));
   for (const id of passed) for (const part of Object.keys(M.CUT.parts)) if (M.CUT.inside[id].every(k => M.CUT.inside[part].includes(k))) besides.push({focus: [part, id], beside: true});
-  for (const view of [...views, ...definitions, ...besides]) {
+  // under a grouping, at places of it
+  const grouped = groupings.flatMap(({groups, places}) => places.map(view => ({...view, groups})));
+  for (const view of [...views, ...definitions, ...besides, ...grouped]) {
     start(view);
     const first = M.outlineOf(), alone = [...first.blocks.values()].filter(b => b.opens);
     // the views a person comes to: each block of the place opened, and then, from the first of them on, one block more
@@ -56,6 +56,9 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (O.most !== first.most) say("width", `${at}: the thickest line is ${O.most} and was ${first.most}`);
     }
   }
+  const two = new Function("D", "window", model)({...data, outline: null}, {});
+  for (const view of grouped) grouping(M, name, view, two);
+  start({});
   if (views.length) saying(M, name, views, data);
   for (const view of besides) if (view.beside) keeping(M, name, view);
   naming(M, name, data);
@@ -182,7 +185,8 @@ function telling(M, O, at) {
   // where that module is what is opened, since there it stands beside what is written in the module and holds none of it
   const inside = (k, b) => k !== b && (M.withinOutline(b).has(k) || M.codeOf(b).some(h => M.idStandsIn(k, h))), top = O.frames.get("").names, without = M.outlineSays(O).filter(t => / is shown without /.test(t));
   const isOpened = b => b.endsWith("$") && M.V.focus.size < 2 && !!CUT.inside[b]?.includes(b) && O.place.blocks.every(k => CUT.inside[b].includes(k));
-  for (const b of O.place.blocks) {
+  // what groups took is said of its own (`grouping`)
+  if (!M.V.groups) for (const b of O.place.blocks) {
     const apart = isOpened(b) ? [] : O.place.blocks.filter(k => inside(k, b)), out = apart.filter(k => !apart.some(a => inside(k, a))), told = without.filter(t => t.startsWith(`${top.get(b)} is shown without `));
     if (told.length !== (out.length ? 1 : 0) || (out.length && !(out.length > 2 ? told[0].includes(` and ${out.length - 2} more,`) : out.every(k => told[0].includes(top.get(k)))))) say("order", `${at}: ${out} of ${b} stand apart, and it says ${JSON.stringify(without)}`);
   }
@@ -200,7 +204,12 @@ function telling(M, O, at) {
     if (many.rows.length !== 1 || many.rows[0].kind !== "title" || many.rows[0].open) say("glance", `${at}: among many ${b.id} says ${JSON.stringify(many.rows)}`);
     const docs = few.rows.filter(r => r.kind === "doc"), names = few.rows.filter(r => r.kind === "name");
     if (fn ? !names.length || names[0].text[0] !== "(" : names.length !== (b.interface.length ? 1 : 0)) say("glance", `${at}: among few ${b.id} offers ${b.interface.map(n => n.name)} and says ${JSON.stringify(names)}`);
-    if (!docs.length || docs.some(r => r.gap === !!b.doc)) say("glance", `${at}: among few ${b.id} says ${JSON.stringify(docs)} for "${b.doc}"`);
+    if (b.group ? docs.length : !docs.length || docs.some(r => r.gap === !!b.doc)) say("glance", `${at}: among few ${b.id} says ${JSON.stringify(docs)} for "${b.doc}"`);
+    // a group says what it holds, each by its name or in how many more there are; and what groups took from a block stands on a line of
+    // its own, with where it is
+    const [holds, without] = ["holds", "without"].map(kind => few.rows.filter(r => r.kind === kind)), said = holds[0]?.text || "", more = Number(said.match(/, \+ (\d+)$/)?.[1] || 0);
+    if (holds.length !== (b.group ? 1 : 0) || (b.group && !(said.startsWith("a group: ") && said.replace(/, \+ \d+$/, "").slice(9).split(", ").length + more === b.called.length && b.called.every(name => holds[0].all[0].includes(name))))) say("marks", `${at}: ${b.id} holds ${b.called} and says ${JSON.stringify(holds)}`);
+    if (without.length !== (b.without.length ? 1 : 0) || (b.without.length && !b.without.every(t => without[0].all[0].includes(t.name) && without[0].all[0].includes(`now in ${t.group}`)))) say("marks", `${at}: ${b.id} is without ${JSON.stringify(b.without)} and says ${JSON.stringify(without)}`);
   }
   // the blocks and the rest hold every end of every use of the program, so no use is lost, and no end stands in two
   const all = [...O.blocks.values()], counts = p => O.tests || !p.test, homes = i => all.filter(b => b.holds.includes(CUT.pieces[i].frames.find(f => all.some(b => b.holds.includes(f)))));
@@ -209,7 +218,7 @@ function telling(M, O, at) {
   const rest = O.blocks.get(REST);
   if (rest) for (const [side, own, other] of [["above", "from", "to"], ["below", "to", "from"]]) {
     const home = i => CUT.pieces[i], stands = (p, ids) => ids.includes(p.frames.find(f => all.some(b => b.holds.includes(f)))), code = inner.flatMap(b => b.holds);
-    const named = rest.packages.filter(p => CUT.uses.some(u => stands(home(u[own]), p.holds) && stands(home(u[other]), code) && (O.tests || !(home(u.from).test || home(u.to).test)))).map(p => p.name);
+    const named = rest.packages.filter(p => CUT.uses.some(u => stands(home(u[own]), p.holds) && stands(home(u[other]), code) && (O.tests || !(home(u.from).test || home(u.to).test)))).map(p => p.name + (p.holds[0].startsWith("group:") ? " (a group)" : ""));
     const text = M.restCard(rest, side, 1e6, size).rows.find(r => r.kind === "name").text, says = named.length ? text.split(" · ").sort() : [];
     if (!same(says, named.sort())) say("rest", `${at}: ${side} it says "${text}" where ${named.join(", ") || "none"} has a line`);
     if (named.length && !O.lines.some(l => l[own] === REST)) say("rest", `${at}: ${named} on a side without a line`);
@@ -227,6 +236,44 @@ function telling(M, O, at) {
     const is = p.frames.map(f => boxes.get(f)).find(Boolean) ?? null, home = M.outlineHome(O, p.id.replace(/\$$/, ""));
     if (home !== is) say("panel", `${at}: ${p.id} is looked for in ${home} and stands in ${is}`);
   }
+}
+// A view with groups. Its address is read back as it and gives the same picture, and so does the view that names each group by its name
+// where no code has that for its id. No line that ends at a group warns. Each group is told once in the row: as one that is in the
+// picture, or with where it stands. The flowchart is of the code a group in focus names, in a page of two readings (`two`) too, and keeps
+// the view as it is
+function grouping({V, CUT, viewData, takeView, drawnData, outlineOf, warns, groupsStand, focusBlocks, addressed, viewSaid, standsAt, byId}, name, view, two) {
+  const at = `${name} ${JSON.stringify(view)}`, of = O => [[...O.blocks.values()], O.lines, [...O.frames.values()].map(F => [F.key, F.held, F.layers, F.cycles, F.lines, [...F.names]])], asked = {outline: true, ...view};
+  const names = groups => groups.flatMap(g => [g.name, ...names(g.holds.filter(h => typeof h !== "string"))]);
+  takeView(asked);
+  const all = names(view.groups).map(n => `group:${n}`), opened = [...CUT.known].filter(id => all.includes(id));
+  V.open.units = new Set(opened);
+  const O = outlineOf(), written = viewData();
+  takeView(addressed(`#p=${name}${viewSaid(written, null)}`, null));
+  if (!same(viewData(), written) || !same(of(outlineOf()), of(O))) say("groups", `${at}: its address is read back as ${JSON.stringify(viewData())}`);
+  const free = id => !byId.has(id) && !CUT.known.has(id) && ![...CUT.known].some(k => k.startsWith(id + ".") || k === `part:${id}`), bare = id => (id.startsWith("group:") && free(id.slice(6)) ? id.slice(6) : id);
+  takeView({...written, focus: (written.focus || []).map(bare), open: {units: opened.map(bare)}});
+  if (!same(viewData(), written)) say("groups", `${at}: by the names of its groups it is ${JSON.stringify(viewData())}`);
+  takeView({...written, groups: []});
+  const none = viewData();
+  takeView((({groups, ...rest}) => rest)(written));
+  if (none.groups || !same(none, viewData())) say("groups", `${at}: with an empty grouping it is ${JSON.stringify(none)}`);
+  takeView(written);
+  for (const F of O.frames.values()) for (const L of F.lines) if (warns(L) !== (!!L.against && ![L.from, L.to].some(k => k.startsWith("group:")))) say("marks", `${at}: ${L.from} to ${L.to} ${warns(L) ? "warns" : "does not warn"}`);
+  const row = groupsStand(O), drawn = new Set([...O.blocks.values(), ...O.frames.values()].map(b => b.id)), place = [...(O.place.asked || []), ...O.place.through];
+  if (!same(row.map(g => g.id).sort(), [...all].sort())) say("groups", `${at}: the row names ${row.map(g => g.id)}`);
+  for (const g of row) if (g.why ? drawn.has(g.id) || (g.why === "opened" && !place.includes(g.id)) || (g.why === "there" && standsAt(g.id)[1] !== (g.at || undefined)) : !drawn.has(g.id)) say("groups", `${at}: the row says of ${g.id} that it is ${g.why || "drawn"}, in ${g.at}`);
+  const code = id => { const g = (function find(gs) { for (const g of gs) { if (typeof g === "string") continue; if (`group:${g.name}` === id) return g; const inner = find(g.holds); if (inner) return inner; } })(view.groups); return g ? g.holds.flatMap(h => (typeof h === "string" ? [h] : code(`group:${h.name}`))) : [id]; };
+  V.outline = false;
+  const focus = (written.focus || []).flatMap(code).map(id => (byId.get(id)?.kind === "class" ? `cls:${id}` : id));
+  const flowchart = [...focusBlocks()].sort();
+  V.focus = new Set(focus);
+  if (!same(flowchart, [...focusBlocks()].sort())) say("groups", `${at}: its flowchart is of ${flowchart}, and that of ${focus} of ${[...focusBlocks()]}`);
+  V.focus = new Set(written.focus);
+  two.takeView(written);
+  if (!same([...two.focusBlocks()].sort(), flowchart) || !same(two.viewData(), written)) say("groups", `${at}: of two readings its flowchart is of ${[...two.focusBlocks()]} for ${flowchart}, in the view ${JSON.stringify(two.viewData())}`);
+  if (!same(drawnData().groups, view.groups)) say("groups", `${at}: the flowchart has the groups ${JSON.stringify(drawnData().groups)}`);
+  V.outline = true;
+  if (!same(viewData(), written)) say("groups", `${at}: back from the flowchart it is ${JSON.stringify(viewData())}`);
 }
 // The rows the blocks of a frame stand in say of each that it uses only what stands below it, however narrow the window
 function standing(M, O, at) {

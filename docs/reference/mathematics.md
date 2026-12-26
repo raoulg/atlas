@@ -2373,10 +2373,11 @@ none. A page reads a view from its address, with no engine to ask, so it has the
 A group goes in a view by its id, `group:Runs`, which no code has, or by its name where no code has that for its id. So an address
 the page writes is read back as the picture it was written of, whatever a group is called.
 
-Of a group alone the picture says that it is one. Its card is in the colour of what a reader chooses, has the edges of two more cards
-behind it, and says what the group holds where a block has its purpose; its frame has that colour, and the words "a group" in its
-title. A line that ends at a group has no colour of a warning (Grouping). A block a group took something from says without what and where that is, on its card, and opened, under the
-title of the picture. A group that is not in the picture is named with the block it stands in, which is the way to it.
+Of a group alone the picture says that it is one. Its card is in the colour of what a reader chooses, has the edges of two more
+cards behind it, and says what the group holds where a block has its purpose; its frame has that colour, and the words "a group"
+in its title. A line that ends at a group has no colour of a warning (Grouping). A block a group took something from says
+without what and where that is, on its card, and opened, under the title of the picture. A group that is not in the picture is
+named with the block it stands in, and going there opens what stands around it, as going to a symbol does.
 
 The flowchart's blocks are the code's own, so it draws none of a grouping, and the view keeps it. A group in focus is a place, and
 the flowchart of that place is of the code the group names, each block of it whole.
@@ -2405,4 +2406,7 @@ block and no title and goes no way twice, a block stands in the grid exactly whe
 leaves every other frame its rows, their order and its lines. Of blocks beside one another: they stand so where the view says it, and
 never those of a folder; the same names without it have the same blocks and lines; the columns are the same in whatever order
 they are asked for, a column is as wide as a card and its lanes, the page stands on the first of them where the row is too wide to read whole, no line without a cycle runs up or to the left, and two lines share a
-way only from the block they leave or to the block they end in.
+way only from the block they leave or to the block they end in. Of groups (`regroup`, `Sight::groups`): for groupings drawn at random
+the page reads what the engine reads and refuses what it refuses, in its words, and at every place, closed and opened, its outline is
+the engine's; a view and its address have the groups; a group is marked, and no line that ends at one warns; and outside a block that
+holds all of a group's code the picture is what it was, the same boxes in the same places.

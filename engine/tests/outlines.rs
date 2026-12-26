@@ -623,9 +623,14 @@ fn a_folder_that_holds_the_whole_is_the_whole() {
 /// picture a person comes to by opening the blocks.
 #[test]
 fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
-    let programs: Vec<Value> = graphs()
-        .iter()
-        .map(|(name, g)| json!({"name": name, "data": page(g), "views": places(g).into_iter().map(|(view, _)| view).collect::<Vec<_>>()}))
+    // of one program in four with groups too, another four each time
+    let nth = (0..4usize).new_tree(&mut TestRunner::new(Config::default())).expect("is drawn").current();
+    let views = |g: &Graph, of: &[Value]| {
+        let grouped = of.iter().flat_map(|groups| some_places(g, groups, 1).into_iter().map(|view| with(&view, groups)));
+        places(g).into_iter().map(|(view, _)| view).chain(grouped).collect::<Vec<_>>()
+    };
+    let programs: Vec<Value> = (graphs().iter().zip(drawn_on(1, (0, 0))).enumerate())
+        .map(|(i, ((name, g), of))| json!({"name": name, "data": page(g), "views": views(g, if i % 4 == nth { &of } else { &[] })}))
         .collect();
     let answer = node("outlines_laid.mjs", &["../viewer/vendor/elk.bundled.js"], &programs);
     let faults: Vec<&str> = answer["faults"].as_array().expect("what is broken").iter().filter_map(Value::as_str).collect();
@@ -633,6 +638,7 @@ fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     assert!(faults.is_empty(), "{} faults in {} pictures:\n{shown}", faults.len(), answer["laid"]);
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
     assert!(answer["beside"].as_u64() > Some(200), "{} sets of blocks beside one another", answer["beside"]);
+    assert!(answer["outside"].as_u64() > Some(100), "{} blocks with a group in them", answer["outside"]);
 }
 
 /// What `outlines_held.mjs` found broken of the laws `laws` in the outlines of every program, for the program and each of its
@@ -641,7 +647,15 @@ fn held(laws: &[&str]) {
     static ANSWER: OnceLock<Value> = OnceLock::new();
     let answer = ANSWER.get_or_init(|| {
         let views = |g: &Graph| places(g).into_iter().map(|(view, _)| view).collect::<Vec<_>>();
-        let programs: Vec<Value> = graphs().iter().map(|(name, g)| json!({"name": name, "data": page(g), "views": views(g)})).collect();
+        let groupings = |g: &Graph, of: &[Value]| -> Vec<Value> {
+            of.iter()
+                .map(|groups| json!({"groups": groups, "places": some_places(g, groups, 2)}))
+                .filter(|of| of["places"] != json!([]))
+                .collect()
+        };
+        let programs: Vec<Value> = (graphs().iter().zip(drawn_on(1, (0, 0))))
+            .map(|((name, g), of)| json!({"name": name, "data": page(g), "views": views(g), "groupings": groupings(g, &of)}))
+            .collect();
         node("outlines_held.mjs", &[], &programs)
     });
     assert!(answer["asked"].as_u64() > Some(500), "{} views asked", answer["asked"]);
@@ -760,6 +774,21 @@ fn the_rows_of_an_outline_keep_the_order_in_every_window() {
 #[test]
 fn the_measures_of_an_outline_follow_from_what_they_stand_for() {
     held(&["width", "card", "stand"]);
+}
+
+/// A view has its groups (mathematics.md, "An outline as a picture", groups): its address is read back as it and gives the same picture,
+/// a group goes by its name where no code has that for its id, a view with an empty grouping is the one without, each group is told in
+/// the row above the picture, and the flowchart of a group is of the code it names and keeps the view.
+#[test]
+fn a_view_has_the_groups_it_is_drawn_with() {
+    held(&["groups"]);
+}
+
+/// A group is told from a block of the code in the picture: by what it holds where a block has its purpose. A block says without what it
+/// is and where that is now, and no line that ends at a group warns.
+#[test]
+fn a_group_and_what_it_took_are_marked() {
+    held(&["marks"]);
 }
 
 /// The tests switch asks for the same outline with the test code in it: every module of the program stands in one block, or in
@@ -1134,6 +1163,14 @@ fn blocks_at(h: &Hierarchy, id: &str) -> Result<Blocks, String> {
     } else {
         h.inside(id)
     }
+}
+
+/// The program, up to `n` of its groups and `n` of its other places, each by the view that names it; none where the groups are no grouping
+/// of it.
+fn some_places(g: &Graph, groups: &Value, n: usize) -> Vec<Value> {
+    let Ok(h) = grouped(g, groups) else { return vec![] };
+    let (of_groups, others): (Vec<_>, Vec<_>) = grouped_places(g, &h, groups).into_iter().partition(|(id, _)| id.starts_with("group:"));
+    others.into_iter().take(n + 1).chain(of_groups.into_iter().take(n)).map(|(_, view)| view).collect()
 }
 
 /// What is broken between what the page says of the groups beside the blocks of a closed place and what the engine does: what groups took
