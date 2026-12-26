@@ -122,9 +122,14 @@ impl<'a> Eval<'a> {
         }
     }
 
-    /// The folder the path `b` is in; in the run it is read for, of the path whole, where the folder the program runs in has one too.
+    /// The folder the path `b` is in; in a run the one Python has, by how the path is written: of `.` and of `..` it is `.`, and of a
+    /// path that is made whole (`whole`) the folder above.
     fn above(&self, b: &Built) -> Built {
-        parent(&self.whole(b))
+        if self.run.is_none() || !said(b) {
+            return parent(b);
+        }
+        let up = Path::new(&render(b)).parent().map_or("/".to_string(), path_str);
+        lit(if up.is_empty() { "." } else { &up })
     }
 
     /// The module's file, by its path in the project, and in a run of the program by its path on disk.
@@ -1076,7 +1081,9 @@ impl<'a> Eval<'a> {
             let handed = || positional.first().map_or_else(receiver, |a| self.of(at, *a, depth + 1));
             return match kind {
                 PathFn::Here => vec![self.whole(&vec![])],
-                _ => handed().iter().map(|b| self.above(b)).collect(),
+                PathFn::Same => handed().iter().map(|b| self.whole(b)).collect(),
+                // `dirname` is of text: what stands after the last `/` goes, also where that is nothing
+                _ => handed().iter().map(|b| self.above(&[b.clone(), lit("x")].concat())).collect(),
             };
         }
         // a library's path function, where ty finds the call goes into that library

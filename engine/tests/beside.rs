@@ -2004,34 +2004,78 @@ def main() -> None:
         assert_eq!(found(&hides, "shop.cart"), BTreeSet::from(["tools".to_string()]));
     }
 
-    /// A folder is counted from where the file runs, however deep that is and however the way up is written: each folder on the way,
-    /// and the root, has one of the same name with the same module in it.
+    /// The folder above a path is the one Python has by how the path is written, also of `.` and of `..`, and a path that is made
+    /// whole is so from the folder the file runs in, however deep that is. Each folder on the way has one of the same name with the
+    /// same module in it, and so has the root, but where the folder is the one the program runs in, which the root may be too.
     #[test]
-    fn the_way_up_is_counted_from_where_a_file_runs() {
+    fn the_way_up_is_the_one_python_has() {
+        // how many steps up from the folder the notebook runs in the folder of the tools lies
+        const WAYS: [(&str, usize); 29] = [
+            ("str(Path('.').parent / 'tools')", 0),
+            ("str(Path('..').parent / 'tools')", 0),
+            ("str(Path('../').parent / 'tools')", 0),
+            ("str(Path('../a').parents[1] / 'tools')", 0),
+            ("str(Path('a').with_name('tools'))", 0),
+            ("str(Path('..').with_name('tools'))", 0),
+            ("os.path.join(os.path.dirname('a'), 'tools')", 0),
+            ("str(Path('../a').parent / 'tools')", 1),
+            ("str(Path('../a').with_name('tools'))", 1),
+            ("os.path.dirname('../a') + '/tools'", 1),
+            ("os.path.dirname('../') + '/tools'", 1),
+            ("str(Path('..') / '..' / 'tools')", 2),
+            ("str(Path.cwd().parent / 'tools')", 1),
+            ("str(Path.cwd().parents[0] / 'tools')", 1),
+            ("str(Path.cwd().parents[1] / 'tools')", 2),
+            ("str(Path.cwd().parents[2] / 'tools')", 3),
+            ("str(Path.cwd().with_name('tools'))", 1),
+            ("str(Path.cwd().parent.with_name('tools'))", 2),
+            ("str((Path.cwd() / '..').parent / 'tools')", 0),
+            ("os.path.dirname(os.getcwd()) + '/tools'", 1),
+            ("os.path.dirname(os.path.dirname(os.getcwd())) + '/tools'", 2),
+            ("str(Path().resolve().parent / 'tools')", 1),
+            ("str(Path('..').resolve().parent / 'tools')", 2),
+            ("str(Path('.').absolute().parent / 'tools')", 1),
+            ("os.path.dirname(os.path.abspath('')) + '/tools'", 1),
+            ("os.path.dirname(os.path.realpath('.')) + '/tools'", 1),
+            ("str(Path(os.path.abspath('..')).parent / 'tools')", 2),
+            ("str(Path(os.path.realpath('..')).parents[0] / 'tools')", 2),
+            ("os.path.abspath(os.path.join(os.getcwd(), '..', 'tools'))", 1),
+        ];
+        for depth in 1..=3 {
+            // the folders from the notebook's own up to the one below the root
+            let way: Vec<&str> =
+                Path::new(["lessons/a", "lessons/a/b", "lessons/a/b/c"][depth - 1]).ancestors().map(|d| d.to_str().unwrap()).collect();
+            for (folder, up) in WAYS.into_iter().filter(|(_, up)| *up <= depth) {
+                let line = format!("import os\nimport sys\nfrom pathlib import Path\n\nsys.path.append({folder})\n");
+                let run = notebook(&[&line, &Takes::From.import("check"), &Takes::From.uses("check")]);
+                let mut files = vec![manifest(&[]), file(&format!("{}/book.ipynb", way[0]), &run)];
+                let held = way.iter().filter(|d| !d.is_empty()).map(|d| format!("{d}/")).chain((up > 0).then(String::new));
+                files.extend(held.map(|d| file(&format!("{d}tools/check.py"), &code("check"))));
+                let named = |d: &str| d.replace('/', ".");
+                let found = called(&uses(&read(&files)), &format!("{}.book", named(way[0])), "check");
+                assert_eq!(found, [(); 2].map(|_| BTreeSet::from([format!("{}.tools", named(way[up]))])), "{folder} in {}", way[0]);
+            }
+        }
+    }
+
+    /// A folder is counted from the file that says it, however deep that is and however the way up is written, where each folder on
+    /// the way and the root has one of its name.
+    #[test]
+    fn the_way_up_is_counted_from_the_file() {
         for up in 1..=3 {
-            // the folders from the root to the file, of which `lessons` holds the folder that is meant
-            let on_the_way: Vec<String> = ["lessons", "a", "b", "c"][..=up]
-                .iter()
-                .scan(String::new(), |at, d| {
-                    *at += &format!("{}{d}", if at.is_empty() { "" } else { "/" });
-                    Some(at.clone())
-                })
-                .collect();
-            let here = on_the_way.last().unwrap();
-            for (kind, name) in [(Kind::Notebook, "book.ipynb"), (Kind::Script, "run.py")] {
+            let here = ["lessons/a", "lessons/a/b", "lessons/a/b/c"][up - 1];
+            for kind in [Kind::Notebook, Kind::Script] {
                 // a script's folder is counted from its file, but for one of the root
-                let ways = ways(kind, up, "tools")
-                    .into_iter()
-                    .filter(|(above, d)| kind.is_notebook() || (above.to_string() + d).contains("__file__"));
-                for (above, d) in ways {
+                let is_own = |(above, d): &(String, String)| kind.is_notebook() || (above.to_string() + d).contains("__file__");
+                for (above, d) in ways(kind, up, "tools").into_iter().filter(is_own) {
                     let line = format!("import os\nimport sys\nfrom pathlib import Path\n{above}\nsys.path.append({d})\n");
                     let run = [line.as_str(), &Takes::From.import("check"), &Takes::From.uses("check")];
-                    let text = if kind.is_notebook() { notebook(&run) } else { run.concat() };
+                    let (name, text) = if kind.is_notebook() { ("run.ipynb", notebook(&run)) } else { ("run.py", run.concat()) };
                     let mut files = vec![manifest(&[]), file(&format!("{here}/{name}"), &text), file("tools/check.py", &code("check"))];
-                    files.extend(on_the_way.iter().map(|at| file(&format!("{at}/tools/check.py"), &code("check"))));
-                    let id = format!("{}.{}", here.replace('/', "."), name.split('.').next().unwrap());
-                    let found = [(); 2].map(|_| BTreeSet::from(["lessons.tools".to_string()]));
-                    assert_eq!(called(&uses(&read(&files)), &id, "check"), found, "{here}/{name}: {above}{d}");
+                    let way = Path::new(here).ancestors().filter_map(|d| d.to_str()).filter(|d| !d.is_empty());
+                    files.extend(way.map(|d| file(&format!("{d}/tools/check.py"), &code("check"))));
+                    let found = called(&uses(&read(&files)), &format!("{}.run", here.replace('/', ".")), "check");
+                    assert_eq!(found, [(); 2].map(|_| BTreeSet::from(["lessons.tools".to_string()])), "{here}/{name}: {above}{d}");
                 }
             }
         }

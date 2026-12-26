@@ -1966,11 +1966,12 @@ run, but it says a good deal of it.
      place. Where more than one of the places holds a file by those names, the code does not say which without its order. They
      stay open: no answer is better than the wrong file. So a second line can leave open what the first brings.
    - *The folder* is a path the code builds, read as every path is (`python/paths.rs`). A value that may be several folders gives
-     them all, and each is a place: so may a name that the branches of an `if` bind. A relative one is counted from the file's own
-     folder and from the project's root, whichever has it, and so is the folder above one: it is that of the path whole. One built
-     of what the code does not say (an environment variable, an argument, a name that is bound again) is no place, nor is one
-     outside the project, nor any of a value that may be more than Atlas keeps of one. Every way to write that a folder goes on
-     the list says one thing (`knowledge::PYTHON_PATH_ADDS`).
+     them all, and each is a place: so may a name that the branches of an `if` bind. A relative
+     one is counted from the file's own folder and from the project's root, whichever has it. The folder above a path is
+     the one Python has, by how the path is written: of `.` and of `..` it is `.`, and only `cwd`, `resolve`, `abspath` and the like
+     make a path whole. One built of what the code does not say (an environment variable, an argument, a name that is bound again)
+     is no place, nor is one outside the project, nor any of a value that may be more than Atlas keeps of one. Every way to write
+     that a folder goes on the list says one thing (`knowledge::PYTHON_PATH_ADDS`).
 
    With `insert(0, d)` Python asks `d` before the file's own folder. Where both hold the name, Atlas has the file's own: which
    one a run finds hangs on the order in which the program runs.
