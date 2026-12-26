@@ -20,7 +20,7 @@ const faults = [];
 let laid = 0, opened = 0, beside = 0, outside = 0;
 const opening = ids => ({parts: ids.filter(id => id.startsWith("part:")).map(id => id.slice(5)), units: ids.filter(id => !id.startsWith("part:"))});
 const programs = JSON.parse(fs.readFileSync(askedJson, "utf8"));
-for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
+const laysOut = async ({name, data, views}) => {
   const M = limited(new Function("D", "window", model)(data, {}), name), glance = M.CUT.glance;
   // the layouts as the page does them (`laidOut`): one graph at a time, and one answer for one graph, which it keeps. A graph it
   // has an answer for asks for no layout
@@ -117,7 +117,10 @@ for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
       if (drawn(await draw(view, [b.id, beside.id])) !== drawn(both)) faults.push(`${both.said}: an address opens on another picture`);
     }
   }
-}
+};
+// the engine answers after a wait, so the programs wait beside one another, each for one graph at a time
+const left = [...programs, ...random(programs[0].data)];
+await Promise.all(Array.from({length: 8}, async () => { while (left.length) await laysOut(left.shift()); }));
 
 // What a row of columns and a list say by where a thing stands: what uses stands before what it uses, and only a line of a cycle
 // runs back; a list is as wide as a card and its lanes, or as what is opened in it and its lanes; and two lines run along one

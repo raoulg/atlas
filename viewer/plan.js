@@ -3722,8 +3722,7 @@ const writtenAt = id => {
 // read from here, so nothing else in it asks whether a block is a group
 const standsAt = id => {
   const {ways, moved} = GROUPS;
-  if (!ways) return writtenAt(id);
-  if (!ways.has(id)) ways.set(id, wayOf(id, moved));
+  if (!ways.has(id)) ways.set(id, moved.size ? wayOf(id, moved) : writtenAt(id));
   return ways.get(id);
 };
 const blockAround = id => standsAt(id).find(k => CUT.known.has(k)) ?? null;
@@ -4019,7 +4018,7 @@ const outlineHome = ({blocks, frames}, id) => {
 // `holds`: what each group holds, by its id; `moved`: what stands elsewhere than the code says, with where; `unknown`: the names of no one
 // block; `empty`: the groups of nothing the program has; `refused`: why there are none. Once each stands in its place, `ways`: what a
 // thing stands in; `was`: the code groups name, by what holds it in the code; `gone`: the blocks and groups of which nothing is left
-const NO_GROUPS = {holds: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: null, was: new Map(), gone: new Set()};
+const NO_GROUPS = {holds: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: new Map(), was: new Map(), gone: new Set()};
 let GROUPS = NO_GROUPS;
 const isGroup = id => groupName(id) !== null;
 // the cut as the engine hands it, of the code's own tree; none in a page of two readings, where a group is the code it names and no more
@@ -4113,7 +4112,7 @@ const readGroups = given => {
 };
 // what each of the groups `given` holds (`Groups::of`)
 const groupsOf = given => {
-  const T = {...NO_GROUPS, holds: new Map(), moved: new Map(), unknown: [], empty: []}, seen = new Map();
+  const T = {...NO_GROUPS, holds: new Map(), moved: new Map(), ways: new Map(), unknown: [], empty: []}, seen = new Map();
   const saidOf = g => g.holds.map(h => (typeof h === "string" ? `\`${h}\`` : `the group \`${h.name}\``)).join(", ");
   const fill = group => {
     const {name} = group, id = GROUP + name, other = seen.get(name), own = new Set();
@@ -4155,7 +4154,7 @@ const placed = given => {
     if (at) moved.set(id, at);
   }
   for (const code of codes) for (const up of codeWay(code).slice(1)) under(was, up, code);
-  return {...T, ways: new Map(), was};
+  return {...T, was};
 };
 // the code a group and the groups in it name; an id of the code is itself
 const codeNamed = (id, holds = GROUPS.holds) => (holds.get(id) || [id]).flatMap(held => (held === id ? [id] : codeNamed(held, holds)));

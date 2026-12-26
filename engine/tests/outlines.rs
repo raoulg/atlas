@@ -173,16 +173,24 @@ impl Place {
 #[derive(Clone)]
 struct Opened {
     place: Place,
-    /// The opened blocks by the ids the page has for them, each by what it holds, with the place it opens on.
-    open: BTreeMap<String, (String, Place)>,
+    /// The opened blocks by the ids the page has for them.
+    open: BTreeMap<String, Inside>,
+}
+
+/// A block that is opened: what it holds, the place it opens on, and what groups took from it, as the outline of it says.
+#[derive(Clone)]
+struct Inside {
+    holds: String,
+    place: Place,
+    without: Value,
 }
 
 impl Opened {
     /// The opened block that `b` is, but for those of `within`. A part and the one package it holds hold one thing, and the part is the
     /// one that stands further out.
     fn opened(&self, b: &Block, within: &[&str]) -> Option<(&String, &Vec<Block>)> {
-        let is = self.open.iter().filter(|(id, (holds, _))| *holds == key(b) && !within.contains(&id.as_str()));
-        is.max_by_key(|(id, _)| id.starts_with("part:")).map(|(id, (_, place))| (id, &place.blocks))
+        let is = self.open.iter().filter(|(id, inside)| inside.holds == key(b) && !within.contains(&id.as_str()));
+        is.max_by_key(|(id, _)| id.starts_with("part:")).map(|(id, inside)| (id, &inside.place.blocks))
     }
 
     /// The blocks that are closed: those of the place, each opened one replaced by its own.
@@ -272,15 +280,16 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
     }
     let of = o.place.of.as_str();
     let (mut blocks, lines, ..) = said(g, &o.place.asked(h, of, &o.closed(), &o.place.rest));
-    let (closed, ..) = said(g, &o.place.asked(h, of, &o.place.blocks, &o.place.rest));
+    let (closed, between, ..) = said(g, &o.place.asked(h, of, &o.place.blocks, &o.place.rest));
     for (k, rest) in closed.as_object()?.iter().filter(|(_, b)| b["rest"] == json!(true)) {
         blocks[k]["packages"] = rest["packages"].clone();
     }
     // what a closed block is without, it says in the frame it stands in: the own code of a module is one of the blocks of that module there
-    for (id, (_, place)) in &o.open {
-        let frame = said(g, &o.place.asked(h, &place.of, &place.blocks, &[])).0;
-        for k in place.blocks.iter().filter(|b| o.opened(b, &[id]).is_none()).map(key) {
-            blocks[&k]["without"] = frame[&k]["without"].clone();
+    let level = |place: &Place| o.place.asked(h, &place.of, &place.blocks, &[]);
+    let frames: BTreeMap<&str, _> = o.open.iter().map(|(id, inside)| (id.as_str(), said(g, &level(&inside.place)))).collect();
+    for (id, inside) in &o.open {
+        for k in inside.place.blocks.iter().filter(|b| o.opened(b, &[id]).is_none()).map(key) {
+            blocks[&k]["without"] = frames[id.as_str()].0[&k]["without"].clone();
         }
     }
     if page["blocks"] != blocks {
@@ -300,19 +309,15 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
     }
     for frame in page["frames"].as_array()? {
         let id = frame["of"].as_str()?;
-        let place = if id.is_empty() { &o.place } else { &o.open.get(id)?.1 };
+        let place = if id.is_empty() { &o.place } else { &o.open.get(id)?.place };
         let held = &place.blocks;
         let opened: BTreeMap<String, String> =
             held.iter().filter_map(|b| Some((key(b), format!("opened {}", o.opened(b, &[id])?.0)))).collect();
-        let level = o.place.asked(h, &place.of, held, &[]);
         // an opened block says what it is without, as the place it is where it is asked for
-        if !id.is_empty() {
-            let without = json!(Outline::of(g, &h.inside(id).ok()?).without);
-            if frame["without"] != without {
-                return Some(format!("`{id}` opened is without {}, the engine {without}", frame["without"]));
-            }
+        if let Some(inside) = o.open.get(id).filter(|inside| frame["without"] != inside.without) {
+            return Some(format!("`{id}` opened is without {}, the engine {}", frame["without"], inside.without));
         }
-        let (_, among, layers, cycles) = said(g, &level);
+        let (_, among, layers, cycles) = frames.get(id).cloned().unwrap_or_else(|| said(g, &level(place)));
         // an opened block stands in the order, and at the end of a line, as the closed one it was
         fn renamed(v: &Value, opened: &BTreeMap<String, String>) -> Value {
             match v {
@@ -328,8 +333,7 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
         }
         let (layers, cycles) = (renamed(&layers, &opened), renamed(&cycles, &opened));
         // the lines of a frame are those it has with everything in it closed, and the rest stands in the frame of the place alone
-        let closed = if id.is_empty() { said(g, &o.place.asked(h, of, held, &o.place.rest)).1 } else { among };
-        let mut closed: Vec<Value> = closed.as_array()?.clone();
+        let mut closed: Vec<Value> = if id.is_empty() { &between } else { &among }.as_array()?.clone();
         for l in &mut closed {
             for end in ["from", "to"] {
                 l[end] = opened.get(l[end].as_str()?).map_or(l[end].clone(), |name| json!(name));
@@ -339,8 +343,9 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
         if theirs != closed {
             return Some(format!("lines of `{id}`: the page says {theirs}, the engine {closed}"));
         }
+        let called = level(place);
         let names: BTreeMap<String, &str> =
-            level.blocks().iter().map(|b| (opened.get(&key(b)).cloned().unwrap_or(key(b)), b.name.as_str())).collect();
+            called.blocks().iter().map(|b| (opened.get(&key(b)).cloned().unwrap_or(key(b)), b.name.as_str())).collect();
         if json!(names) != frame["names"] {
             return Some(format!("names in `{id}`: the page says {}, the engine {}", frame["names"], json!(names)));
         }
@@ -394,8 +399,9 @@ fn opening(mut asked: Vec<Views>, rounds: usize) -> (Vec<String>, usize, usize) 
                 let opens = opens(answer).into_iter().filter(|(id, _)| !names.contains(id));
                 for (id, holds) in opens.take(if round == 0 { usize::MAX } else { 1 }) {
                     let mut o = o.clone();
-                    let opened = inside(&h, &id);
-                    o.open.insert(id, (holds, opened));
+                    let taken = groups.as_ref().and_then(|_| Some(json!(Outline::of(g, &h.inside(&id).ok()?).without)));
+                    let opened = Inside { holds, place: inside(&h, &id), without: taken.unwrap_or_else(|| json!([])) };
+                    o.open.insert(id, opened);
                     on.push((groups.clone(), place.clone(), o));
                 }
             }
@@ -1290,7 +1296,9 @@ fn beside(g: &Graph, asked: &Blocks, page: &Value) -> Option<String> {
 /// said of the groups are those of the engine.
 #[test]
 fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
-    let mut groupings = drawn_on(1, (3, 0));
+    let mut groupings = drawn_on(3, (3, 0));
+    // one of a program of many parts, which has as many places as some hundred others
+    graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() >= 5).for_each(|(_, of)| of.truncate(1));
     // and in a program of a few parts the first package of each, which leaves the parts without it; and each package's own module alone in a
     // group, which is a way into that module, in a group that takes something it writes
     for ((_, g), of) in graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() < 5) {
