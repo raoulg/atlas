@@ -143,8 +143,8 @@ proptest! {
 
 /// An import is the trace of a use: each name it brings counts where no code of the importing module uses what that name names,
 /// and only there. The clean desk imports from the packages that hand them on `Parcel`, its reader, `Tariff` and the name of the
-/// currency, a value the graph holds no use of: the tariff's line weighs the uses of `Tariff` and the one import of the currency,
-/// which is written in the same module. The shortcut's desk imports the bound of a weight from the module it stands in as well.
+/// currency, and its code uses each of them, the constant as the class: so the lines weigh those uses, and no import beside them. The
+/// shortcut's desk imports the bound of a weight from the module it stands in as well, which its code reads.
 fn an_import_counts_where_it_is_the_only_trace(language: &str) {
     let p = post(language);
     let uses = |g: &Graph, to: &str| {
@@ -154,8 +154,8 @@ fn an_import_counts_where_it_is_the_only_trace(language: &str) {
     };
     let (c, s) = (top(&p.clean), top(&p.shortcut));
     assert_eq!(weight(&c, "desk", "parcels"), uses(&p.clean, "parcels"), "{language}: both names are used");
-    assert_eq!(weight(&c, "desk", "tariff"), uses(&p.clean, "tariff") + 1, "{language}: the currency beside them");
-    assert_eq!(weight(&s, "desk", "tariff"), uses(&p.shortcut, "tariff") + 2, "{language}: the currency and the bound");
+    assert_eq!(weight(&c, "desk", "tariff"), uses(&p.clean, "tariff"), "{language}: the currency among them");
+    assert_eq!(weight(&s, "desk", "tariff"), uses(&p.shortcut, "tariff"), "{language}: the currency and the bound");
     // each is offered by its own name, as written where it is: the package that hands the currency on is no name of its own
     let offered = |o: &Outline| -> BTreeMap<String, usize> {
         let values = block(o, "tariff").interface.iter().filter(|n| n.name.chars().all(|c| c.is_ascii_uppercase()));
@@ -179,7 +179,7 @@ fn an_import_counts_where_it_is_the_only_trace_in_rust() {
 /// What a package hands on is one name with where it is written, however it hands it on: by its name, by a star or a glob, and
 /// through as many modules as do. The till asks the shop's core for all it needs, and each name stands in the core's interface
 /// once, by where it is written. `settings` is the value and no module, though the module it is written in has the same name: the
-/// shop's door names it there, the till where it is handed on, and it is one name with two uses. A name the package brings in and
+/// shop's door names it there, by a star in the shortcut, the till where it is handed on, and it is one name with two uses. A name the package brings in and
 /// then sets itself is its own.
 #[test]
 fn a_name_handed_on_is_where_it_is_written() {
@@ -190,13 +190,12 @@ fn a_name_handed_on_is_where_it_is_written() {
     let is = |names: &[(&str, usize)]| -> BTreeMap<String, usize> { names.iter().map(|(n, uses)| (n.to_string(), *uses)).collect() };
     let (python, rust) = (common::pair("outline/handed/python"), common::pair("outline/handed/rust"));
     let settings = ("settings.settings", 2);
-    let (all, one) = (("settings", 1), ("settings.settings", 1));
     let clean = [("money.CURRENCY", 1), ("money.VAT", 1), ("money.Unpriced", 1), ("money.priced", 1), settings];
     assert_eq!(written(&python.clean), is(&clean));
-    let shortcut = [("coins.CURRENCY", 1), ("VAT", 1), ("faults.Unpriced", 1), ("money.priced", 1), all, one];
+    let shortcut = [("coins.CURRENCY", 1), ("VAT", 1), ("faults.Unpriced", 1), ("money.priced", 1), settings];
     assert_eq!(written(&python.shortcut), is(&shortcut));
     assert_eq!(written(&rust.clean), is(&[("money.CURRENCY", 1), ("money.VAT", 1), ("money.Price", 1), settings]));
-    assert_eq!(written(&rust.shortcut), is(&[("coins.CURRENCY", 1), ("money.VAT", 1), ("amounts.Price", 1), all, one]));
+    assert_eq!(written(&rust.shortcut), is(&[("coins.CURRENCY", 1), ("money.VAT", 1), ("amounts.Price", 1), settings]));
 }
 
 /// The blocks of a place cover every end of every use in it, so a package's own module is one where a use starts or ends in it,
@@ -399,14 +398,15 @@ fn a_door_that_hands_names_on_changes_no_use() {
 
 /// What an import of a package's own module is, by what the module does with it (`mathematics.md`, "Uses"). It hands on what it
 /// gives a second address and neither reads nor sets anew. Where the module reads the name, sets it anew or keeps it to itself,
-/// and where the import names a module by the address it has, the import is a use, told by what it names. In a module that is no
-/// package's own, the author says what it hands on.
+/// and where the import names a module by the address it has, there is a use, told by what it names: by the code that reads the name, and
+/// where none does by the import. A star or a glob is a use beside it where the module it takes every name of only hands on the name that
+/// is read. In a module that is no package's own, the author says what it hands on.
 #[test]
 fn an_import_that_only_hands_on_is_no_use() {
     let (table, limits) = ("post.tariff.table", "post.tariff.limits");
     let (currency, heaviest) = ("post.tariff.table CURRENCY", "post.tariff.limits HEAVIEST");
     let uses = |g: Graph, module: &str| -> Vec<String> {
-        let of: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src == module).collect();
+        let of: Vec<_> = g.dependences(false).into_iter().filter(|u| g.node(u.src).is_some_and(|n| n.module == module)).collect();
         of.iter().map(|u| u.value().map_or(u.dst.to_string(), |value| format!("{} {value}", u.dst))).collect()
     };
     let python: [(&str, &[&str]); 17] = [
@@ -415,13 +415,13 @@ fn an_import_that_only_hands_on_is_no_use() {
         ("from .table import *\n", &[]),
         ("from . import limits as bounds\n", &[]),
         ("from .table import CURRENCY\n\nSAID = f\"in {CURRENCY}\"\n", &[currency]),
-        ("from .table import *\n\nSAID = f\"in {CURRENCY}\"\n", &[table]),
+        ("from .table import *\n\nSAID = f\"in {CURRENCY}\"\n", &[currency]),
         ("from .table import CURRENCY\n\nCURRENCY = \"francs\"\n", &[currency]),
         ("from .table import CURRENCY\n\nif CURRENCY := \"francs\":\n    pass\n", &[currency]),
         ("from .table import CURRENCY\n\n\ndef CURRENCY():\n    return 1\n", &[currency]),
         ("from .table import CURRENCY\n\n\ndef said(CURRENCY):\n    return CURRENCY\n", &[]),
         ("from .table import CURRENCY\n\nSAID = dict(CURRENCY=1)\n", &[]),
-        ("from .table import *\n\nSAID = HEAVIEST\n", &[table]),
+        ("from .table import *\n\nSAID = HEAVIEST\n", &[table, heaviest]),
         ("from .table import *\nfrom .limits import HEAVIEST as CURRENCY\n\nSAID = CURRENCY\n", &[heaviest]),
         ("def said():\n    from .table import CURRENCY\n", &[currency]),
         ("from .table import CURRENCY\n\n\ndef said():\n    from .table import CURRENCY\n", &[currency]),
@@ -431,25 +431,30 @@ fn an_import_that_only_hands_on_is_no_use() {
     for (body, said) in python {
         assert_eq!(uses(DOORS[0].read(body, false), "post.tariff"), said, "{body}");
     }
-    let rust: [(&str, &[&str]); 21] = [
+    let rust: [(&str, &[&str]); 23] = [
         ("pub use table::CURRENCY;\n", &[]),
         ("pub(super) use table::CURRENCY as COIN;\n", &[]),
         ("pub use table::*;\n", &[]),
-        ("pub use table::CURRENCY;\n\npub fn said(of: &super::CURRENCY) {}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said(of: &super::CURRENCY) {}\n", &["post CURRENCY"]),
         ("use table::CURRENCY;\n", &[currency]),
         ("pub(self) use table::CURRENCY;\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub const SAID: &str = CURRENCY;\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub fn said() -> String {\n    format!(\"in {CURRENCY}\")\n}\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub const SAID: &str = self::CURRENCY;\n", &[currency]),
-        ("pub use table::CURRENCY;\n\npub fn said(of: &super::Said) -> String {\n    format!(\"{}\", of.CURRENCY)\n}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said(of: &super::Said) -> String {\n    format!(\"{}\", of.CURRENCY)\n}\n", &["post Said"]),
         ("mod CURRENCY;\n\npub use table::CURRENCY;\n", &[]),
+        ("feature! {\n    pub use table::{CURRENCY, Tariff as Rate};\n}\n", &[]),
+        ("feature! {\n    pub const SAID: &str = table::CURRENCY;\n}\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub fn said() -> u8 {\n    let CURRENCY = 1;\n    CURRENCY\n}\n", &[]),
         ("pub use table::CURRENCY;\n\npub fn said(CURRENCY: u8) -> u8 {\n    CURRENCY\n}\n", &[]),
         ("pub use table::CURRENCY;\n\npub fn said() -> Option<u8> {\n    Some(1).map(|CURRENCY| CURRENCY)\n}\n", &[]),
         ("pub use table::CURRENCY;\n\npub fn said() -> &'static str {\n    let said = CURRENCY;\n    said\n}\n", &[currency]),
-        ("pub use table::CURRENCY as Coin;\n\npub fn said(of: super::Pair) {\n    let super::Pair(Coin { .. }, _) = of;\n}\n", &[currency]),
+        (
+            "pub use table::CURRENCY as Coin;\n\npub fn said(of: super::Pair) {\n    let super::Pair(Coin { .. }, _) = of;\n}\n",
+            &["post Pair", currency],
+        ),
         ("pub use table::CURRENCY;\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    const SAID: &str = CURRENCY;\n}\n", &[]),
-        ("pub use table::*;\n\npub const SAID: &str = CURRENCY;\n", &[table]),
+        ("pub use table::*;\n\npub const SAID: &str = CURRENCY;\n", &[currency]),
         ("pub use table::*;\n\npub const CURRENCY: &str = \"francs\";\npub const SAID: &str = CURRENCY;\n", &[]),
         ("pub use table::*;\nuse limits::HEAVIEST as CURRENCY;\n\npub const SAID: f64 = CURRENCY;\n", &[heaviest]),
         ("pub use table::*;\nuse limits::HEAVIEST;\n\npub const SAID: f64 = HEAVIEST;\n", &[heaviest]),
@@ -473,10 +478,10 @@ fn an_import_that_only_hands_on_is_no_use() {
     let rust = "pub use limits::*;\n\npub const SAID: &str = CURRENCY;\n";
     let outcome = "pub use limits::*;\n\npub fn said() -> Result<u8, u8> {\n    Ok(1)\n}\n";
     let in_turn: [(&Doors, &str, &str, &str, &[&str]); 5] = [
-        (&DOORS[0], python, "src/post/tariff/limits.py", "from post.tariff.table import *\n", &[limits]),
-        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::*;\n", &[limits]),
-        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::CURRENCY;\n", &[limits]),
-        (&DOORS[1], outcome, "src/tariff/limits.rs", "pub use super::table::Tariff as Result;\n", &[limits]),
+        (&DOORS[0], python, "src/post/tariff/limits.py", "from post.tariff.table import *\n", &[limits, currency]),
+        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::*;\n", &[limits, currency]),
+        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::CURRENCY;\n", &[limits, currency]),
+        (&DOORS[1], outcome, "src/tariff/limits.rs", "pub use super::table::Tariff as Result;\n", &[limits, "post.tariff.table.Tariff"]),
         (&DOORS[1], outcome, "src/tariff/limits.rs", "use super::table::Tariff as Result;\n", &[]),
     ];
     for (doors, body, file, text, said) in in_turn {
@@ -492,6 +497,12 @@ fn an_import_that_only_hands_on_is_no_use() {
 /// `base`, for how the module that holds the definition writes it.
 struct Reads {
     language: &'static str,
+    /// The file of a module of the package, and how another module of it takes names of `base` (`{}`), or takes `base` and names one by it.
+    file: &'static str,
+    by_name: &'static str,
+    by_module: (&'static str, &'static str),
+    /// The files of the package beside its modules.
+    around: &'static [(&'static str, &'static str)],
     /// What `base` writes: a constant, an alias, a function, two classes and an enum, each read as a value somewhere below.
     base: &'static str,
     /// The definitions of a function `f`, which read a name in a way of the language, or do more with it than read it.
@@ -501,13 +512,20 @@ struct Reads {
     /// The definitions in which a constant `~LIMIT` may as well be the function that gives it, `~limit()`: several of a module, and code
     /// of the module's own.
     constant: &'static [&'static str],
+    /// A value `SEEN` that a function of its module changes, and an `f` that reads it.
+    kept: &'static str,
 }
 
 const READS: [Reads; 3] = [
     Reads {
         language: "python",
+        file: "pack/{}.py",
+        by_name: "from pack.base import {}\n\n\n",
+        by_module: ("from pack import base\n\n\n", "base."),
+        around: &[("pyproject.toml", "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n"), ("pack/__init__.py", "")],
         base: "from enum import Enum\n\nLIMIT = 3\nMoney = int\n\n\nclass Bad(Exception):\n    pass\n\n\nclass Shape:\n    side: int = 1\n\n    @classmethod\n    def of(cls, side: int) -> \"Shape\":\n        return cls()\n\n\nclass Role(Enum):\n    ADMIN = 1\n\n\ndef key(x: int) -> int:\n    return -x\n\n\ndef traced(f):\n    return f\n\n\ndef named(x: int):\n    return traced\n",
         forms: &[
+            ("f = ~Shape | ~Bad\n", &["Bad", "Shape"]),
             ("def f(x: int) -> bool:\n    return x > ~LIMIT\n", &["LIMIT"]),
             ("def f(x: int) -> str:\n    return f\"{x} of {~LIMIT}\"\n", &["LIMIT"]),
             ("def f(x: int = ~LIMIT) -> int:\n    return x\n", &["LIMIT"]),
@@ -533,6 +551,8 @@ const READS: [Reads; 3] = [
             ("@~named(~LIMIT)\ndef f(x: int) -> int:\n    return x\n", &["LIMIT", "named"]),
             ("class f:\n    top = ~LIMIT\n", &["LIMIT"]),
             ("class f(~Shape):\n    def more(self) -> int:\n        return ~LIMIT\n", &["LIMIT", "Shape"]),
+            // a method sees past its class
+            ("class f:\n    LIMIT = 0\n\n    def many(self, x: int) -> bool:\n        return x > ~LIMIT\n", &["LIMIT"]),
         ],
         hidden: &[
             "def f(LIMIT: int) -> int:\n    return LIMIT\n",
@@ -554,9 +574,17 @@ const READS: [Reads; 3] = [
             "class Line:\n    def many(self, x: int) -> bool:\n        return x > ~LIMIT\n\n    def few(self, x: int) -> bool:\n        return x < ~LIMIT\n",
             "TOP = ~LIMIT + 1\n\n\ndef f(x: int) -> int:\n    return x * ~LIMIT\n",
         ],
+        kept: "SEEN: list[int] = []\n\n\ndef tell(x: int) -> None:\n    SEEN.append(x)\n\n\ndef f() -> int:\n    return len(SEEN)\n",
     },
     Reads {
         language: "rust",
+        file: "src/{}.rs",
+        by_name: "use crate::base::{{}};\n\n",
+        by_module: ("use crate::base;\n\n", "base::"),
+        around: &[
+            ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+            ("src/lib.rs", "pub mod base;\npub mod work;\n"),
+        ],
         base: "pub const LIMIT: i32 = 3;\npub static SAID: &str = \"in\";\npub type Money = i32;\n\npub trait Told {\n    fn told(&self) -> i32 {\n        1\n    }\n}\n\npub struct Shape {\n    pub side: i32,\n}\n\npub enum Role {\n    Admin,\n    Guest,\n}\n\npub fn key(x: i32) -> i32 {\n    -x\n}\n",
         forms: &[
             ("pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n", &["LIMIT"]),
@@ -576,6 +604,14 @@ const READS: [Reads; 3] = [
             ("pub fn f(x: i32) -> i32 {\n    let role = if x > 1 { ~Role::Admin } else { ~Role::Guest };\n    role as i32\n}\n", &["Role"]),
             ("pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().map(~key).collect()\n}\n", &["key"]),
             ("pub fn f(x: i32) -> i32 {\n    let by: fn(i32) -> i32 = ~key;\n    by(x) + ~key(x)\n}\n", &["key"]),
+            (
+                "pub fn f(x: i32) -> i32 {\n    x * ~LIMIT\n}\n\n#[cfg(test)]\nmod told {\n    use super::{f, ~LIMIT};\n\n    pub fn g(x: i32) -> i32 {\n        f(x) * LIMIT\n    }\n}\n",
+                &["LIMIT"],
+            ),
+            (
+                "#[cfg(windows)]\npub fn f(x: i32) -> i32 {\n    x * ~LIMIT\n}\n\n#[cfg(not(windows))]\npub fn f(x: ~Money) -> i32 {\n    x\n}\n",
+                &["LIMIT", "Money"],
+            ),
             ("pub struct f {\n    pub side: ~Money,\n}\n", &["Money"]),
         ],
         hidden: &[
@@ -588,19 +624,25 @@ const READS: [Reads; 3] = [
             "pub fn f(x: Option<i32>) -> i32 {\n    if let Some(key) = x {\n        return key;\n    }\n    0\n}\n",
             "pub fn f(x: Option<i32>) -> i32 {\n    let Some(key) = x else { return 0 };\n    key\n}\n",
             "pub fn f(x: i32) -> String {\n    let key = x;\n    format!(\"{key} and {}\", key)\n}\n",
-            "pub fn f<Told>(x: Told) -> Told {\n    x\n}\n",
+            "pub fn f<Money>(x: Money) -> Money {\n    x\n}\n",
             "pub struct f {\n    pub key: i32,\n}\n\nimpl f {\n    pub fn more(&self) -> i32 {\n        self.key\n    }\n}\n",
         ],
         constant: &[
             "pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    x + ~LIMIT * ~LIMIT\n}\n",
             "pub struct Line;\n\nimpl Line {\n    pub fn many(&self, x: i32) -> bool {\n        x > ~LIMIT\n    }\n\n    pub fn few(&self, x: i32) -> bool {\n        x < ~LIMIT\n    }\n}\n",
         ],
+        kept: "use std::sync::Mutex;\n\nstatic SEEN: Mutex<Vec<i32>> = Mutex::new(vec![]);\n\npub fn tell(x: i32) {\n    SEEN.lock().unwrap().push(x);\n}\n\npub fn f() -> usize {\n    SEEN.lock().unwrap().len()\n}\n",
     },
     Reads {
         language: "typescript",
-        base: "export const LIMIT = 3;\nexport type Money = number;\n\nexport class Bad extends Error {}\n\nexport class Shape {\n  constructor(readonly side: number) {}\n}\n\nexport enum Role {\n  Admin,\n  Guest,\n}\n\nexport function key(x: number): number {\n  return -x;\n}\n",
+        file: "src/{}.ts",
+        by_name: "import { {} } from \"./base.js\";\n\n",
+        by_module: ("import * as base from \"./base.js\";\n\n", "base."),
+        around: &[("package.json", "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n")],
+        base: "export const LIMIT = 3;\nexport type Money = number;\n\nexport class Bad extends Error {}\n\nexport class Shape {\n  constructor(readonly side: number) {}\n}\n\nexport enum Role {\n  Admin,\n  Guest,\n}\n\nexport function key(x: number): number {\n  return -x;\n}\n\nexport function traced(of: unknown): void {\n  console.log(of);\n}\n",
         forms: &[
             ("export function f(x: number): boolean {\n  return x > ~LIMIT;\n}\n", &["LIMIT"]),
+            ("@~traced\nexport class f {\n  side = 1;\n}\n", &["traced"]),
             ("export function f(x: number): string {\n  return `${x} of ${~LIMIT}`;\n}\n", &["LIMIT"]),
             ("export function f(x: number = ~LIMIT): number {\n  return x;\n}\n", &["LIMIT"]),
             ("export function f(xs: number[]): number[] {\n  return xs.filter((x) => x < ~LIMIT);\n}\n", &["LIMIT"]),
@@ -617,6 +659,7 @@ const READS: [Reads; 3] = [
             ("export function f(xs: number[]): number[] {\n  return xs.map(~key);\n}\n", &["key"]),
             ("export function f(xs: number[]): object {\n  return { by: ~key, first: ~key(xs[0]) };\n}\n", &["key"]),
             ("export function f(x: unknown): object {\n  return [new ~Shape(1), x instanceof ~Shape];\n}\n", &["Shape"]),
+            ("export type f = ~Shape | ~Bad;\n", &["Bad", "Shape"]),
             ("export class f {\n  readonly top = ~LIMIT;\n}\n", &["LIMIT"]),
         ],
         hidden: &[
@@ -628,7 +671,7 @@ const READS: [Reads; 3] = [
             "export function f({ LIMIT }: { LIMIT: number }): number {\n  return LIMIT;\n}\n",
             "export function f(x: { LIMIT: number }): number {\n  const { LIMIT } = x;\n  return LIMIT;\n}\n",
             "export function f(x: number): string {\n  try {\n    return `${x}`;\n  } catch (LIMIT) {\n    return `${LIMIT}`;\n  }\n}\n",
-            "export function f(xs: number[]): number[] {\n  function key(x: number): number {\n    return x;\n  }\n  return xs.map(key);\n}\n",
+            "export function f(x: number): string {\n  function key(y: number): number {\n    return y;\n  }\n  return typeof key;\n}\n",
             "export function f<Money>(x: Money): Money {\n  return x;\n}\n",
             "export function f(x: { LIMIT: number }): object {\n  return { LIMIT: x.LIMIT };\n}\n",
         ],
@@ -637,6 +680,7 @@ const READS: [Reads; 3] = [
             "export class Line {\n  many(x: number): boolean {\n    return x > ~LIMIT;\n  }\n\n  few(x: number): boolean {\n    return x < ~LIMIT;\n  }\n}\n",
             "export const TOP = ~LIMIT + 1;\n\nexport function f(x: number): number {\n  return x * ~LIMIT;\n}\n",
         ],
+        kept: "const SEEN: number[] = [];\n\nexport function tell(x: number): void {\n  SEEN.push(x);\n}\n\nexport function f(): number {\n  return SEEN.length;\n}\n",
     },
 ];
 
@@ -652,45 +696,14 @@ enum Stands {
 impl Reads {
     /// The program `pack` with `code` where it `stands`, and `names` the names of `base` it writes.
     fn program(&self, base: &str, code: &str, names: &[&str], stands: Stands) -> Graph {
-        let names = names.join(", ");
-        let (file, taken, by) = match self.language {
-            "python" => ("pack/", [format!("from pack.base import {names}\n\n\n"), "from pack import base\n\n\n".to_string()], "base."),
-            "rust" => ("src/", [format!("use crate::base::{{{names}}};\n\n"), "use crate::base;\n\n".to_string()], "base::"),
-            _ => (
-                "src/",
-                [format!("import {{ {names} }} from \"./base.js\";\n\n"), "import * as base from \"./base.js\";\n\n".to_string()],
-                "base.",
-            ),
-        };
-        let ends = |name: &str| {
-            format!(
-                "{file}{name}.{}",
-                match self.language {
-                    "python" => "py",
-                    "rust" => "rs",
-                    _ => "ts",
-                }
-            )
-        };
         let plain = code.replace('~', "");
         let (base, work) = match stands {
             Stands::Beside => (format!("{base}\n\n{plain}"), String::new()),
-            Stands::ByName => (base.to_string(), format!("{}{plain}", taken[0])),
-            Stands::ByModule => (base.to_string(), format!("{}{}", taken[1], code.replace('~', by))),
+            Stands::ByName => (base.to_string(), format!("{}{plain}", self.by_name.replace("{}", &names.join(", ")))),
+            Stands::ByModule => (base.to_string(), format!("{}{}", self.by_module.0, code.replace('~', self.by_module.1))),
         };
-        let mut files = vec![(ends("base"), base), (ends("work"), work)];
-        match self.language {
-            "python" => files.extend([
-                ("pyproject.toml".to_string(), "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n".to_string()),
-                (ends("__init__"), String::new()),
-            ]),
-            "rust" => files.extend([
-                ("Cargo.toml".to_string(), "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n".to_string()),
-                (ends("lib"), "pub mod base;\npub mod work;\n".to_string()),
-            ]),
-            _ => files
-                .push(("package.json".to_string(), "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n".to_string())),
-        }
+        let mut files: Vec<(String, String)> = self.around.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
+        files.extend([("base", base), ("work", work)].map(|(name, text)| (self.file.replace("{}", name), text)));
         written(&files.iter().map(|(file, text)| (file.as_str(), text.as_str())).collect::<Vec<_>>())
     }
 }
@@ -732,6 +745,55 @@ fn a_definition_has_the_uses_it_had_wherever_it_is_written() {
     assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
 }
 
+/// An attribute is read by the item it stands on, as a decorator is by its definition: in Rust a macro of another crate of the workspace.
+#[test]
+fn an_attribute_is_read_by_what_it_stands_on() {
+    let g = written(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"marks\", \"app\"]\n"),
+        ("marks/Cargo.toml", "[package]\nname = \"marks\"\nversion = \"0.1.0\"\n\n[lib]\nproc-macro = true\n"),
+        (
+            "marks/src/lib.rs",
+            "use proc_macro::TokenStream;\n\n#[proc_macro_attribute]\npub fn traced(_: TokenStream, item: TokenStream) -> TokenStream {\n    item\n}\n",
+        ),
+        ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmarks = { path = \"../marks\" }\n"),
+        ("app/src/lib.rs", "use marks::traced;\n\n#[traced]\npub fn f(x: i32) -> i32 {\n    x\n}\n"),
+    ]);
+    let uses: Vec<_> = g.dependences(false).into_iter().map(|u| (u.src, u.kind, u.dst)).collect();
+    assert_eq!(uses, [("app.f", EdgeKind::Reads, "marks.traced")]);
+}
+
+/// A name that a `use` in a body brings is meant in that body alone: the module beside it goes by a constant of its own of that name.
+#[test]
+fn a_use_in_a_body_names_for_that_body() {
+    let work = "const LIMIT: i32 = 1;\n\npub fn f(x: i32) -> i32 {\n    use crate::base::LIMIT;\n\n    x * LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    x * LIMIT\n}\n";
+    let graph = written(&[
+        ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\n"),
+        ("src/lib.rs", "pub mod base;\npub mod work;\n"),
+        ("src/base.rs", READS[1].base),
+        ("src/work.rs", work),
+    ]);
+    let uses: Vec<_> = graph.dependences(false).into_iter().map(|u| (u.src, u.dst, u.via)).collect();
+    assert_eq!(uses, [("pack.work.f", "pack.base", Some("LIMIT")), ("pack.work.g", "pack.work", Some("LIMIT"))]);
+}
+
+/// A body that reads a module as a value uses that module where it uses nothing written in it; where it does, it names the module on the
+/// way there, and that is the one use. What every module has (`__file__`) is written in none, so to read it is to read the module.
+#[test]
+fn a_module_that_is_read_is_used_where_nothing_in_it_is() {
+    let codes = [("vars(base)", ""), ("base.__file__", ""), ("[vars(base), base.LIMIT]", "LIMIT"), ("[vars(base), base.key(1)]", "key")];
+    for (code, used) in codes {
+        let g = READS[0].program(READS[0].base, &format!("def f() -> object:\n    return {code}\n"), &[], Stands::ByModule);
+        assert_eq!(used_of_base(&g, "f"), [used], "{code}");
+    }
+    // and one that is taken as the program runs gives the names it is taken apart by
+    let code =
+        "export async function f(x: number): Promise<number> {\n  const { LIMIT } = await import(\"./base.js\");\n  return x * LIMIT;\n}\n";
+    let taken = |(file, text): &(&'static str, &'static str)| (*file, *text);
+    let mut files: Vec<(&str, &str)> = READS[2].around.iter().map(taken).collect();
+    files.extend([("src/base.ts", READS[2].base), ("src/work.ts", code)]);
+    assert_eq!(used_of_base(&written(&files), "f"), ["LIMIT"]);
+}
+
 /// A name that a parameter, a local or a pattern of a body binds is not the module's: such a body uses nothing of `base`, also where it is
 /// written beside the constant of that name. Neither does a label: a field, a keyword, a key.
 #[test]
@@ -745,6 +807,9 @@ fn a_name_the_body_binds_is_not_the_module_s() {
             }
         }
     }
+    // of a name that Python's `global` gives back to the module, the function around it says nothing
+    let given = "def f(x: int) -> int:\n    LIMIT = x\n\n    def more() -> int:\n        global LIMIT\n        return LIMIT\n\n    return more() + LIMIT\n";
+    assert_eq!(used_of_base(&READS[0].program(READS[0].base, given, &[], Stands::Beside), "f"), ["LIMIT"]);
     assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
 }
 
@@ -762,6 +827,40 @@ fn a_name_that_is_only_imported_counts_once() {
                 assert_eq!((one.src, one.kind, named), ("pack.work", EdgeKind::Imports, format!("pack.base.{name}")), "{}", reads.language);
             }
         }
+    }
+}
+
+/// A value a module keeps and its functions change is a place where data rests: who reads it takes from that place, and uses no name of
+/// the module by it.
+#[test]
+fn a_value_the_functions_change_is_a_place() {
+    for reads in &READS {
+        let g = reads.program(reads.base, reads.kept, &[], Stands::Beside);
+        assert!(g.nodes.iter().any(|n| n.touches.iter().any(|t| t.artifact.ends_with("base.SEEN"))), "{}: the place", reads.language);
+        assert_eq!(used_of_base(&g, "f"), Vec::<String>::new(), "{}", reads.language);
+    }
+}
+
+/// What the page says one module uses of another (`Graph::between_modules`) is what counts between the pieces of the two, each use by its
+/// kind: the uses the outline and `layers` weigh, with the tests among them.
+#[test]
+fn a_module_uses_what_its_pieces_use() {
+    for (name, g) in graphs() {
+        let module = |id: &str| g.node(id).map(|n| if n.kind == NodeKind::Module { n.id.clone() } else { n.module.clone() });
+        let own = |id: &str| g.node(id).is_some_and(|n| !n.library);
+        let mut said: Vec<(EdgeKind, &str, &str)> = vec![];
+        for of in g.between_modules() {
+            said.extend(
+                of.by.iter().flat_map(|(kind, us)| us.iter().map(|(a, b)| (*kind, g.nodes[*a].id.as_str(), g.nodes[*b].id.as_str()))),
+            );
+        }
+        said.retain(|(_, a, b)| own(a) && own(b));
+        let written = |id: &str| module(id).is_some_and(|m| !m.is_empty());
+        let across = |u: &atlas_engine::model::Reliance| module(u.src) != module(u.dst) && written(u.src) && written(u.dst);
+        let mut counted: Vec<_> = g.dependences(true).into_iter().filter(across).map(|u| (u.kind, u.src, u.dst)).collect();
+        said.sort_by_key(|(kind, a, b)| (format!("{kind:?}"), *a, *b));
+        counted.sort_by_key(|(kind, a, b)| (format!("{kind:?}"), *a, *b));
+        assert_eq!(said, counted, "{name}");
     }
 }
 
@@ -795,10 +894,17 @@ fn a_constant_is_a_function_without_parameters() {
                     o.cycles.iter().map(|c| (set(&c.blocks), c.links.iter().map(|l| l.uses).collect::<Vec<_>>())).collect();
                 serde_json::json!([blocks, lines, o.layers.iter().map(|l| set(l)).collect::<Vec<_>>(), cycles])
             };
-            asked(g).iter().map(|blocks| (format!("{} {}", blocks.of(), blocks.blocks().len()), whole(Outline::of(g, blocks)))).collect()
+            let h = Hierarchy::of(g);
+            let levels = h.levels();
+            let ids: BTreeSet<&String> = levels.iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).collect();
+            let inside: Vec<Blocks> = ids.iter().filter_map(|id| h.inside(id).ok()).collect();
+            let named = |blocks: &Blocks| format!("{}, the rest around it: {}", blocks.of(), blocks.rest().is_some());
+            levels.iter().chain(&inside).map(|blocks| (named(blocks), whole(Outline::of(g, blocks)))).collect()
         };
         for code in reads.constant {
-            for stands in [Stands::Beside, Stands::ByName, Stands::ByModule] {
+            // the module's own code that reads a constant beside it is one piece with it, and uses a function beside it
+            let beside = [Stands::Beside].into_iter().filter(|_| !code.contains("TOP"));
+            for stands in beside.chain([Stands::ByName, Stands::ByModule]) {
                 let kept = reads.program(constant, code, &["LIMIT"], stands);
                 let given = reads.program(function, &code.replace("~LIMIT", "~limit()"), &["limit"], stands);
                 let (kept, given) = (outlines(&kept), outlines(&given));
@@ -1351,7 +1457,7 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
             if from == to {
                 continue;
             }
-            let value = via.filter(|_| kind == EdgeKind::Imports).map(|v| format!("{dst}.{v}"));
+            let value = via.filter(|_| by_name(kind)).map(|v| format!("{dst}.{v}"));
             let class = g.node(&dst).and_then(|n| n.cls.clone()).filter(|c| home(g, blocks, c) == Some(to));
             let rank = rank(kind);
             let most = ranks.entry((value.or(class).unwrap_or(dst), from)).or_insert(rank);
@@ -1409,7 +1515,12 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
     });
 }
 
-/// How little a use says: what is called, built or extended says most, then a type that is taken, given or held, then what only an
+/// Whether a use of this kind says of a module which name of it is meant, where the graph holds no piece of that name (`Reliance::value`).
+fn by_name(kind: EdgeKind) -> bool {
+    matches!(kind, EdgeKind::Imports | EdgeKind::Reads)
+}
+
+/// How little a use says: what is called, built, extended or read says most, then a type that is taken, given or held, then what only an
 /// import names.
 fn rank(kind: EdgeKind) -> u8 {
     match kind {
@@ -1421,13 +1532,15 @@ fn rank(kind: EdgeKind) -> u8 {
 
 /// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
 /// `tests` asks for it), and of the names an import brings those the module does not only hand on (`Edge::hands_on`) and no code
-/// of it uses. Of a constant or an alias the graph holds no use, so its import counts wherever it is not handed on.
+/// of it uses: a constant or an alias where none reads it, by the module that writes it and its name.
 fn counted(g: &Graph, tests: bool) -> Vec<Use> {
     let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let module = |id: &str| nodes.get(id).map_or("", |n| if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() });
     let own = |id: &str| nodes.get(id).is_some_and(|n| !n.library && n.kind != NodeKind::External);
     let test = |id: &str| !tests && atlas_engine::test_code(nodes[id], |x| nodes.get(x).copied());
     let all: Vec<_> = g.uses().into_iter().filter(|u| own(u.src) && own(u.dst) && u.kind != EdgeKind::Mutates).collect();
+    // a constant is told from what the graph has a node of: `LIMIT` of `shop.lines` is `shop.lines LIMIT`
+    let end = |u: &atlas_engine::Reliance| u.value().map_or(u.dst.to_string(), |value| format!("{} {value}", u.dst));
     // what a name stands for: itself and what is in it, and for a package what its module imports from below it
     fn names(target: &str, used: &str, module: &dyn Fn(&str) -> String, imports: &dyn Fn(&str) -> Vec<String>, deep: usize) -> bool {
         let below = format!("{target}.");
@@ -1437,18 +1550,17 @@ fn counted(g: &Graph, tests: bool) -> Vec<Use> {
         module(used) == target
             || (deep > 0 && imports(target).iter().any(|x| x.starts_with(&below) && names(x, used, module, imports, deep - 1)))
     }
-    let pieces = |m: &str| -> Vec<String> {
-        all.iter().filter(|u| u.kind == EdgeKind::Imports && u.src == m && u.via.is_none()).map(|u| u.dst.to_string()).collect()
-    };
-    let named = |target: &str, used: &str| names(target, used, &|x| module(x).to_string(), &pieces, 9);
-    let does = |m: &str, target: &str| all.iter().any(|u| u.kind != EdgeKind::Imports && module(u.src) == m && named(target, u.dst));
+    let home = |x: &str| x.split_once(' ').map_or_else(|| module(x), |(module, _)| module).to_string();
+    let brought = |m: &str| -> Vec<String> { all.iter().filter(|u| u.kind == EdgeKind::Imports && u.src == m).map(end).collect() };
+    let named = |target: &str, used: &str| names(target, used, &home, &brought, 9);
+    let does = |m: &str, target: &str| all.iter().any(|u| u.kind != EdgeKind::Imports && module(u.src) == m && named(target, &end(u)));
     let import = |u: &atlas_engine::Reliance, e: &atlas_engine::Edge| {
         e.kind == EdgeKind::Imports && e.src == u.src && e.dst == u.dst && e.via.as_deref() == u.via
     };
     let hands_on = |u: &atlas_engine::Reliance| g.edges.iter().any(|e| import(u, e) && e.hands_on);
     all.iter()
         .filter(|u| !test(u.src) && !test(u.dst))
-        .filter(|u| u.kind != EdgeKind::Imports || !hands_on(u) && (u.via.is_some() || !does(module(u.src), u.dst)))
+        .filter(|u| u.kind != EdgeKind::Imports || !hands_on(u) && !does(module(u.src), &end(u)))
         .map(|u| (u.src.to_string(), u.dst.to_string(), u.kind, u.via.map(str::to_string)))
         .collect()
 }
@@ -1935,14 +2047,16 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
             imports += usize::from(only_imports);
             let tells = |(src, dst, kind, via): &Use| {
                 let (user, used) = (g.node(src).unwrap(), g.node(dst).unwrap());
-                let named = if *kind == EdgeKind::Imports { via.clone() } else { None }.unwrap_or_else(|| last(dst));
+                let named = via.clone().filter(|_| by_name(*kind)).unwrap_or_else(|| last(dst));
                 let says = |said: &str, name: &str, n: &Node| {
                     said.contains(name) || n.cls.as_ref().is_some_and(|c| said.contains(&last(c))) || said.contains(&n.name)
                 };
-                // an import is written on the line its edge says, and other code within the piece that uses
-                let imports = |e: &&atlas_engine::Edge| e.kind == EdgeKind::Imports && (&e.src, &e.dst, &e.via) == (src, dst, via);
+                // a name that is imported or read is written on the line its edge says, and other code within the piece that uses
+                let edge = |e: &&atlas_engine::Edge| e.kind == *kind && (&e.src, &e.dst, &e.via) == (src, dst, via);
                 let (from, to) = match kind {
-                    EdgeKind::Imports => g.edges.iter().find(imports).and_then(|e| e.line).map_or((0, 0), |line| (line, line)),
+                    EdgeKind::Imports | EdgeKind::Reads => {
+                        g.edges.iter().find(edge).and_then(|e| e.line).map_or((0, 0), |line| (line, line))
+                    }
                     _ => user.span.unwrap_or((1, u32::MAX)),
                 };
                 (only_imports || *kind != EdgeKind::Imports)

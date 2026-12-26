@@ -20,6 +20,7 @@ use tree_sitter::{Node as TsNode, Parser};
 mod body;
 pub(crate) mod imports;
 mod module;
+mod names;
 mod passes;
 mod paths;
 

@@ -9,6 +9,7 @@ use crate::model::{
     ext, sum, type_label, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Shared, Signature,
     Site, Slot, Spelled, Stats, Touch, Unresolved, World,
 };
+use crate::names::{Names, Read};
 
 /// Per-class facts that only matter during resolution.
 #[derive(Default, Clone, Debug)]
@@ -194,6 +195,31 @@ impl GraphBuilder {
         self.add(src, &dst, EdgeKind::Imports, value, vec![], Some((import.line, hands_on)));
     }
 
+    /// The names the code of the module `m` reads (`names`), each as a line from the piece that reads it, one of `ids` or the module, to
+    /// where what it names is written (`written`): a use, whatever stands around the name. `stands` gives what the path that is read stands
+    /// for, where its first name is one the module has. A name the module has of a library is none of the program's.
+    pub fn add_reads(
+        &mut self,
+        m: &str,
+        (names, ids): &(Names, Vec<String>),
+        stands: &dyn Fn(&Read) -> Option<String>,
+        handed: &dyn Fn(&str, &str) -> Option<String>,
+    ) {
+        // what a module reads again ends where it did
+        let mut ends: HashMap<String, Option<(String, Option<String>)>> = HashMap::new();
+        for read in &names.reads {
+            let Some(whole) = stands(read) else { continue };
+            let end = ends.entry(whole).or_insert_with_key(|whole| {
+                let written = self.written(whole, handed)?;
+                Some(written).filter(|(dst, value)| dst != m || value.as_ref().is_some_and(|value| names.own.contains(value.as_str())))
+            });
+            if let Some((dst, value)) = end.clone() {
+                let src = read.by.map_or(m, |by| ids[by].as_str());
+                self.add(src, &dst, EdgeKind::Reads, value, vec![], Some((read.line, false)));
+            }
+        }
+    }
+
     /// Where the program writes what `path` names: the module or the definition it is, or, for a name the graph holds no piece
     /// of (a constant, an alias), the module that writes it and the name. A name a module hands on (`handed`: what it binds the
     /// name to) is one name with the one it hands on, so it is followed to where that is written, through however many hand it
@@ -280,16 +306,16 @@ impl GraphBuilder {
         self.add(src, dst, kind, via, arms, None);
     }
 
-    /// An edge as `add_call` draws it; `import` is, of an import, its line and whether it only hands on. What a module both hands
-    /// on and imports for itself it uses.
-    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, import: Option<(u32, bool)>) {
+    /// An edge as `add_call` draws it; `named` is, of a name that is imported or read, its line and whether the module only hands it on.
+    /// What a module both hands on and imports for itself it uses.
+    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, named: Option<(u32, bool)>) {
         if src == dst {
             return;
         }
         let spelled = if sum::is(dst) { Spelled::InPlace } else { Spelled::ByName };
         let dst = self.names_of_sums.get(dst).map_or(dst, String::as_str).to_string();
-        let input = via.clone().filter(|_| matches!(kind, EdgeKind::Mutates | EdgeKind::Imports));
-        let (line, hands_on) = import.unzip();
+        let input = via.clone().filter(|_| matches!(kind, EdgeKind::Mutates | EdgeKind::Imports | EdgeKind::Reads));
+        let (line, hands_on) = named.unzip();
         let hands_on = hands_on.unwrap_or_default();
         if self.edge_set.insert((src.to_string(), dst.clone(), kind, input)) {
             self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled, line, hands_on });
@@ -476,6 +502,7 @@ impl GraphBuilder {
         fill_nested(&mut nodes);
         let mut edges = self.edges;
         compositions(&mut nodes, &mut edges, &self.containers, &self.runs_on_call, &self.gives_when_called);
+        settle_reads(&nodes, &mut edges);
         settle_parameters(&mut nodes, &edges);
         mark_doors(&mut nodes, &edges);
         mark_options(&mut nodes);
@@ -1373,6 +1400,29 @@ fn settle_fails(nodes: &mut IndexMap<String, Node>, edges: &[Edge]) {
             s.fails = e;
         }
     }
+}
+
+/// The names the code reads that are uses of their own (`mathematics.md`, "Uses"): of what the program writes, but for a value a module
+/// keeps and its functions change, which is a place (`World::Global`). A name is read where a piece calls, builds or extends what it
+/// names too, or takes it as a type, and that is the one use: the reading is no second beside it.
+fn settle_reads(nodes: &IndexMap<String, Node>, edges: &mut Vec<Edge>) {
+    let own = |id: &str| nodes.get(id).is_some_and(|n| !n.library && n.kind != NodeKind::External);
+    let kept: HashSet<&str> =
+        nodes.values().flat_map(|n| &n.touches).filter(|t| t.kind == World::Global).map(|t| t.artifact.as_str()).collect();
+    let mut used: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for e in edges.iter().filter(|e| e.kind.is_dependence() && (e.kind != EdgeKind::Reads || e.via.is_some())) {
+        used.entry(e.src.as_str()).or_default().insert(e.dst.as_str());
+    }
+    let counts = |e: &Edge| {
+        let below = |id: &&str| id.strip_prefix(e.dst.as_str()).is_some_and(|rest| rest.starts_with('.'));
+        let counts = match &e.via {
+            Some(value) => !kept.contains(format!("{}.{value}", e.dst).as_str()),
+            None => !used.get(e.src.as_str()).into_iter().flatten().any(|id| *id == e.dst || below(id)),
+        };
+        e.kind != EdgeKind::Reads || own(&e.src) && own(&e.dst) && counts
+    };
+    let mut counts = edges.iter().map(counts).collect::<Vec<bool>>().into_iter();
+    edges.retain(|_| counts.next().unwrap_or_default());
 }
 
 /// An import as a module writes it.

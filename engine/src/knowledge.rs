@@ -2675,6 +2675,48 @@ pub fn rust_element(method: &str) -> Option<u32> {
     RUST_EACH.iter().find(|(m, _)| *m == method).map(|(_, at)| *at)
 }
 
+/// The attributes of the language itself: any other is a macro of a crate the module takes it from.
+pub const RUST_ATTRIBUTES: &[&str] = &[
+    "allow",
+    "automatically_derived",
+    "bench",
+    "cfg",
+    "cfg_attr",
+    "cold",
+    "deny",
+    "deprecated",
+    "derive",
+    "doc",
+    "expect",
+    "export_name",
+    "forbid",
+    "global_allocator",
+    "ignore",
+    "inline",
+    "link",
+    "link_name",
+    "link_section",
+    "macro_export",
+    "macro_use",
+    "must_use",
+    "no_mangle",
+    "non_exhaustive",
+    "panic_handler",
+    "path",
+    "proc_macro",
+    "proc_macro_attribute",
+    "proc_macro_derive",
+    "repr",
+    "should_panic",
+    "target_feature",
+    "test",
+    "track_caller",
+    "type_length_limit",
+    "unsafe",
+    "used",
+    "warn",
+];
+
 /// The macros that format their arguments into a string, where a name written in the string
 /// (`format!("{key} {low}")`) is an argument as one written after it is: std's, anyhow's errors,
 /// and the log crate's.

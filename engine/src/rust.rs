@@ -26,6 +26,7 @@ mod body;
 mod globals;
 mod libraries;
 mod module;
+mod names;
 mod passes;
 mod paths;
 
@@ -185,6 +186,7 @@ pub fn parse(repo: &Repo, opts: &crate::Options) -> Result<(GraphBuilder, String
                     tree,
                     bindings: HashMap::new(),
                     wildcards: vec![],
+                    taken: vec![],
                     uses: vec![],
                     globs: vec![],
                     generics,

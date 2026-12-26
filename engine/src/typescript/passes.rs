@@ -16,10 +16,12 @@ use super::module::{
     declarations, defined, doc_of, function_in, function_of, is_property, member_parts, package_from_ext, package_of, prophecy_of, resolve,
     signature, top_variables, type_head, type_names, Bound, Imported, Module, EXTENSIONS, WRAPPERS,
 };
+use super::names::names_of;
 use super::paths::{self, Eval};
-use crate::builder::{foreign_type, ClassInfo, Declared, GraphBuilder};
+use crate::builder::{brought, foreign_type, ClassInfo, Declared, GraphBuilder};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Node, NodeKind, Resolved, Route, Touch, World};
+use crate::names::{Names, Read};
 use crate::repo::Repo;
 use crate::tree::{beneath, named_children, span, text, unquote, walk};
 use path_clean::clean;
@@ -125,6 +127,7 @@ fn add_declared(
     if kept {
         m.bodies.insert(id.clone(), (body.start_byte(), body.end_byte()));
     }
+    m.defs.push(((def.start_byte(), def.end_byte()), id.clone()));
     id
 }
 
@@ -421,6 +424,7 @@ fn add_type(
         ..Default::default()
     });
     store.add_edge(&m.id.clone(), &id, EdgeKind::Contains, None);
+    m.defs.push(((d.start_byte(), d.end_byte()), id.clone()));
     m.symbols.insert(name.to_string(), id);
 }
 
@@ -1091,6 +1095,7 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
     drop(callers);
     let _globals = crate::clock::stage("globals");
     globals(modules, store, &returned, &eval, &changing);
+    add_reads(modules, store);
 }
 
 /// The library's classes the program names (imports, builds or calls a method of), with the
@@ -1216,6 +1221,36 @@ fn globals(
                 store.touch(&id, Touch { what: name.clone(), artifact: kept, op: name, line: at, ..Touch::new(World::Global, Some(dir)) });
             }
         }
+    }
+}
+
+/// What the code of the package's modules reads by its names (`GraphBuilder::add_reads`): a module hands on what it takes from another
+/// or exports by another name, and what an `export *` brings of a module that has it.
+fn add_reads(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
+    let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
+    let names: HashMap<&str, (Names, Vec<String>)> = project.map(|m| (m.id.as_str(), names_of(m, store))).collect();
+    let writes = |module: &str, name: &str| names.get(module).is_some_and(|(n, _)| n.own.contains(name));
+    let gives = |module: &str, name: &str| modules.get(module).is_some_and(|m| m.bindings.contains_key(name)) || writes(module, name);
+    let handed = |module: &str, name: &str| {
+        let m = modules.get(module)?;
+        let own = |b: &Bound| match b {
+            Bound::Own(target) => Some(target.clone()),
+            Bound::Ext(_) => None,
+        };
+        if name == "default" {
+            return m.default.as_ref().and_then(own);
+        }
+        let taken = m.bindings.get(name).or_else(|| m.dynamic.get(name).filter(|_| !writes(module, name))).and_then(own);
+        let starred = || brought(&m.wildcards, &|w| gives(w, name), &|w| modules.get(w).map_or(&[], |w| &w.wildcards));
+        taken.or_else(|| starred().filter(|_| !writes(module, name)).map(|w| format!("{w}.{name}")))
+    };
+    for m in modules.values() {
+        let Some(read) = names.get(m.id.as_str()) else { continue };
+        let stands = |r: &Read| {
+            let known = gives(&m.id, r.path[0]) || m.dynamic.contains_key(r.path[0]);
+            known.then(|| format!("{}.{}", m.id, r.path.join(".")))
+        };
+        store.add_reads(&m.id, read, &stands, &handed);
     }
 }
 

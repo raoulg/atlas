@@ -9,6 +9,7 @@ use anyhow::{Context, Result};
 use indexmap::IndexMap;
 use tree_sitter::{Node as TsNode, Parser, Tree};
 
+use crate::body::Range;
 use crate::builder::{brought, Import, SigInfo};
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
@@ -36,6 +37,8 @@ pub(super) struct Module {
     pub(super) tree: Tree,
     pub(super) bindings: HashMap<String, String>,
     pub(super) wildcards: Vec<String>,
+    /// What its `use`s give names, by where each is meant: the module's own first, then those further in.
+    pub(super) taken: Vec<Taken>,
     /// The `use`s of the workspace's own code, one for each name; a test's is not the module's.
     pub(super) uses: Vec<Import>,
     /// The libraries' modules a glob import brings every name of: `ext:plotters.prelude` for
@@ -56,6 +59,14 @@ pub(super) struct Module {
     /// The libraries its crate calls by another name than the library's own: the name the code
     /// writes, with the library's root (`notekit` is `notekit-0_2_0`).
     pub(super) externs: HashMap<String, String>,
+}
+
+/// What the `use`s of one block give names: of the module itself, or of a function's block or a module written in place in it (`over`).
+#[derive(Default)]
+pub(super) struct Taken {
+    pub(super) over: Option<Range>,
+    pub(super) names: HashMap<String, String>,
+    pub(super) globs: Vec<String>,
 }
 
 impl Module {
@@ -347,6 +358,30 @@ pub(super) fn visible(item: TsNode) -> bool {
 
 pub(super) fn fn_name(f: TsNode, src: &[u8]) -> String {
     f.child_by_field_name("name").map(|n| text(n, src)).unwrap_or("").to_string()
+}
+
+/// The modules of a file written in place in it (`mod tests { .. }`), one in another among them: where the body of each stands.
+pub(super) fn in_place(root: TsNode) -> Vec<Range> {
+    let (mut out, mut todo) = (vec![], named_children(root));
+    while let Some(i) = todo.pop() {
+        if let Some(body) = i.child_by_field_name("body").filter(|_| i.kind() == "mod_item") {
+            out.push((body.start_byte(), body.end_byte()));
+            todo.extend(named_children(body));
+        }
+    }
+    out
+}
+
+/// The path `path`, written at `at`, as the module that is the file writes it: `super` in a module written in place there (`placed`) is
+/// the module around it, so of the file `own`, its `self`.
+pub(super) fn from_file<S: AsRef<str>>(path: &mut Vec<S>, at: usize, placed: &[Range], own: S) {
+    let is_super = |p: &S| p.as_ref() == "super";
+    let deep = placed.iter().filter(|(from, to)| (*from..*to).contains(&at)).count();
+    let up = path.iter().take(deep).take_while(|p| is_super(p)).count();
+    if up > 0 {
+        let further = path.get(up).is_some_and(is_super);
+        path.splice(..up, Some(own).filter(|_| !further));
+    }
 }
 
 /// A path as written -> an internal id or the id of a name past the code (`ext`).

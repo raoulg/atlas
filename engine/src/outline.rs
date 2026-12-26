@@ -230,8 +230,8 @@ pub struct Near {
     pub group: bool,
 }
 
-/// A name of a block's interface (`Offered`): a class for its methods and itself, a function by itself, a constant or an alias
-/// an import names, a module where an import names no more.
+/// A name of a block's interface (`Offered`): a class for its methods and itself, a function, a constant or an alias by itself, a module
+/// where a use names no more.
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct Name {
     pub name: String,
@@ -360,7 +360,7 @@ impl<'g> Pieces<'g> {
         model::said(id, |id| self.nodes.get(id).copied(), &self.shared)
     }
 
-    /// What the use `u` names, as Atlas says it: the piece it uses, or the constant or alias it imports.
+    /// What the use `u` names, as Atlas says it: the piece it uses, or the constant or alias it reads or imports.
     pub(crate) fn used(&self, u: &Reliance<'g>) -> String {
         u.value().map_or_else(|| self.said(u.dst), str::to_string)
     }
@@ -369,9 +369,9 @@ impl<'g> Pieces<'g> {
     pub(crate) fn telling(&self, g: &Graph, uses: &[Reliance<'g>]) -> Option<Telling<'g>> {
         let by = *uses.iter().min_by_key(|u| says(u))?;
         let user = self.nodes.get(by.src)?;
-        let import = |e: &&model::Edge| e.kind == EdgeKind::Imports && e.src == by.src && e.dst == by.dst && e.via.as_deref() == by.via;
+        let named = |e: &&model::Edge| e.kind == by.kind && e.src == by.src && e.dst == by.dst && e.via.as_deref() == by.via;
         let line = match by.kind {
-            EdgeKind::Imports => g.edges.iter().find(import).and_then(|e| e.line),
+            EdgeKind::Imports | EdgeKind::Reads => g.edges.iter().find(named).and_then(|e| e.line),
             _ => user.sites.iter().find(|s| s.to == by.dst).map(|s| s.line),
         };
         let file = Path::new(&user.file).strip_prefix(&self.folder).map_or_else(|_| user.file.clone(), crate::tree::path_str);
@@ -438,7 +438,7 @@ fn near(b: Block) -> Near {
     Near { group: is_group(&b), name: b.name, holds: b.holds }
 }
 
-/// How much a use says, the most first: what is called, built or extended, then a type that is taken, given or held, then what
+/// How much a use says, the most first: what is called, built, extended or read, then a type that is taken, given or held, then what
 /// only an import names. A line is told by the use that says most, and names used equally often stand in this order.
 pub(crate) fn says(u: &Reliance) -> u8 {
     match u.kind {
@@ -448,8 +448,8 @@ pub(crate) fn says(u: &Reliance) -> u8 {
     }
 }
 
-/// The use a line is told by, and where it is written, its file from the folder that holds the program: a call where its site stands, an import
-/// where its statement does, and a type where the function or class that names it is defined.
+/// The use a line is told by, and where it is written, its file from the folder that holds the program: a call where its site stands, a name
+/// that is read or imported where it is written, and a type where the function or class that names it is defined.
 pub(crate) struct Telling<'g> {
     pub(crate) by: Reliance<'g>,
     pub(crate) file: String,
@@ -859,14 +859,7 @@ impl Outline {
         let mut out = format!("{}{group} · {inner} block{plural}\n", look.paint(Ink::Part, title));
         let opened =
             if self.asked.is_empty() { String::new() } else { format!("The one block of {} that is no test code, opened.", self.asked) };
-        // a constant or an alias has no kind in the graph: no code uses it that Atlas follows, but each module that imports it
-        let values = self.blocks.iter().flat_map(|b| &b.interface).any(|n| n.kind.is_none());
-        let counts = if values {
-            "A number counts uses, and of a constant or an alias the modules that import it."
-        } else {
-            "A number counts uses."
-        };
-        let said = [opened.as_str(), order, counts].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
+        let said = [opened.as_str(), order, "A number counts uses."].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ");
         out += &format!("{}\n", look.wrapped(Ink::Quiet, &said, 0, 0));
         for beside in self.beside_the_blocks() {
             out += &format!("{}\n", look.wrapped(Ink::Text, &beside, 0, 2));
@@ -1163,6 +1156,8 @@ pub struct Hierarchy<'g> {
     code: HashMap<&'g str, Vec<&'g Node>>,
     /// What a use starts or ends in, each with whether one of no test does.
     ends: HashMap<&'g str, bool>,
+    /// The modules that keep a constant or an alias, as the graph has them: by what reads or imports it, a test as well.
+    keeps: HashSet<&'g str>,
     /// The packages whose own module holds no code and is an end of a use.
     bare: HashSet<&'g str>,
     /// The blocks in which code stands that does something (`does`), each with whether some of it is no test code.
@@ -1204,10 +1199,13 @@ impl<'g> Hierarchy<'g> {
 
     fn on(g: &'g Graph, groups: Rc<Groups>) -> Hierarchy<'g> {
         let code = g.own_code(false);
-        let mut ends: HashMap<&str, bool> = HashMap::new();
+        let (mut ends, mut keeps): (HashMap<&str, bool>, HashSet<&str>) = Default::default();
         for u in g.dependences(true).iter().filter(|u| u.src != u.dst) {
             for end in [u.src, u.dst] {
                 *ends.entry(end).or_default() |= code.contains_key(u.src) && code.contains_key(u.dst);
+            }
+            if u.value().is_some() {
+                keeps.insert(u.dst);
             }
         }
         let units = flow::units_beside(g, &|module| ends.contains_key(module));
@@ -1223,7 +1221,7 @@ impl<'g> Hierarchy<'g> {
             code.entry(&n.module).and_modify(|held| held.push(n));
         }
         let acts = HashMap::new();
-        let mut program = Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare, acts };
+        let mut program = Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, keeps, bare, acts };
         program.acts = program.acting();
         program
     }
@@ -1332,12 +1330,15 @@ impl<'g> Hierarchy<'g> {
         self.ends.get(id.trim_end_matches('$')).is_some_and(|own| *own || tests)
     }
 
-    /// Whether `n` is code that says something of the block it stands in: a class, a function, or a module that does something itself or
-    /// in which a use starts or ends. A sum written in place is a class no module defines.
+    /// Whether `n` is code that says something of the block it stands in: a class, a function, or a module that does something itself,
+    /// keeps a constant, also one a test alone reads, or has a use start or end in it. A sum written in place is a class no module defines.
     fn does(&self, n: &Node, tests: bool) -> bool {
         let own = !n.library && (tests || !self.tree.is_test(n));
         own && match n.kind {
-            NodeKind::Module => !n.touches.is_empty() || !n.sites.is_empty() || n.entry.is_some() || self.is_end(&n.id, tests),
+            NodeKind::Module => {
+                let acts = !n.touches.is_empty() || !n.sites.is_empty() || n.entry.is_some();
+                acts || self.keeps.contains(n.id.as_str()) || self.is_end(&n.id, tests)
+            }
             NodeKind::Class => stands_in(&n.id, &n.module),
             kind => kind != NodeKind::External,
         }
@@ -1705,15 +1706,15 @@ impl<'g> Hierarchy<'g> {
         // the blocks of a module, by whatever name it has them (`app.GET /notes`): a sum written in place is a class no module defines
         let moves = held.iter().filter(|n| self.tree.within(&n.id, &n.module) == [n.id.as_str()]).map(|n| n.id.clone()).collect();
         let moves = self.outermost_of(own_first(moves, |id| self.tree.is_test(code[id])));
-        // a constant or an alias is no piece of the graph, which has it by what imports it, what sets it and what a function changes
-        let imported =
-            self.g.edges.iter().filter(|e| e.kind == EdgeKind::Imports).filter_map(|e| Some((e.dst.as_str(), e.via.as_deref()?)));
+        // a constant or an alias is no piece of the graph, which has it by what reads or imports it, what sets it and what a function changes
+        let named = |e: &&model::Edge| matches!(e.kind, EdgeKind::Imports | EdgeKind::Reads);
+        let used = self.g.edges.iter().filter(named).filter_map(|e| Some((e.dst.as_str(), e.via.as_deref()?)));
         let kept = self.g.nodes.iter().flat_map(|n| &n.touches).filter(|t| t.kind == model::World::Global);
         let set = self.modules.iter().flat_map(|(n, _)| {
             let given = n.sites.iter().flat_map(|s| &s.gives).map(|given| given.name.as_str());
             n.binds.iter().map(|bound| bound.name.as_str()).chain(given).map(|name| (n.id.as_str(), name))
         });
-        let values = imported.chain(kept.filter_map(|t| t.artifact.rsplit_once('.'))).chain(set);
+        let values = used.chain(kept.filter_map(|t| t.artifact.rsplit_once('.'))).chain(set);
         let modules =
             values.filter(|(module, value)| code.contains_key(module) && goes_by(&format!("{module}.{value}"))).map(|(module, _)| module);
         let classes: BTreeSet<&str> = held.iter().filter_map(|n| self.tree.class_around(n)).collect();

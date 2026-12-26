@@ -2390,7 +2390,6 @@ function selectBlock(b) {
   insp.appendChild(section(b.rest ? "holds" : "open", b.rest ? b.holds.length : null, buttons));
   const names = html("div", "links");
   for (const n of b.interface) { const x = html("button", n.kind === "class" ? "cls" : "fn", `${n.name} · ${n.uses}`); x.title = n.by.map(u => `${named(u.block)} ${u.uses}`).join(", "); x.onclick = () => select(whereOf(n)); names.appendChild(x); }
-  if (b.interface.some(n => !n.kind)) names.appendChild(html("p", "said", "a constant or an alias counts by the modules that import it"));
   if (!fn) insp.appendChild(section("offers", b.interface.length, names));
   const {uses, usedBy} = linesOf(OUTLINE.lines, b.key);
   if (uses.length) insp.appendChild(section("uses", uses.length, lineList(uses, "to")));

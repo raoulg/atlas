@@ -21,6 +21,7 @@ pub mod lang;
 pub mod language;
 pub mod look;
 pub mod model;
+pub(crate) mod names;
 pub mod options;
 pub mod outline;
 pub mod parts;

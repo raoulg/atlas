@@ -292,6 +292,7 @@ impl Libraries {
             tree,
             bindings: HashMap::new(),
             wildcards: vec![],
+            taken: vec![],
             uses: vec![],
             globs: vec![],
             generics,

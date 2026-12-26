@@ -40,6 +40,8 @@ pub(super) struct Module {
     pub(super) aliases: HashMap<String, (Vec<Vec<String>>, bool)>,
     /// Function node id -> the byte range of its body (a block, an arrow, an initializer).
     pub(super) bodies: HashMap<String, (usize, usize)>,
+    /// Where each function and type of the graph is declared, with its id: every declaration of one that has several.
+    pub(super) defs: Vec<((usize, usize), String)>,
     /// The package names the module imports from.
     pub(super) ext_pkgs: HashSet<String>,
     /// Module-level values by the type they hold: `const provider: ProviderLike = ..`,
@@ -95,6 +97,7 @@ impl Module {
             wildcards: vec![],
             aliases: HashMap::new(),
             bodies: HashMap::new(),
+            defs: vec![],
             ext_pkgs: HashSet::new(),
             values: HashMap::new(),
             dynamic: HashMap::new(),
