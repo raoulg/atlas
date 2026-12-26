@@ -51,6 +51,7 @@ use ty_python_semantic::{
 
 use crate::cache::{Cache, Check, Imports};
 use crate::environment::Environment;
+use crate::python::imports::Span;
 use crate::repo::Repo;
 
 use disk::{on_disk, shown_as, Disk};
@@ -525,6 +526,8 @@ pub struct Ty {
     /// The places ty looks for a module in, in its order, but the standard library: where a
     /// library's code is found by its name.
     pub places: Environment,
+    /// How the own files are read, until the folders the code puts on the path are known (`put`).
+    paths: beside::Paths,
 }
 
 /// Where what ty says of an installed library's file is kept: under everything ty finds the
@@ -591,9 +594,9 @@ impl Ty {
         let (environment, env) = (setup.environment, setup.env.clone());
         let places = Environment::new(setup.places().into_iter().filter(|(_, w)| *w != Whose::Standard).map(|(p, _)| p).collect());
         let own: Vec<SystemPathBuf> = asked(own).into_iter().map(|(p, _)| p).collect();
-        let read = db.read_beside(repo, at, &setup, &own);
+        let (paths, read) = db.read_beside(repo, at, &setup, &own);
         // what ty says of a library's file it says by the search path it reads most files with
-        setup.search = read.search;
+        setup.search = paths.search.clone();
         let kept = cache.map(|c| Kept::new(c, setup));
         let own = own.iter().map(|p| key(p.as_std_path())).collect();
         let failed = RefCell::new(read.untyped);
@@ -608,28 +611,34 @@ impl Ty {
             kept,
             env,
             places,
+            paths,
         })
+    }
+
+    /// The folders the own files put on the path Python looks for a module in, each by its file and where that writes it.
+    pub(crate) fn puts(&self) -> Vec<(PathBuf, Span)> {
+        self.paths.puts()
+    }
+
+    /// Have the own files find what the folders `put` hold, each beside the file that puts it on the path.
+    pub(crate) fn put(&mut self, put: &[(PathBuf, PathBuf)]) {
+        if put.is_empty() {
+            return;
+        }
+        for path in self.db.put(&mut self.paths, put, &mut self.imports) {
+            self.said.borrow_mut().remove(&keyed_as(&path));
+        }
     }
 
     /// Ask about `files`, with `project` the files Atlas reads: a call into one of them goes to
     /// its definition there, a call elsewhere into a library's module.
     pub fn read(&self, files: &[(String, PathBuf)], project: &[(String, PathBuf)]) -> Types {
         let names = keyed(project);
-        let here = Here { names: &names, libs: RefCell::default() };
-        let mut out = Types { files: HashMap::new(), imports: HashMap::new(), environment: self.environment, libs: vec![] };
-        let mut classes = vec![];
-        for (path, name) in asked(files) {
-            if let Some(imports) = self.imports.get(&key(path.as_std_path())) {
-                let named = imports.iter().filter_map(|(import, file)| Some((import.clone(), names.get(file)?.clone())));
-                out.imports.insert(name.clone(), named.collect());
-            }
-            let Some(said) = self.said(&path) else { continue };
-            out.files.insert(name.clone(), here.facts(&said));
-            // a library read as code is not the project's to change: what it overrides is not asked
-            if self.own.contains(&key(path.as_std_path())) {
-                classes.extend(self.classes(&path, &name));
-            }
-        }
+        let mut out = self.say(files, project);
+        // a library read as code is not the project's to change: what it overrides is not asked
+        let own =
+            asked(files).into_iter().filter(|(path, name)| out.files.contains_key(name) && self.own.contains(&key(path.as_std_path())));
+        let classes: Vec<Class> = own.flat_map(|(path, name)| self.classes(&path, &name)).collect();
         let mut broken: HashMap<String, Option<Vec<Broken>>> = HashMap::new();
         for o in overrides(&classes, &names) {
             let path = classes.iter().find(|c| c.file == o.file).map(|c| &c.path);
@@ -645,6 +654,23 @@ impl Ty {
                 if let Some((_, at, file)) = base {
                     f.breaks.insert(o.at, Target::Here { file: file.clone(), at: *at });
                 }
+            }
+        }
+        out
+    }
+
+    /// `read`, but for what the methods override.
+    pub(crate) fn say(&self, files: &[(String, PathBuf)], project: &[(String, PathBuf)]) -> Types {
+        let names = keyed(project);
+        let here = Here { names: &names, libs: RefCell::default() };
+        let mut out = Types { files: HashMap::new(), imports: HashMap::new(), environment: self.environment, libs: vec![] };
+        for (path, name) in asked(files) {
+            if let Some(imports) = self.imports.get(&key(path.as_std_path())) {
+                let named = imports.iter().filter_map(|(import, file)| Some((import.clone(), names.get(file)?.clone())));
+                out.imports.insert(name.clone(), named.collect());
+            }
+            if let Some(said) = self.said(&path) {
+                out.files.insert(name, here.facts(&said));
             }
         }
         out.libs = here.libs.into_inner().into_iter().map(|(path, module)| (module, path)).collect();
@@ -1370,7 +1396,7 @@ impl TyDb {
         // ty finds the project's modules on disk by itself: what it may find there are the files
         // Python imports under the project
         repo.rests_on(at, SOURCES);
-        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![] };
+        let system = Disk { os: OsSystem::new(root), roots: Arc::default(), above: None, editable: vec![], sites: vec![] };
         let vendored = ty_vendored::file_system().clone();
         let mut db = TyDb {
             storage: salsa::Storage::new(None),
@@ -1389,6 +1415,7 @@ impl TyDb {
         let above = root.ancestors().skip(1).find(|d| places.iter().all(|(p, _)| p != d.as_std_path()));
         db.system.above = above.map(SystemPath::to_path_buf);
         db.system.editable = setup.editable.clone();
+        db.system.sites = setup.env.roots.clone();
         let search_paths = db.search_paths(&db.with_above(&setup.whole())).expect("the project root is a search path");
         db.version = PythonVersionWithSource { version: setup.version, source: PythonVersionSource::default() };
         let configured = ProgramSettings {

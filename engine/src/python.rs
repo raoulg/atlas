@@ -10,7 +10,7 @@
 //! into the graph (`passes.rs`); and here, on top, the project's packages and scripts, the
 //! libraries' modules the program reaches, and the order the passes run in.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -34,6 +34,7 @@ use crate::tree::named_children;
 pub(crate) use module::notebook;
 use module::{doc_of, is_main_guard, load_module, new_parser, package_of, Module, Own};
 use passes::{array_types, collect_imports, collect_symbols, link, mark_exports, route_prefixes, star_imports};
+use paths::Eval;
 
 /// Whether a module runs as a program when it is run itself: `if __name__ == "__main__":` at its
 /// top level.
@@ -454,6 +455,36 @@ pub fn parse(repo: &Repo, packages: &[PathBuf], project_root: Option<&Path>, opt
     Ok((store, root))
 }
 
+/// The folders the project's code puts on the path Python looks for a module in, each beside the file that puts it there: what it
+/// writes there, read as the paths the code builds are read everywhere (`paths::Eval`), for a run of the program in the file's own
+/// folder and for one in the project's root. Of ty it asks what the names in it are, which ty knows before any folder is put
+/// there, and only of the files those lead to.
+fn put_on_path(ty: &Ty, modules: &IndexMap<String, Module>, root_dir: &Path, files: &[(String, PathBuf)]) -> Vec<(PathBuf, PathBuf)> {
+    let (puts, root) = (ty.puts(), Repo::real(root_dir));
+    if puts.is_empty() {
+        return vec![];
+    }
+    let on_disk: HashMap<PathBuf, &Module> = modules.values().map(|m| (Repo::real(&m.path), m)).collect();
+    let mut asked: BTreeSet<String> = BTreeSet::new();
+    loop {
+        let read: Vec<(String, PathBuf)> = files.iter().filter(|(name, _)| asked.contains(name)).cloned().collect();
+        let types = ty.say(&read, files);
+        let eval = Eval::new(modules, &types, root_dir);
+        let (mut out, known) = (vec![], asked.len());
+        for (file, at) in &puts {
+            for runs_in in [file.parent().unwrap_or(&root), &root] {
+                let Some(m) = on_disk.get(file) else { continue };
+                let (folders, missed) = eval.folders(m, *at, &root, runs_in);
+                out.extend(folders.into_iter().map(|folder| (file.clone(), folder)));
+                asked.extend(missed);
+            }
+        }
+        if asked.len() == known {
+            return out;
+        }
+    }
+}
+
 /// The libraries the project's code calls, read as code as far as those calls reach into them,
 /// `opts.libraries` rounds deep: the library modules the code's calls go into, then the modules
 /// of the same library their own calls go into. What a library calls in a module not read, or
@@ -473,7 +504,8 @@ fn read_libraries(
     let entry = |m: &Module| (crate::tree::path_str(&m.path), m.path.clone());
     let mut files: Vec<(String, PathBuf)> = modules.values().map(entry).collect();
     let typing = crate::clock::stage("types");
-    let Some(ty) = Ty::new(repo, root_dir, &files, opts.cache.as_ref()) else { return Ok(Types::default()) };
+    let Some(mut ty) = Ty::new(repo, root_dir, &files, opts.cache.as_ref()) else { return Ok(Types::default()) };
+    ty.put(&put_on_path(&ty, modules, root_dir, &files));
     let mut types = ty.read(&files, &files);
     drop(typing);
     let _reach = crate::clock::stage("reach");

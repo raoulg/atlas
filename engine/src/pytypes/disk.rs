@@ -1,6 +1,7 @@
 //! The files on disk as ty reads them.
 
 use std::collections::HashSet;
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use ruff_db::system::walk_directory::WalkDirectoryBuilder;
@@ -44,6 +45,8 @@ pub(super) struct Disk {
     pub(super) roots: Arc<OnceLock<HashSet<SystemPathBuf>>>,
     pub(super) above: Option<SystemPathBuf>,
     pub(super) editable: Vec<SystemPathBuf>,
+    /// The folders the environment keeps its libraries in: a `.pth` file anywhere else names no folder.
+    pub(super) sites: Vec<PathBuf>,
 }
 
 impl Disk {
@@ -74,8 +77,12 @@ impl System for Disk {
         self.os.which(name)
     }
     fn read_to_string(&self, path: &SystemPath) -> Io<String> {
+        let site = path.parent().filter(|_| path.extension() == Some("pth"));
+        if site.is_some_and(|site| !self.sites.contains(&Repo::real(site.as_std_path()))) {
+            return Ok(String::new());
+        }
         let text = self.os.read_to_string(on_disk(path))?;
-        match path.parent().filter(|_| path.extension() == Some("pth")) {
+        match site {
             Some(site) => Ok(text.lines().filter(|line| !self.is_editable(&site.join(line.trim_end()))).collect::<Vec<_>>().join("\n")),
             None => Ok(text),
         }

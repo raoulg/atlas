@@ -1935,20 +1935,60 @@ run, but it says a good deal of it.
      script in it runs (`one` for `one/lib/core.py`, which `one/run.py` imports). The files of a folder with an `__init__.py` are
      written to be asked for by the package's name, so such a folder is asked only where it is on the search path;
    - what the configuration adds.
-4. A name is the project's by itself only where the search path holds it, or a folder the environment names. That the environment
-   has no library of the name says nothing, since a program may use one that is not installed. So what the home or a folder above
-   the file holds is the project's where ty finds the definition of what the importer takes there: `from utils import load` is
-   where `utils.py` defines a `load`, and `requests.get(..)` is not where `clients/requests.py` defines no `get` (an import there
-   defines nothing). Until then the import keeps the name it is written with, and a module that has a library's name changes
-   nothing of what the files beside it say of the library.
+4. A name is the project's by itself only where the search path holds it, a folder the environment names, or one the code puts
+   on the path (5). That the environment has no library of the name says nothing, since a program may use one that is not
+   installed. So what the home or a folder above the file holds is the project's where ty finds the definition of what the
+   importer takes there: `from utils import load` is where `utils.py` defines a `load`, and `requests.get(..)` is not where
+   `clients/requests.py` defines no `get` (an import there defines nothing). Until then the import keeps the name it is written
+   with, and a module that has a library's name changes nothing of what the files beside it say of the library.
+5. A folder the code puts on `sys.path` is one place more, and an addition adds: the place is asked last, and only by a first
+   name (the `shop` of `shop.cart`) by which the file finds nothing without it, in the project or in a library. So a program
+   with such a line has every name it has without one, and from the same file, whatever else the program does. No order is
+   followed: not which line runs first, nor whether a branch is taken, nor what the program has loaded before. Those only say
+   which of two files has a name, and an added place has a name only where no other place does.
+   - *Which files have the place.* `sys.path` is one list for the whole program, and a program is a file with all it leads to.
+     So a folder a file adds is a place for each file that leads to that file, and for all that those lead to. A file leads to
+     the files its imports name, `context.py` in `from .context import shop` as any other. It leads to what runs before it as
+     well: the `__init__.py` of each package it stands in, and for a test the `conftest.py` of its folder and of those above.
+     The folder a program starts in is no such place: any file may be started, so it says nothing of the files that are loaded
+     from elsewhere. A place brings uses, uses bring files into the program, and those may add places. Each step only adds, so
+     there is a least set that is closed under them, the same in whatever order one goes (Who makes a path whole: a monotone
+     formula). In that set a name that several places hold leads to each of their files.
+   - *A file that has what is taken.* A place answers for a first name where none of the file's imports by it fails there for
+     certain, and something the file takes is there; else another is meant, a library that may not be installed. An import fails
+     where its module is there, is code and no package, and has not the name, also where a `try` stands ready for that: Python
+     stops at `from transformers import GPT2Model` where the folder has a `transformers.py` without one. A module that is not
+     there tells nothing, since it may be compiled or made (`shop._version`), and neither does a name that a package has not. What
+     the file uses of a module it imports whole, `b` of `shop.b`, is taken from it as an import takes it, and tells only where it
+     is there: where it is not, `shop` may mean something else where it stands. So a folder `transformers` of which the file uses
+     nothing but what the folder has not does not answer. What every module has (`__file__`, `__name__`) tells nothing of which it
+     is. A module has a name where its code defines, assigns or imports it at its own level, or a function of it says it is
+     `global`, and it may have any with a star import, a `__getattr__` or `globals()`. A module that itself imports the name it
+     would answer to (`numpy.py` with `import numpy`) is not what is meant, by another file or by itself; the modules of a package
+     may ask for the package. What this gives up is a library of which the file uses a name that a module of the project with the
+     library's name has too.
+   - *Two files, no answer.* A program has one package by a name, so all that a file asks for by one first name is asked of one
+     place. Where more than one of the places holds a file by those names, the code does not say which without its order. They
+     stay open: no answer is better than the wrong file. So a second line can leave open what the first brings.
+   - *The folder* is a path the code builds, read as every path is (`python/paths.rs`). A value that may be several folders gives
+     them all, and each is a place: so may a name that the branches of an `if` bind, or the body of a `try` and its `except`. A
+     relative one is counted from the file's own folder and from the project's root, whichever has it. The folder above a path is
+     the one Python has, by how the path is written: of `.` and of `..` it is `.`, and only `cwd`, `resolve`, `abspath` and the
+     like make a path whole, where `absolute` leaves its `..` in. One built of what the code does not say (an environment
+     variable, an argument, a name that is bound again) is no place, nor is one outside the project, nor any of a value that may
+     be more than Atlas keeps of one. Every way to write that a folder goes on the list says one thing
+     (`knowledge::PYTHON_PATH_ADDS`).
+
+   With `insert(0, d)` Python asks `d` before the file's own folder. Where both hold the name, Atlas has the file's own: which
+   one a run finds hangs on the order in which the program runs.
 
 A file's home is the folder its own name is counted from: the nearest above it that is no *package*, `one` for
 `one/exercises/study.py`. Whether a folder is a package is a fact about the folder, the same for every file in it, and the
 project says it in three ways: the folder holds an `__init__.py`; a file in it imports relatively past it (`from .cart import
-total` in `shop/`); or a file of the project names a module of it through its name (`import shop.cart`), where that name is
-no library's. No file imports a notebook, so its home is its own folder. A file in a package may be run by its path too
-(`python shop/cart.py`), which puts its own folder on the path; then it is in no package for Python either, which refuses its
-relative imports, so the home is the side on which the code agrees with itself.
+total` in `shop/`); or a file of the project names a module of it through its name (`import shop.cart`), where that name is no
+library's. No line on `sys.path` changes it. No file imports a notebook, so its home is its own folder. A file in a package may
+be run by its path too (`python shop/cart.py`), which puts its own folder on the path; then it is in no package for Python
+either, which refuses its relative imports, so the home is the side on which the code agrees with itself.
 
 One statement names one package: what `from shop import cart` takes is asked of the `shop` that was found, and `import
 shop.cart` binds the `shop` that holds the `cart`.
@@ -1981,7 +2021,18 @@ folders those names are counted from, and files that need the same folders share
 with another file, with one that puts its home first and no other folder. An answer is the file the rule names or none. Of an
 import ty finds nothing for, a name the search path holds is the project's still, so what the file calls by it is known,
 though not what it gives. And a file for which every path answers some name with another file is read without its types.
-**Where.** `python/imports.rs`, the rule; `pytypes/beside.rs`, the search paths ty reads with (`TyDb::read_beside`);
+
+The places a file has because of the code (5) stand after all others on the path ty reads it with, the libraries among them,
+as the folders do that its environment names. Only what ty finds above the file, off the path, it asks for later still: a
+file that has a name from there which a place holds too is read with the folders above it before its places. Files share a
+path with the places of them all where none of those answers a name for another file, and otherwise a file has one with its
+own. For ty each path is a program by itself, which infers again what its files reach, the types of the libraries among
+it: lessons that each put a folder on the path with the module names every lesson has cost one such reading each. A place
+may also answer what the rule leaves open: a name that two places hold, or a module that has nothing of what the file takes.
+No path says what the rule says then, and the file is read without the places: what it calls by a name it takes from there
+is known, though not what that gives.
+**Where.** `python/imports.rs`, the rule, with what the code adds in `Folders::put`; `python/paths.rs`, the folder a
+line writes (`Eval::folders`); `pytypes/beside.rs`, the search paths ty reads with (`TyDb::read_beside`, `TyDb::put`);
 `typescript/compiled.rs`, the aliases of a configuration. Held in `engine/tests/beside.rs`.
 
 ### Uses

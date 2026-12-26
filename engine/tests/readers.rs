@@ -98,9 +98,14 @@ fn library_knowledge_is_data() {
         .copied()
         .chain(k::PYTHON_PATH_FUNCTIONS.iter().map(|(l, f, _)| (*l, *f)))
         .chain(k::PYTHON_PATH_METHODS.iter().map(|(l, m, _)| (*l, *m)))
-        .chain(k::PYTHON_PATH_ATTRIBUTES.iter().map(|(l, a, _)| (*l, *a)));
+        .chain(k::PYTHON_PATH_ATTRIBUTES.iter().map(|(l, a, _)| (*l, *a)))
+        .chain(k::PYTHON_RUN_PATHS.iter().map(|(l, f, _)| (*l, *f)));
     names.extend(paths.flat_map(|(l, f)| [l, f]).filter(|n| !matches!(*n, "builtins" | "str" | "join" | "parent")));
     names.extend(k::PYTHON_ENVIRONMENT.iter().flat_map(|(l, c, _)| [*l, *c]));
+    // the list Python looks for modules in and what adds to it (`insert`, `append` and `extend` are also words of the engine's own)
+    names.extend(
+        k::PYTHON_PATH_ADDS.iter().flat_map(|(on, name, _)| [*on, *name]).filter(|n| !matches!(*n, "insert" | "append" | "extend")),
+    );
     // a file's classes hold where ty finds their library, never by their names
     names.extend(k::PYTHON_FILE_CLASSES.iter().flat_map(|(l, c, _)| [*l, *c]));
     // a decorator that names a choice holds by where ty finds it, never by its name (`option` is also a word of the

@@ -138,6 +138,11 @@ const REVIEWED: &[(&str, &str, &str)] = &[
         "`knowledge` names a type of `pytypes` in one table (`PYTHON_FILE_CLASSES`: `FileArg`, what a parameter is handed), and `pytypes` looks its facts up in `knowledge`: the type says a fact about a library, and its place is beside the table",
     ),
     (
+        "layers",
+        "atlas-engine.pytypes",
+        "`Ty` asks `beside` how each file of the project is read, and `beside` asks ty's database, which `pytypes` writes beside `Ty`: the database (`TyDb`, `Setup`) has its place in a module below both",
+    ),
+    (
         "nothing",
         "atlas-code.serve.Server.progress",
         "`progress` writes the server's shared Progress value through a Mutex; Atlas does not trace the lock's interior mutation",

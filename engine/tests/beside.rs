@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use atlas_engine::{analyze, EdgeKind, Graph, Options};
+use atlas_engine::{analyze, EdgeKind, Graph, NodeKind, Options, World};
 
 /// `files` written to a directory of its own, `asked` of it read, and removed.
 fn read_at(asked: &str, files: &[(String, String)]) -> Graph {
@@ -1186,4 +1186,1059 @@ fn a_lesson_that_leans_on_another_shows() {
     let own = |g: &Graph| -> BTreeSet<String> { between(g, "2_wind", "exercises").iter().map(|(a, b)| format!("{a} {b}")).collect() };
     assert!(!own(&clean).is_empty());
     assert_eq!(own(&clean), own(&shortcut));
+}
+
+/// A folder the code puts on `sys.path`. The program is a file in `one/deep`, a script, a notebook or a test, that puts the folder
+/// `tools` on the path and imports modules by their names; `beside.py`, which it imports; `brought.py` in `tools`, which it imports
+/// too; and `apps/main.py`, which imports it. Each of them imports those modules, and `leans.py` only `beside.py`. Drawn is what each
+/// folder holds, how the line is written and where it stands.
+mod put {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// The modules a file imports, by their names: two that stand alone and two of a package.
+    const MODULES: [&str; 4] = ["check", "rows", "shop.cart", "shop.pay"];
+
+    fn last(module: &str) -> &str {
+        module.rsplit('.').next().unwrap()
+    }
+
+    fn class(module: &str) -> String {
+        last(module)[..1].to_uppercase() + &last(module)[1..]
+    }
+
+    /// The code of a module: a class, and a function that gives a value of it.
+    fn code(module: &str) -> String {
+        let (class, name) = (class(module), last(module));
+        some_code(module) + &format!("\n\ndef make_{name}() -> {class}:\n    return {class}()\n")
+    }
+
+    /// The class alone.
+    fn some_code(module: &str) -> String {
+        format!("class {}:\n    def by(self) -> int:\n        return 1\n", class(module))
+    }
+
+    /// How a file imports a module and names what it takes from it.
+    #[derive(Clone, Copy, Debug)]
+    enum Takes {
+        From,
+        Whole,
+        Renamed,
+        Module,
+    }
+
+    impl Takes {
+        fn import(self, module: &str) -> String {
+            let name = last(module);
+            match (self, module.rsplit_once('.')) {
+                (Takes::Module, Some((package, _))) => format!("from {package} import {name}\n"),
+                (Takes::Whole, _) | (Takes::Module, None) => format!("import {module}\n"),
+                (Takes::From, _) => format!("from {module} import {}, make_{name}\n", class(module)),
+                (Takes::Renamed, _) => format!("import {module} as the_{name}\n"),
+            }
+        }
+
+        /// What a file does with a module: a base, a type of a signature, and a call of what a function of it gives.
+        fn uses(self, module: &str) -> String {
+            let (name, class) = (last(module), class(module));
+            let by = match self {
+                Takes::From => String::new(),
+                Takes::Whole => format!("{module}."),
+                Takes::Renamed => format!("the_{name}."),
+                Takes::Module => format!("{name}."),
+            };
+            // the name the file has for the module means something else in a function
+            let again = by.split('.').next().filter(|bound| !bound.is_empty());
+            let again = again
+                .map(|bound| format!("\n\ndef again_{name}({bound}: list) -> int:\n    return {bound}.count(1)\n"))
+                .unwrap_or_default();
+            format!(
+                "\n\nclass Own{class}({by}{class}):\n    pass\n\n\ndef use_{name}(x: {by}{class}) -> int:\n    return x.by()\n\n\n\
+                 def go_{name}() -> int:\n    return {by}make_{name}().by()\n\n\n\
+                 def lend_{name}() -> {by}{class}:\n    return {by}make_{name}()\n{again}"
+            )
+        }
+
+        /// Whether a folder that holds `holds` answers for all the file asks by the first name `top`: none of its imports fails there,
+        /// as one from a module without the name does, and something it takes is there.
+        fn is_answered(self, holds: &Holds, top: &str) -> bool {
+            MODULES.iter().filter(|m| m.split('.').next() == Some(top) && holds.is_there(m)).fold(None, |so_far, m| {
+                let is_whole = holds.modules.contains(m);
+                let is_told = match self {
+                    // a module without each of its names, from which they are imported
+                    Takes::From if !is_whole => Some(false),
+                    Takes::From => Some(true),
+                    // the module itself, of its package
+                    Takes::Module if m.contains('.') => Some(true),
+                    // the module whole, of which something is used
+                    _ => (is_whole || holds.part.contains(m)).then_some(true),
+                };
+                if so_far == Some(false) {
+                    so_far
+                } else {
+                    is_told.or(so_far)
+                }
+            }) == Some(true)
+        }
+    }
+
+    /// The file that imports what the folder holds.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Kind {
+        Script,
+        Notebook,
+        /// A notebook with the name of a module it imports.
+        Named,
+        Test,
+    }
+
+    impl Kind {
+        fn is_notebook(self) -> bool {
+            matches!(self, Kind::Notebook | Kind::Named)
+        }
+
+        /// The file, and the module the graph has it as.
+        fn at(self) -> (&'static str, &'static str) {
+            match self {
+                Kind::Script => ("one/deep/run.py", "one.deep.run"),
+                Kind::Notebook => ("one/deep/book.ipynb", "one.deep.book"),
+                Kind::Named => ("one/deep/check.ipynb", "one.deep.check"),
+                Kind::Test => ("one/deep/test_run.py", "one.deep.test_run"),
+            }
+        }
+
+        /// The file whose cells, or whose text, are `parts`.
+        fn file(self, parts: &[&str]) -> (String, String) {
+            let text = if self.is_notebook() { notebook(parts) } else { parts.concat() };
+            file(self.at().0, &text)
+        }
+    }
+
+    /// Every way a file in a folder `up` folders below the root writes the folder `d` of it, with what it needs above that.
+    fn ways(kind: Kind, up: usize, d: &str) -> Vec<(String, String)> {
+        let way = |above: &str, folder: &str| (above.to_string(), folder.to_string());
+        let parent = ".parent".repeat(up);
+        if kind.is_notebook() {
+            let to = "../".repeat(up);
+            return vec![
+                way("", &format!("\"{to}{d}\"")),
+                way("", &format!("str(Path(\"{to}\").resolve() / \"{d}\")")),
+                way("", &format!("str(Path.cwd(){parent} / \"{d}\")")),
+                way(&format!("ROOT = Path().resolve(){parent}\n"), &format!("os.path.join(str(ROOT), \"{d}\")")),
+                way("", &format!("os.path.abspath(os.path.join(os.getcwd(), \"{to}{d}\"))")),
+            ];
+        }
+        let to = "\"..\", ".repeat(up);
+        vec![
+            way("", &format!("str(Path(__file__).resolve().parents[{up}] / \"{d}\")")),
+            way("", &format!("os.path.join(os.path.dirname(os.path.abspath(__file__)), {to}\"{d}\")")),
+            way("", &format!("f\"{{Path(__file__).parent{parent}}}/{d}\"")),
+            way(&format!("HERE = Path(__file__).resolve().parent\nROOT = HERE{parent}\n"), &format!("str(ROOT / \"{d}\")")),
+            way(
+                &format!("\n\ndef root() -> Path:\n    return Path(__file__).resolve().parents[{up}]\n\n\n"),
+                &format!("str(root()) + \"/{d}\""),
+            ),
+            // what another file says
+            way("from places import ROOT\n", &format!("str(ROOT / \"{d}\")")),
+            // counted from the root, where the file's own folder has no such folder
+            way("", &format!("\"{d}\"")),
+            way("", &format!("os.path.normpath(\"./{d}\")")),
+        ]
+    }
+
+    /// Every way to write that the folders `FOLDERS`, or each `FOLDER` of them, go on the path; the last gives each a name first.
+    const FORMS: [&str; 14] = [
+        "for d in [FOLDERS]:\n    sys.path.insert(0, d)\n",
+        "sys.path.insert(1, FOLDER)\n",
+        "sys.path.append(FOLDER)\n",
+        "sys.path.extend([FOLDERS])\n",
+        "sys.path += [FOLDERS]\n",
+        "sys.path[:0] = [FOLDERS]\n",
+        "sys.path = [FOLDERS, *sys.path]\n",
+        "sys.path = sys.path + [FOLDERS]\n",
+        "sys.path = [FOLDERS]\n",
+        "import site\nsite.addsitedir(FOLDER)\n",
+        "import sys as system\nsystem.path.append(FOLDER)\n",
+        "from sys import path\npath.insert(0, FOLDER)\n",
+        "if FOLDER not in sys.path:\n    sys.path.insert(0, FOLDER)\n",
+        "folderN = FOLDER\nsys.path.append(folderN)\n",
+    ];
+
+    /// The line of the form `form` that puts `folders` on the path.
+    fn line(form: &str, folders: &[&str]) -> String {
+        match form {
+            _ if form.contains("FOLDERS") => form.replace("FOLDERS", &folders.join(", ")),
+            _ => (0..).zip(folders).map(|(n, d)| form.replace("FOLDER", d).replace('N', &format!("_{n}"))).collect(),
+        }
+    }
+
+    /// Where the line stands.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Stands {
+        /// Above the imports of the file, and below them.
+        Above,
+        Below,
+        /// In a function that is called, and in one that is not.
+        Called,
+        Defined,
+        /// Under a condition, and where an import fails.
+        Under,
+        Fails,
+        /// Above the imports, and taken off again below them.
+        Off,
+        /// In a file that the file imports, in the one that imports it, in the `conftest.py` of the folder above, and in the
+        /// `__init__.py` of its own.
+        Imported,
+        Importing,
+        Shared,
+        Package,
+    }
+
+    const STANDS: [Stands; 11] = [
+        Stands::Above,
+        Stands::Below,
+        Stands::Called,
+        Stands::Defined,
+        Stands::Under,
+        Stands::Fails,
+        Stands::Off,
+        Stands::Imported,
+        Stands::Importing,
+        Stands::Shared,
+        Stands::Package,
+    ];
+
+    /// What a folder holds: modules, some of them with a part of their names or with nothing in them, and a package of some, by an
+    /// `__init__.py` or without one.
+    #[derive(Clone, Debug)]
+    struct Holds {
+        modules: Vec<&'static str>,
+        part: Vec<&'static str>,
+        hollow: Vec<&'static str>,
+        marked: bool,
+    }
+
+    impl Holds {
+        const NOTHING: Holds = Holds { modules: vec![], part: vec![], hollow: vec![], marked: false };
+
+        /// The folder `d`, with files nothing imports: one of code, so that it is there, and the weights of a model, whose name ends
+        /// as that of a file by which an environment names folders of libraries.
+        fn files(&self, d: &str) -> Vec<(String, String)> {
+            let mut files = vec![file(&format!("{d}/aside.py"), ""), file(&format!("{d}/model.pth"), "../other\n../../other\n")];
+            let at = |m: &str, code: String| file(&format!("{d}/{}.py", m.replace('.', "/")), &code);
+            files.extend(self.modules.iter().map(|m| at(m, code(m))));
+            files.extend(self.part.iter().map(|m| at(m, some_code(m))));
+            files.extend(self.hollow.iter().map(|m| at(m, String::new())));
+            files.extend(self.marked.then(|| file(&format!("{d}/shop/__init__.py"), "")));
+            files
+        }
+
+        fn is_there(&self, module: &str) -> bool {
+            [&self.modules, &self.part, &self.hollow].iter().any(|m| m.contains(&module))
+        }
+
+        /// Whether something is there by the first name `top`.
+        fn has_some(&self, top: &str) -> bool {
+            top == "shop" && self.marked || MODULES.iter().any(|m| m.split('.').next() == Some(top) && self.is_there(m))
+        }
+
+        /// The same without what of it `is_out` says.
+        fn without(&self, is_out: impl Fn(&str) -> bool) -> Holds {
+            let left = |modules: &[&'static str]| modules.iter().copied().filter(|m| !is_out(m)).collect();
+            let [modules, part, hollow] = [&self.modules, &self.part, &self.hollow].map(|m| left(m));
+            Holds { modules, part, hollow, marked: self.marked && !is_out("shop") }
+        }
+    }
+
+    fn holds() -> impl Strategy<Value = Holds> {
+        // of each module: not there, with nothing in it, with a part of its names, or whole
+        let each = proptest::collection::vec(0..8, MODULES.len());
+        (each, any::<bool>()).prop_map(|(each, marked)| {
+            let those = |is: fn(i32) -> bool| MODULES.into_iter().zip(&each).filter(|(_, n)| is(**n)).map(|(m, _)| m).collect();
+            Holds { modules: those(|n| n > 2), part: those(|n| n == 2), hollow: those(|n| n == 1), marked }
+        })
+    }
+
+    /// What a folder holds that mostly holds nothing.
+    fn few() -> impl Strategy<Value = Holds> {
+        prop_oneof![2 => Just(Holds::NOTHING), 1 => holds()]
+    }
+
+    /// A program, with the folder it puts on the path and another.
+    #[derive(Clone, Debug)]
+    struct Drawn {
+        kind: Kind,
+        takes: Takes,
+        /// The folder's name: one an import can write, one it cannot, and one below another.
+        d: &'static str,
+        added: Holds,
+        other: Holds,
+        /// What the folder of the file holds, the one above it, and the root.
+        home: Holds,
+        above: Holds,
+        root: Holds,
+        /// Whether the folder of the file holds an `__init__.py`, so that names are counted from the one above it.
+        packed: bool,
+        form: &'static str,
+        way: prop::sample::Index,
+        stands: Stands,
+    }
+
+    prop_compose! {
+        fn drawn()(
+            kind in prop::sample::select(vec![Kind::Script, Kind::Notebook, Kind::Named, Kind::Test]),
+            takes in prop::sample::select(vec![Takes::From, Takes::Whole, Takes::Renamed, Takes::Module]),
+            d in prop::sample::select(vec!["tools", "2_tools", "ext/tools"]),
+            added in holds(), other in holds(), home in few(), above in few(), root in few(), packed in any::<bool>(),
+            form in prop::sample::select(FORMS.to_vec()), way in any::<prop::sample::Index>(), stands in prop::sample::select(STANDS.to_vec()),
+        ) -> Drawn {
+            // no file imports a notebook, and none is read that lies in a package
+            let stands = match stands {
+                Stands::Importing | Stands::Package if kind.is_notebook() => Stands::Above,
+                _ => stands,
+            };
+            let packed = stands == Stands::Package || packed && !kind.is_notebook() && stands != Stands::Importing;
+            let home = home.without(|m| kind == Kind::Named && m == "check");
+            Drawn { kind, takes, d, added, other, home, above, root, packed, form, way, stands }
+        }
+    }
+
+    impl Drawn {
+        /// The line that puts `folders` of the root on the path, for a file `up` folders below it, with what it needs above it. For
+        /// none of them it is no such line.
+        fn line(&self, kind: Kind, up: usize, folders: &[&str]) -> (String, String) {
+            if folders.is_empty() {
+                return ("import sys\n".to_string(), "pass\n".to_string());
+            }
+            let ways: Vec<(String, String)> = folders
+                .iter()
+                .map(|d| {
+                    let ways = ways(kind, up, d);
+                    ways[self.way.index(ways.len())].clone()
+                })
+                .collect();
+            let written: Vec<&str> = ways.iter().map(|(_, folder)| folder.as_str()).collect();
+            (format!("import os\nimport sys\nfrom pathlib import Path\n{}\n", ways[0].0), line(self.form, &written))
+        }
+
+        /// Whether `apps/main.py` imports the file. No file imports a notebook; and one in a package that is imported by its whole
+        /// name has its own name counted from the root.
+        fn is_led_to(&self) -> bool {
+            !self.kind.is_notebook() && !self.packed
+        }
+
+        /// Whether the file is in a program with the line: a test runner loads a `conftest.py` for a test alone.
+        fn is_in(&self) -> bool {
+            self.stands != Stands::Shared || self.kind == Kind::Test
+        }
+
+        /// The program that puts `folders` on the path, in a project that configures the folders `configured`.
+        fn program(&self, configured: &[&str], folders: &[&str]) -> Graph {
+            // with one of a name that a package has not
+            let absent = "try:\n    from shop import absent\nexcept ImportError:\n    pass\n";
+            let imports: String = MODULES.iter().map(|m| self.takes.import(m)).chain([absent.to_string()]).collect();
+            let uses: String = MODULES.iter().map(|m| self.takes.uses(m)).collect();
+            let within = |head: &str, line: &str| {
+                let line: String = line.lines().map(|l| format!("    {l}\n")).collect();
+                format!("{head}:\n{line}\n\n")
+            };
+            let (above, line) = self.line(self.kind, 2, folders);
+            // a file of a package takes what stands beside it relatively
+            let from = if self.packed { "from . " } else { "" };
+            let own = match self.stands {
+                Stands::Above => vec![above, line, imports.clone()],
+                Stands::Below => vec![above, imports.clone(), line],
+                Stands::Called => vec![above, format!("{}put()\n", within("def put() -> None", &line)), imports.clone()],
+                Stands::Defined => vec![above, within("def put() -> None", &line), imports.clone()],
+                Stands::Under => vec![above, within("if len(sys.argv) > 3", &line), imports.clone()],
+                Stands::Fails => vec![above, format!("try:\n    import check\n{}", within("except ImportError", &line)), imports.clone()],
+                Stands::Off => vec![above, line, imports.clone(), "sys.path.pop(0)\n".to_string()],
+                Stands::Imported => vec![format!("{from}import context\n"), imports.clone()],
+                _ => vec![imports.clone()],
+            };
+            let own: Vec<String> = own.into_iter().chain([format!("{from}import beside\nimport brought\n"), uses.clone()]).collect();
+            let own: Vec<&str> = own.iter().map(String::as_str).collect();
+            let leans = MODULES.map(last).map(|m| format!("\n\ndef go_{m}() -> int:\n    return beside.lend_{m}().by()\n")).concat();
+            let elsewhere = |stands: Stands, up: usize| {
+                let (above, line) = self.line(Kind::Script, up, folders);
+                if self.stands == stands {
+                    above + &line
+                } else {
+                    String::new()
+                }
+            };
+            let run = if self.is_led_to() { format!("import {}\n", self.kind.at().1) } else { String::new() };
+            let mut files = vec![
+                manifest(configured),
+                self.kind.file(&own),
+                file("one/deep/beside.py", &format!("{imports}{uses}")),
+                file("one/deep/context.py", &elsewhere(Stands::Imported, 2)),
+                file("one/conftest.py", &elsewhere(Stands::Shared, 1)),
+                file("apps/main.py", &format!("{}{run}{imports}{uses}", elsewhere(Stands::Importing, 1))),
+                file("one/deep/leans.py", &format!("{from}import beside\n{leans}")),
+                file("places.py", "from pathlib import Path\n\nROOT = Path(__file__).resolve().parent\n"),
+                file("three/look.py", &format!("{imports}{uses}")),
+                file(&format!("{}/brought.py", self.d), &format!("{imports}{uses}")),
+            ];
+            files.extend(self.packed.then(|| file("one/deep/__init__.py", &elsewhere(Stands::Package, 2))));
+            for (d, holds) in
+                [(self.d, &self.added), ("other", &self.other), ("one/deep", &self.home), ("one", &self.above), (".", &self.root)]
+            {
+                files.extend(holds.files(d));
+            }
+            read(&files)
+        }
+    }
+
+    /// The folder in which a file finds `module`, by what the folders near it hold, the nearest first, and what those hold that are
+    /// places for it because of the line, each with its name. All that the file asks for by one first name is asked of one place.
+    fn found<'h>(
+        takes: Takes,
+        near: &[(&'h Holds, &'h str)],
+        places: &[(&'h Holds, &'h str)],
+        module: &str,
+    ) -> Option<(&'h Holds, &'h str)> {
+        let top = module.split('.').next().unwrap();
+        let found = near.iter().find(|(holds, _)| holds.is_there(module)).copied().or_else(|| {
+            let mut holding = places.iter().filter(|(holds, _)| takes.is_answered(holds, top));
+            holding.next().filter(|_| holding.next().is_none() && !near.iter().any(|(holds, _)| holds.has_some(top))).copied()
+        });
+        found.filter(|(holds, _)| holds.is_there(module))
+    }
+
+    /// The uses the code of `g` has of the program's own code, but for those of the line's: a call or a type in one of the files
+    /// that import the modules, and where it ends.
+    fn uses(g: &Graph) -> BTreeSet<(String, String, String)> {
+        let own: BTreeSet<&str> = g.nodes.iter().filter(|n| !n.library && n.kind != NodeKind::External).map(|n| n.id.as_str()).collect();
+        let of_line = |id: &str| [".put", ".root", ".places", ".places.ROOT"].iter().any(|f| id.ends_with(f));
+        let edges = g.edges.iter().filter(|e| e.kind != EdgeKind::Contains && own.contains(e.dst.as_str()));
+        edges.filter(|e| !of_line(&e.src) && !of_line(&e.dst)).map(|e| (e.src.clone(), format!("{:?}", e.kind), e.dst.clone())).collect()
+    }
+
+    /// The uses that code of the module `id` has.
+    fn of(uses: &BTreeSet<(String, String, String)>, id: &str) -> BTreeSet<(String, String, String)> {
+        uses.iter().filter(|(src, ..)| src.strip_prefix(id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))).cloned().collect()
+    }
+
+    /// The folders whose `module` the module `id` calls: by the function it takes from there, and by what that gives.
+    fn called(uses: &BTreeSet<(String, String, String)>, id: &str, module: &str) -> [BTreeSet<String>; 2] {
+        let to = |end: String| -> BTreeSet<String> {
+            let from = format!("{id}.go_{}", last(module));
+            uses.iter()
+                .filter(|(src, kind, _)| *src == from && kind == "Calls")
+                .filter_map(|(.., dst)| dst.strip_suffix(&end))
+                .map(String::from)
+                .collect()
+        };
+        [to(format!(".{module}.make_{}", last(module))), to(format!(".{module}.{}.by", class(module)))]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// An addition adds: every use a program has without such a line it has with it, to the same file, whatever the folders hold,
+        /// however the line is written and wherever it stands.
+        #[test]
+        fn an_addition_adds(d in drawn(), two in any::<bool>()) {
+            // of a package that stands at the root and in the added folder, a file in that folder is told either
+            let d = Drawn { root: d.root.without(|m| m.starts_with("shop")), ..d };
+            let folders: &[&str] = if two { &[d.d, "other"] } else { &[d.d] };
+            let (with, without) = (uses(&d.program(&[], folders)), uses(&d.program(&[], &[])));
+            let gone: Vec<_> = without.difference(&with).collect();
+            prop_assert!(gone.is_empty(), "{:#?}", gone);
+            // a file that no program with the line contains says what it says without it
+            prop_assert_eq!(of(&with, "three.look"), of(&without, "three.look"));
+        }
+
+        /// A module that one place holds, and nothing the file has without it, is found there: by the file with the line, by one that
+        /// leads to it and by those that either leads to, whichever of them has the line. Of two places that answer neither does, and
+        /// one in which an import fails, or that has nothing the file takes, is none. Where one search path says all that of the
+        /// file and of those it leads to, what the names give is found as well, by the file that leans on it too.
+        #[test]
+        fn a_name_one_place_holds_is_found_there(d in drawn(), two in any::<bool>()) {
+            // a package that stands in two folders near the file may leave it without its types, with the line or without it; and what
+            // a module near the file has not may be told of another with its name
+            let lacks = |m: &str| {
+                let each = [&d.added, &d.other, &d.home, &d.above, &d.root];
+                each.iter().any(|holds| holds.is_there(m) && !holds.modules.contains(&m))
+            };
+            let alone = |holds: &Holds| holds.without(|m| m.starts_with("shop") || lacks(m));
+            let d = Drawn { home: alone(&d.home), above: alone(&d.above), root: alone(&d.root), ..d };
+            let folders: &[&str] = if two { &[d.d, "other"] } else { &[d.d] };
+            let with = uses(&d.program(&[], folders));
+            let (added, other, root) = ((&d.added, d.d), (&d.other, "other"), (&d.root, "_root"));
+            let mut near = vec![(&d.home, "one.deep"), (&d.above, "one"), root];
+            // names are counted from above a package, which a folder is by its `__init__.py` or by a file that names it
+            if d.packed {
+                near.remove(0);
+            } else if d.is_led_to() {
+                near.rotate_right(1);
+            }
+            let places: &[(&Holds, &str)] = if !d.is_in() { &[] } else if two { &[added, other] } else { &[added] };
+            let near_added = [added, root];
+            let find = |near: &[(&Holds, &str)], module: &str| {
+                found(d.takes, near, places, module).map(|(holds, at)| (at.replace('/', "."), holds.modules.contains(&module), holds.part.contains(&module)))
+            };
+            // one search path has one file by a name, and a package with an `__init__.py` before the folders of its name
+            let one_path = |m: &&str| {
+                let (run, top) = (find(&near, m), m.split('.').next().unwrap());
+                run == find(&near_added, m) && places.iter().filter(|(holds, _)| holds.has_some(top)).count() <= run.iter().count()
+            };
+            let is_typed = MODULES.iter().all(one_path);
+            let of_added = format!("{}.brought", d.d.replace('/', "."));
+            for module in MODULES {
+                let within = |near| -> BTreeSet<String> { find(near, module).filter(|(_, has, _)| *has).map(|(at, ..)| at).into_iter().collect() };
+                let (run, brought, main) = (within(&near), within(&near_added), within(&[root]));
+                let is_said = |said: &BTreeSet<String>, is_all: bool, expected| said.is_subset(expected) && (!is_all || said == expected);
+                for (id, expected) in [(d.kind.at().1, &run), ("one.deep.beside", &run), (&of_added, &brought), ("apps.main", &main)] {
+                    if id == "apps.main" && !d.is_led_to() {
+                        continue;
+                    }
+                    let [takes, gives] = called(&with, id, module);
+                    let by_name = is_typed || matches!(d.takes, Takes::From);
+                    prop_assert!(is_said(&takes, by_name, expected), "{} in {}: {:?}, not {:?}", module, id, takes, expected);
+                    prop_assert!(is_said(&gives, is_typed, expected), "what {} gives in {}: {:?}, not {:?}", module, id, gives, expected);
+                }
+                // what is lent is of the class, which a module with a part of its names has
+                let run: BTreeSet<String> = find(&near, module).filter(|(_, has, part)| *has || *part).map(|(at, ..)| at).into_iter().collect();
+                let gives = &called(&with, "one.deep.leans", module)[1];
+                prop_assert!(is_said(gives, is_typed, &run), "{} by what beside.py lends: {:?}, not {:?}", module, gives, run);
+            }
+        }
+
+        /// The line says what the configuration says of a folder that no other holds a name of, and that has each: every use the program has with the
+        /// folder among the project's `extra-paths`, but for those of a file no program with the line contains. So every form, every
+        /// way to write the folder and every place where the line can stand say the same.
+        #[test]
+        fn a_line_says_what_the_configuration_says(d in drawn()) {
+            let whole = d.added.without(|m| m != "shop" && !d.added.modules.contains(&m));
+            let added = whole.without(|m| m.starts_with("shop") && !d.takes.is_answered(&whole, "shop"));
+            let d = Drawn { added, home: Holds::NOTHING, above: Holds::NOTHING, root: Holds::NOTHING, other: Holds::NOTHING, ..d };
+            let (with, configured) = (uses(&d.program(&[], &[d.d])), uses(&d.program(&[d.d], &[])));
+            for id in [d.kind.at().1, "one.deep.beside", "one.deep.leans", "apps.main", &format!("{}.brought", d.d.replace('/', "."))] {
+                if d.is_in() && (id != "apps.main" || d.is_led_to()) {
+                    prop_assert_eq!(of(&with, id), of(&configured, id), "{}", id);
+                }
+            }
+        }
+    }
+
+    /// Two modules of a package that import one another: a promise that both keep, and calls through what ty has to know a type as
+    /// one for, an overload, a bound of a type variable, and `isinstance` with an enum.
+    const BASE: &str = r#"from typing import TYPE_CHECKING, TypeVar, overload
+
+if TYPE_CHECKING:
+    from LIMITS import Level, Limit
+
+
+class Rule:
+    def join(self, other: "Limit") -> "Limit":
+        raise NotImplementedError
+
+
+T = TypeVar("T", bound="Limit")
+
+
+def same(x: T) -> T:
+    return x
+
+
+@overload
+def show(x: "Limit") -> "Limit": ...
+@overload
+def show(x: None) -> None: ...
+def show(x):
+    return x
+
+
+def some() -> "Level | int":
+    return 1
+"#;
+
+    const LIMITS: &str = r#"from enum import Enum
+
+from CONTEXT import check
+from BASE import Rule, same, show, some
+from check import make_check
+
+
+class Level(Enum):
+    LOW = 1
+
+    def by_some(self) -> None: ...
+
+
+class Limit(Rule):
+    def join(self, other: "Limit") -> "Limit":
+        return other
+
+    def by_same(self) -> None: ...
+
+    def by_show(self) -> None: ...
+
+
+def main() -> None:
+    make_check().by()
+    check.make_check()
+    same(Limit()).by_same()
+    show(Limit()).by_show()
+    x = some()
+    if isinstance(x, Level):
+        x.by_some()
+"#;
+
+    /// The package at the root or in `src`, `top`, with the names of its modules written relatively or whole; `line` stands in the file
+    /// at `stands`.
+    fn round(top: &str, whole: bool, stands: &str, configured: &[&str], line: &str) -> Graph {
+        let of = |module: &str| if whole { format!("app.deep.{module}") } else { format!(".{module}") };
+        let at = |path: &str, text: &str| file(&format!("{top}{path}"), &format!("{}{text}", if path == stands { line } else { "" }));
+        let main = "from app.deep import limits\nfrom check import make_check\n\n\n\
+                    def main() -> None:\n    limits.main()\n    make_check().by()\n";
+        read(&[
+            manifest(configured),
+            file("tools/check.py", &code("check")),
+            at("app/__init__.py", ""),
+            at("app/deep/__init__.py", ""),
+            at("app/deep/context.py", "import check\n"),
+            at("app/deep/base.py", &BASE.replace("LIMITS", &of("limits"))),
+            at("app/deep/limits.py", &LIMITS.replace("CONTEXT", &of("context")).replace("BASE", &of("base"))),
+            file("apps/main.py", main),
+        ])
+    }
+
+    /// Files of a package that import one another round keep every use and every promise when one of them has the line, or what runs
+    /// before them, or what they take relatively; and with it they say what the configuration says.
+    #[test]
+    fn an_addition_leaves_a_round_of_a_package_whole() {
+        for top in ["", "src/"] {
+            for whole in [true, false] {
+                for stands in ["app/__init__.py", "app/deep/__init__.py", "app/deep/context.py", "app/deep/limits.py"] {
+                    let line =
+                        append("tools").replace("parents[1]", &format!("parents[{}]", (top.to_string() + stands).matches('/').count()));
+                    let [without, with, configured] =
+                        [(&[][..], ""), (&[], &line), (&["tools"], "")].map(|(folders, line)| round(top, whole, stands, folders, line));
+                    let id = format!("{top}app, whole names: {whole}, the line in {stands}");
+                    let [main, start] = ["app.deep.limits.main", "apps.main.main"].map(|id| of(&uses(&with), id));
+                    for by in ["same", "show", "some"] {
+                        assert!(main.iter().any(|(.., to)| to.ends_with(&format!(".by_{by}"))), "{id}: {by} in {main:#?}");
+                    }
+                    for uses in [&main, &start] {
+                        assert!(uses.iter().any(|(.., to)| to == "tools.check.Check.by"), "{id}: {uses:#?}");
+                    }
+                    assert_eq!(
+                        uses(&without).difference(&uses(&with)).collect::<Vec<_>>(),
+                        Vec::<&(String, String, String)>::new(),
+                        "{id}"
+                    );
+                    assert_eq!(uses(&with), uses(&configured), "{id}");
+                    assert!(with.nodes.iter().all(|n| n.breaks.is_none()), "{id}");
+                }
+            }
+        }
+    }
+
+    /// What a file finds near it stays that where the place has the same name, or another folder near it, or a library, and what it
+    /// takes from the place is found beside it, with what both give.
+    #[test]
+    fn what_stands_near_a_file_is_found_beside_what_a_place_adds() {
+        for (module, others, configured) in [
+            ("rows", &["tools/rows.py"][..], &[][..]),
+            ("rows", &["rows.py"], &[]),
+            ("rows", &["rows.py", "tools/rows.py"], &[]),
+            ("shop.cart", &["tools/shop/pay.py"], &[]),
+            ("shop.cart", &["tools/shop/__init__.py"], &[]),
+            // only the path puts a module before the library of its name, and each of the two folders has one
+            ("random", &["two/random.py", "two/look.py"], &["one", "two"]),
+        ] {
+            let run = [module, "check"].map(|m| Takes::From.import(m) + &Takes::From.uses(m)).concat();
+            let near = file(&format!("one/{}.py", module.replace('.', "/")), &code(module));
+            let mut files =
+                vec![manifest(configured), near, file("tools/check.py", &code("check")), file("one/run.py", &(append("tools") + &run))];
+            files.extend(others.iter().map(|at| match Path::new(at).file_stem().and_then(|s| s.to_str()) {
+                Some("look") => file(at, &Takes::From.import(module)),
+                Some(stem) if stem == last(module) => file(at, &code(module)),
+                _ => file(at, ""),
+            }));
+            let with = uses(&read(&files));
+            let at = |folder: &str| BTreeSet::from([folder.to_string()]);
+            assert_eq!(called(&with, "one.run", module), [at("one"), at("one")], "{module}, {others:?}");
+            assert_eq!(called(&with, "one.run", "check"), [at("tools"), at("tools")], "{module}, {others:?}");
+        }
+    }
+
+    /// The line with which a file one folder below the root puts `folder` of it on the path.
+    fn append(folder: &str) -> String {
+        format!("import sys\nfrom pathlib import Path\n\nsys.path.append(str(Path(__file__).resolve().parents[1] / \"{folder}\"))\n")
+    }
+
+    /// What a library has, the standard one or one of the environment, is asked of no added folder, also where the library has only
+    /// a part of a package: the file says of it what it says without the line, and what it takes from the folder is followed.
+    #[test]
+    fn what_a_library_has_is_asked_of_no_added_folder() {
+        let site = SITE.trim_start_matches("app/");
+        let run = "import random\nfrom check import make_check\nfrom google.cloud import Store\n\n\n\
+                   def go(x: Store) -> float:\n    x.open()\n    make_check().by()\n    return random.random()\n";
+        let store = "class Store:\n    def open(self) -> None: ...\n";
+        let go = |line: String| -> BTreeSet<String> {
+            let mut files = vec![
+                manifest(&[]),
+                file(&format!("{site}/google/cloud.py"), store),
+                file("tools/google/cloud.py", store),
+                file("tools/random.py", "def random() -> float:\n    return 0.5\n"),
+                file("tools/check.py", &code("check")),
+                file("one/run.py", &(line + run)),
+            ];
+            files.extend(environment(""));
+            said(&read(&files)).into_iter().filter(|s| s.starts_with("one.run.go -")).collect()
+        };
+        let (with, without) = (go(append("tools")), go("import sys\n".to_string()));
+        let new: Vec<&String> = with.difference(&without).collect();
+        assert_eq!(new, ["one.run.go -Calls-> tools.check.Check.by", "one.run.go -Calls-> tools.check.make_check"], "{without:#?}");
+        assert!(without.is_subset(&with), "{with:#?}");
+        assert!(without.iter().any(|s| s.contains("google.cloud")), "{without:#?}");
+    }
+
+    /// A place answers for what a file asks by one first name where none of its imports fails there and something it takes is there. An
+    /// import fails of a module that has not the name, or has no module below it. A module that is not there, and a name a package has
+    /// not, tell nothing, and neither does a name the file uses of a module it imports whole and that is not there, which may mean
+    /// something else where it stands. Where a place does not answer the file says what it says without the line.
+    #[test]
+    fn a_place_answers_where_no_import_fails_and_something_is_there() {
+        const LOAD: &str = "def load() -> int:\n    return 1\n";
+        let run = |takes: &str, uses: &str, line: &str| {
+            let run = format!("{line}{takes}\n\n\ndef go() -> None:\n    {}\n", uses.replace("; ", "\n    "));
+            let more = [file("tools/more/__init__.py", ""), file("tools/more/part.py", LOAD)];
+            let files = [manifest(&[]), file("tools/kit.py", LOAD), file("one/run.py", &run)];
+            said(&read(&[&files[..], &more].concat())).into_iter().filter(|s| s.starts_with("one.run")).collect::<BTreeSet<_>>()
+        };
+        for (takes, uses, to) in [
+            ("import kit", "kit.load()", Some("kit")),
+            ("from kit import load", "load()", Some("kit")),
+            ("from kit import load, __file__", "load()", Some("kit")),
+            ("from kit import load, save", "load(); save()", None),
+            ("from kit import load\nfrom kit import save", "load(); save()", None),
+            ("import kit\nfrom kit import save", "kit.load(); save()", None),
+            ("import kit\nimport kit.part", "kit.load()", None),
+            // what the file uses of it
+            ("import kit", "kit.load(); kit.save()", Some("kit")),
+            ("import kit as k", "k.load(); k.save()", Some("kit")),
+            ("import kit\nfrom kit import load", "load(); kit.save()", Some("kit")),
+            ("import kit", "kit.load(); print(kit.__version__, kit.__file__)", Some("kit")),
+            ("import kit", "kit.load(); print([kit.size for kit in []])", Some("kit")),
+            ("import kit", "kit.save()", None),
+            ("import kit as k", "print(k.__version__, k.__file__)", None),
+            // of a package
+            ("import more.part", "more.part.load()", Some("more.part")),
+            ("import more.part as p", "p.load(); p.save()", Some("more.part")),
+            ("import more.part", "more.part.load(); more.part.save(); more.other()", Some("more.part")),
+            ("from more import part", "part.load()", Some("more.part")),
+            ("from more import part, absent", "part.load(); absent()", Some("more.part")),
+            ("import more.part\nimport more.absent", "more.part.load()", Some("more.part")),
+            ("from more.part import load\nfrom more.absent import save", "load(); save()", Some("more.part")),
+            ("from more import part\nfrom more.part import save", "part.load(); save()", None),
+            ("from more import part\nimport more.part.deep", "part.load()", None),
+            ("from more import absent", "absent()", None),
+            ("import more.absent", "more.absent.load()", None),
+        ] {
+            let with = run(takes, uses, &append("tools"));
+            let calls: Vec<&String> = with.iter().filter(|s| s.starts_with("one.run.go -Calls-> tools.") && s.ends_with(".load")).collect();
+            assert_eq!(calls, to.map(|to| format!("one.run.go -Calls-> tools.{to}.load")).iter().collect::<Vec<_>>(), "{takes}; {uses}");
+            if to.is_none() {
+                assert_eq!(with, run(takes, uses, "import sys\n"), "{takes}; {uses}");
+            }
+        }
+        // of a library with the name of a module that has nothing the file uses of it, the file reads what it reads without the line
+        for (takes, uses) in [
+            ("import requests", "requests.get(URL)"),
+            ("import requests as r", "print(r.__file__, r.__version__); r.get(URL)"),
+            ("import requests", "requests.get(URL); print([requests.size for requests in []])"),
+            // to set a name on it is to take nothing from it
+            ("import requests", "requests.load = None; requests.get(URL)"),
+        ] {
+            let reads = |line: &str| {
+                let uses = uses.replace("URL", "\"https://example.org/a\"").replace("; ", "\n    ");
+                let run = format!("{line}{takes}\n\n\ndef go() -> None:\n    {uses}\n");
+                let g = read(&[manifest(&[]), file("tools/requests.py", LOAD), file("one/run.py", &run)]);
+                g.nodes.iter().filter(|n| n.id == "one.run.go").flat_map(|n| &n.touches).filter(|t| t.kind == World::Net).count()
+            };
+            assert_eq!([reads(&append("tools")), reads("import sys\n")], [1, 1], "{takes}; {uses}");
+        }
+        // a package that has not what an import takes of it is not what is meant: a type is the library's, as it is without the line
+        let typed = |line: &str| {
+            let run = format!("{line}from more import Kind\n\n\ndef take(x: Kind) -> None:\n    pass\n");
+            let files = [manifest(&[]), file("tools/more/__init__.py", ""), file("one/run.py", &run)];
+            said(&read(&files)).into_iter().filter(|s| s.starts_with("one.run")).collect::<BTreeSet<_>>()
+        };
+        let with = typed(&append("tools"));
+        assert!(with.iter().any(|s| s.ends_with(" ext:more.Kind")), "{with:#?}");
+        assert_eq!(with, typed("import sys\n"));
+        // a stub is no code: the module it stands for may have more
+        let stub = "from kinds import Kind\n\n\ndef load() -> Kind: ...\n";
+        let run = append("tools") + "from made import load, save\n\n\ndef go() -> int:\n    save()\n    return load().by()\n";
+        let kinds = "class Kind:\n    def by(self) -> int:\n        return 1\n";
+        let files = [manifest(&[]), file("tools/made.pyi", stub), file("tools/kinds.py", kinds), file("one/run.py", &run)];
+        assert!(said(&read(&files)).contains("one.run.go -Calls-> tools.kinds.Kind.by"));
+        // a module that is imported and not used, or for what every module has, is there too: it is in the program with the line
+        for uses in ["pass", "print(kit.__file__, kit.__name__, kit.__doc__)"] {
+            let run = append("tools") + &append("other") + &format!("import kit\n\n\ndef go() -> None:\n    {uses}\n");
+            let kit = "from far import load\n\n\ndef lend() -> int:\n    return load()\n";
+            let files = [manifest(&[]), file("tools/kit.py", kit), file("other/far.py", LOAD), file("one/run.py", &run)];
+            assert!(said(&read(&files)).contains("tools.kit.lend -Calls-> other.far.load"), "{uses}");
+        }
+    }
+
+    /// A module that itself imports what it is called means another by that name, and so does every file that asks for it: with the
+    /// line the program says what it says without it, of the library it reads the network with too, also where it defines what it
+    /// takes. What a file finds without the line it still means, by a module that asks for its own name to run, and the modules of a
+    /// package may ask for that.
+    #[test]
+    fn a_module_that_imports_its_own_name_is_not_what_is_meant() {
+        let fetch = |name: &str| format!("\n\n\ndef {name}(url: str, by: requests.Session) -> str:\n    return requests.get(url).text\n");
+        let run =
+            |name: &str| format!("from requests import {name}\n\n\ndef main() -> None:\n    {name}(\"https://example.org/a\", None)\n");
+        let all = |g: &Graph| -> (BTreeSet<String>, Vec<(String, String)>) {
+            let touches = g.nodes.iter().flat_map(|n| n.touches.iter().map(|t| (n.id.clone(), format!("{t:?}")))).collect();
+            (said(g), touches)
+        };
+        for (at, own, name) in [
+            ("one/requests.py", "one", "fetch"),
+            ("one/requests.py", "one", "get"),
+            ("tools/requests.py", "tools", "fetch"),
+            ("tools/requests.py", "tools", "get"),
+        ] {
+            for import in ["import requests", "import requests.sessions", "from requests import sessions\nimport requests"] {
+                let program = |line: &str| {
+                    let files = [
+                        manifest(&[]),
+                        file(at, &(import.to_string() + &fetch(name))),
+                        file("one/run.py", &(line.to_string() + &run(name))),
+                    ];
+                    all(&read(&files))
+                };
+                let (with, without) = (program(&append(own)), program(&append(own).replace("sys.path.append(", "print(")));
+                let reads = |of: &str| without.1.iter().any(|(id, _)| id == &format!("{own}.requests.{of}"));
+                assert!(name == "get" || reads(name), "{at}: {:#?}", without.1);
+                let of_line = |s: &String| s.contains("one.run") && !s.contains("one.run.main");
+                let but_line = |(said, touches): &(BTreeSet<String>, Vec<(String, String)>)| {
+                    let said: Vec<String> = said.iter().filter(|s| !of_line(s)).cloned().collect();
+                    let touches: Vec<(String, String)> = touches.iter().filter(|(id, _)| id != "one.run").cloned().collect();
+                    (said, touches)
+                };
+                assert_eq!(but_line(&with), but_line(&without), "{at}, {import}, {name}");
+            }
+        }
+        let kind = "class Kind:\n    def by(self) -> int:\n        return 1\n";
+        let asks = "\n\ndef go(x: kit.Kind) -> int:\n    return x.by()\n";
+        let itself = "\n\nif __name__ == \"__main__\":\n    import kit\n\n    kit.Kind().by()\n";
+        for (at, code, asking) in [
+            ("one/kit.py", kind.to_string() + itself, "one.run"),
+            ("one/kit/__init__.py", format!("import kit\n\n\n{kind}{asks}"), "one.kit"),
+            ("tools/kit/__init__.py", format!("import kit\n\n\n{kind}"), "one.run"),
+        ] {
+            let (own, run) = (at.split('/').next().unwrap(), format!("import kit\n{asks}"));
+            let with = uses(&read(&[manifest(&[]), file(at, &code), file("one/run.py", &(append(own) + &run))]));
+            let is_taken = |(src, kind, to): &(String, String, String)| {
+                src.starts_with(asking) && kind == "Takes" && to.starts_with(&format!("{own}.kit.")) && to.ends_with(".Kind")
+            };
+            assert!(with.iter().any(is_taken), "{at}: {with:#?}");
+        }
+        // the folder of a package that has a library's name stands beside one of its modules, which asks the library
+        let package = |line: &str| {
+            let client =
+                "from mcp import Parameters\nfrom mcp.client.stdio import connect\n\n\ndef run(p: Parameters) -> None:\n    connect(p)\n";
+            let files = [
+                manifest(&[]),
+                file("browse/__init__.py", ""),
+                file("browse/mcp/__init__.py", "def __getattr__(name: str) -> None: ...\n"),
+                file("browse/mcp/client.py", client),
+                file("browse/mcp/server.py", &(line.to_string() + "from browse.mcp.client import run\n\nrun(None)\n")),
+            ];
+            said(&read(&files)).into_iter().filter(|s| s.starts_with("browse.mcp.client")).collect::<Vec<_>>()
+        };
+        assert_eq!(package(&append("browse").replace("parents[1]", "parents[2]")), package(""));
+    }
+
+    /// A place that has a package and not the module that is taken from it is no answer: another place that has the module is the one,
+    /// and where none has it, what the file finds elsewhere in the place is followed all the same.
+    #[test]
+    fn a_package_without_the_module_is_no_answer() {
+        let run = |module: &str| {
+            let run = [module, "check"].map(|m| Takes::From.import(m) + &Takes::From.uses(m)).concat();
+            uses(&read(&[
+                manifest(&[]),
+                file("tools/shop/__init__.py", ""),
+                file("tools/check.py", &code("check")),
+                file("other/shop/__init__.py", ""),
+                file("other/shop/cart.py", &code("cart")),
+                file("one/run.py", &(append("tools") + &append("other") + &run)),
+            ]))
+        };
+        let at = |folder: &str| BTreeSet::from([folder.to_string()]);
+        assert_eq!(called(&run("shop.cart"), "one.run", "shop.cart")[0], at("other"));
+        assert_eq!(called(&run("shop.absent"), "one.run", "check"), [at("tools"), at("tools")]);
+    }
+
+    /// A file is read with its own places and those of what it leads to, also where a file elsewhere has a place with another file by
+    /// one of the names, or with a package that hides one.
+    #[test]
+    fn a_file_is_read_with_its_places_whatever_the_others_have() {
+        let lends = "from check import Check\n\n\ndef lend() -> Check:\n    return Check()\n";
+        let go = "from brought import lend\n\n\ndef go_check() -> int:\n    return lend().by()\n";
+        let found = |files: &[(String, String)], module: &str| {
+            called(&uses(&read(&[&[manifest(&[])], files].concat())), "one.run", module)[1].clone()
+        };
+        let another = [
+            file("one/run.py", &(append("tools") + &append("other") + go)),
+            file("tools/brought.py", lends),
+            file("other/check.py", &code("check")),
+            file("two/run.py", &(append("also") + go)),
+            file("also/brought.py", "def lend() -> int:\n    return 1\n"),
+        ];
+        assert_eq!(found(&another, "check"), BTreeSet::from(["other".to_string()]));
+        let hides = [
+            file("one/run.py", &(append("tools") + &Takes::From.import("shop.cart") + &Takes::From.uses("shop.cart"))),
+            file("tools/shop/cart.py", &code("shop.cart")),
+            file("two/run.py", &(append("also") + "from shop import some\n")),
+            file("also/shop/__init__.py", "some = 1\n"),
+        ];
+        assert_eq!(found(&hides, "shop.cart"), BTreeSet::from(["tools".to_string()]));
+    }
+
+    /// The folder above a path is the one Python has by how the path is written, also of `.` and of `..`, and a path that is made
+    /// whole is so from the folder the file runs in, however deep that is. Each folder on the way has one of the same name with the
+    /// same module in it, and so has the root, but where the folder is the one the program runs in, which the root may be too.
+    #[test]
+    fn the_way_up_is_the_one_python_has() {
+        // how many steps up from the folder the notebook runs in the folder of the tools lies
+        const WAYS: [(&str, usize); 31] = [
+            ("str(Path('.').parent / 'tools')", 0),
+            ("str(Path('..').parent / 'tools')", 0),
+            ("str(Path('../').parent / 'tools')", 0),
+            ("str(Path('../a').parents[1] / 'tools')", 0),
+            ("str(Path('a').with_name('tools'))", 0),
+            ("str(Path('..').with_name('tools'))", 0),
+            ("os.path.join(os.path.dirname('a'), 'tools')", 0),
+            ("str(Path('../a').parent / 'tools')", 1),
+            ("str(Path('../a').with_name('tools'))", 1),
+            ("os.path.dirname('../a') + '/tools'", 1),
+            ("os.path.dirname('../') + '/tools'", 1),
+            ("str(Path('..') / '..' / 'tools')", 2),
+            ("str(Path.cwd().parent / 'tools')", 1),
+            ("str(Path.cwd().parents[0] / 'tools')", 1),
+            ("str(Path.cwd().parents[1] / 'tools')", 2),
+            ("str(Path.cwd().parents[2] / 'tools')", 3),
+            ("str(Path.cwd().with_name('tools'))", 1),
+            ("str(Path.cwd().parent.with_name('tools'))", 2),
+            ("str((Path.cwd() / '..').parent / 'tools')", 0),
+            ("os.path.dirname(os.getcwd()) + '/tools'", 1),
+            ("os.path.dirname(os.path.dirname(os.getcwd())) + '/tools'", 2),
+            ("str(Path().resolve().parent / 'tools')", 1),
+            ("str(Path('..').resolve().parent / 'tools')", 2),
+            ("str(Path('.').absolute().parent / 'tools')", 1),
+            ("str(Path('..').absolute() / 'tools')", 1),
+            ("str(Path('..').absolute().parent / 'tools')", 0),
+            ("os.path.dirname(os.path.abspath('')) + '/tools'", 1),
+            ("os.path.dirname(os.path.realpath('.')) + '/tools'", 1),
+            ("str(Path(os.path.abspath('..')).parent / 'tools')", 2),
+            ("str(Path(os.path.realpath('..')).parents[0] / 'tools')", 2),
+            ("os.path.abspath(os.path.join(os.getcwd(), '..', 'tools'))", 1),
+        ];
+        for depth in 1..=3 {
+            // the folders from the notebook's own up to the one below the root
+            let way: Vec<&str> =
+                Path::new(["lessons/a", "lessons/a/b", "lessons/a/b/c"][depth - 1]).ancestors().map(|d| d.to_str().unwrap()).collect();
+            for (folder, up) in WAYS.into_iter().filter(|(_, up)| *up <= depth) {
+                let line = format!("import os\nimport sys\nfrom pathlib import Path\n\nsys.path.append({folder})\n");
+                let run = notebook(&[&line, &Takes::From.import("check"), &Takes::From.uses("check")]);
+                let mut files = vec![manifest(&[]), file(&format!("{}/book.ipynb", way[0]), &run)];
+                let held = way.iter().filter(|d| !d.is_empty()).map(|d| format!("{d}/")).chain((up > 0).then(String::new));
+                files.extend(held.map(|d| file(&format!("{d}tools/check.py"), &code("check"))));
+                let named = |d: &str| d.replace('/', ".");
+                let found = called(&uses(&read(&files)), &format!("{}.book", named(way[0])), "check");
+                assert_eq!(found, [(); 2].map(|_| BTreeSet::from([format!("{}.tools", named(way[up]))])), "{folder} in {}", way[0]);
+            }
+        }
+    }
+
+    /// A folder is counted from the file that says it, however deep that is and however the way up is written, where each folder on
+    /// the way and the root has one of its name.
+    #[test]
+    fn the_way_up_is_counted_from_the_file() {
+        for up in 1..=3 {
+            let here = ["lessons/a", "lessons/a/b", "lessons/a/b/c"][up - 1];
+            for kind in [Kind::Notebook, Kind::Script] {
+                // a script's folder is counted from its file, but for one of the root
+                let is_own = |(above, d): &(String, String)| kind.is_notebook() || (above.to_string() + d).contains("__file__");
+                for (above, d) in ways(kind, up, "tools").into_iter().filter(is_own) {
+                    let line = format!("import os\nimport sys\nfrom pathlib import Path\n{above}\nsys.path.append({d})\n");
+                    let run = [line.as_str(), &Takes::From.import("check"), &Takes::From.uses("check")];
+                    let (name, text) = if kind.is_notebook() { ("run.ipynb", notebook(&run)) } else { ("run.py", run.concat()) };
+                    let mut files = vec![manifest(&[]), file(&format!("{here}/{name}"), &text), file("tools/check.py", &code("check"))];
+                    let way = Path::new(here).ancestors().filter_map(|d| d.to_str()).filter(|d| !d.is_empty());
+                    files.extend(way.map(|d| file(&format!("{d}/tools/check.py"), &code("check"))));
+                    let found = called(&uses(&read(&files)), &format!("{}.run", here.replace('/', ".")), "check");
+                    assert_eq!(found, [(); 2].map(|_| BTreeSet::from(["lessons.tools".to_string()])), "{here}/{name}: {above}{d}");
+                }
+            }
+        }
+    }
+
+    /// A folder the code does not say is no place: one whose name is bound again, by whatever statement and wherever, one that hangs
+    /// on what the program is handed, and one of more than a value keeps. The names stay open.
+    #[test]
+    fn a_folder_the_code_does_not_say_is_no_place() {
+        const TOOLS: &str = "sys.path.append(str(ROOT / \"tools\"))\n";
+        let own = "ROOT = Path(__file__).resolve().parent\n";
+        let program = |line: &str| {
+            let run = "import os\nimport sys\nfrom pathlib import Path\n\n".to_string()
+                + line
+                + &Takes::From.import("check")
+                + &Takes::From.uses("check");
+            let held = ["tools", "one/tools", "other"].map(|d| file(&format!("{d}/check.py"), &code("check")));
+            let mut files = vec![manifest(&[]), file("one/run.py", &run)];
+            files.extend(held.into_iter().chain(["a", "b", "c"].map(|d| file(&format!("{d}/aside.py"), ""))));
+            called(&uses(&read(&files)), "one.run", "check")
+        };
+        let found = |folders: &[&str]| [(); 2].map(|_| folders.iter().map(|d| d.to_string()).collect::<BTreeSet<_>>());
+        assert_eq!(program(&format!("{own}{TOOLS}")), found(&["one.tools"]));
+        for again in [
+            "ROOT = ROOT.parent\n",
+            "ROOT /= \"..\"\n",
+            "for ROOT in [ROOT.parent]:\n    pass\n",
+            "if len(sys.argv) > 3:\n    ROOT = ROOT.parent\n",
+            "def up() -> None:\n    global ROOT\n    ROOT = ROOT.parent\n\n\nup()\n",
+        ] {
+            assert_eq!(program(&format!("{own}{again}{TOOLS}")), found(&[]), "{again}");
+        }
+        // the name is one folder or another, by which branch is taken: each is a place, and of two that hold the module neither answers
+        let either = |then: &str, other: &str| {
+            let folder = |d: &str| format!("    ROOT = Path(__file__).resolve().parents[1] / \"{d}\"\n");
+            format!("if len(sys.argv) > 3:\n{}else:\n{}sys.path.append(str(ROOT))\n", folder(then), folder(other))
+        };
+        assert_eq!(program(&either("tools", "a")), found(&["tools"]));
+        assert_eq!(program(&either("a", "tools")), found(&["tools"]));
+        assert_eq!(program(&either("tools", "other")), found(&[]));
+        assert_eq!(program(&either("a", "one").replace("sys.path", "ROOT = ROOT / \"tools\"\nsys.path")), found(&[]));
+        // the body of a `try` and what an `except` of it binds, as with an `if`; what stands in its `finally` comes after both
+        let fails = |then: &str, other: &str, last: &str| {
+            let folder = |d: &str| format!("    ROOT = Path(__file__).resolve().parents[1] / \"{d}\"\n");
+            format!("try:\n{}except NameError:\n{}{last}sys.path.append(str(ROOT))\n", folder(then), folder(other))
+        };
+        assert_eq!(program(&fails("tools", "a", "")), found(&["tools"]));
+        assert_eq!(program(&fails("a", "tools", "")), found(&["tools"]));
+        assert_eq!(program(&fails("tools", "other", "")), found(&[]));
+        let last = "finally:\n    ROOT = Path(__file__).resolve().parents[1] / \"tools\"\n";
+        assert_eq!(program(&fails("a", "b", last)), found(&[]));
+        let each = |folders: &str| format!("for d in [{folders}]:\n    sys.path.append(str(Path(__file__).resolve().parents[1] / d))\n");
+        assert_eq!(program(&each("\"a\", \"b\", \"tools\"")), found(&["tools"]));
+        for line in [
+            "sys.path.append(os.environ[\"TOOLS\"])\n",
+            "sys.path.append(sys.argv[1] + \"/tools\")\n",
+            "import argparse\nparser = argparse.ArgumentParser()\nparser.add_argument(\"--tools\", default=\"tools\")\n\
+             args = parser.parse_args()\nsys.path.append(str(Path(__file__).resolve().parents[1] / args.tools))\n",
+            &each("\"tools\", \"a\", \"b\", \"c\", \"other\""),
+        ] {
+            assert_eq!(program(line), found(&[]), "{line}");
+        }
+    }
 }
