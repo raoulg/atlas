@@ -1306,8 +1306,8 @@ impl<'g> Hierarchy<'g> {
     }
 
     /// Whether what stands in `id` counts: a module that is no test, or any module where `tests` are asked for, and so a class or a
-    /// function. A block in which test code alone does something is test code. The own code of a module counts by what it does, a group by
-    /// what it holds, and a block that groups took something from by what is left in it.
+    /// function. The own code of a module counts by what it does, so where test code alone does something in it, it is test code; a group
+    /// counts by what it holds, and a block that groups took something from by what is left in it.
     fn counts(&self, id: &str, tests: bool) -> bool {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().any(|id| self.counts(id, tests));
@@ -1319,7 +1319,8 @@ impl<'g> Hierarchy<'g> {
             return tests || !self.tree.is_test(n);
         }
         let idle = self.is_bare(id) && !self.is_end(id, tests) || self.tree.told_apart(id) && !self.stands_beside(id, tests);
-        if idle || (!tests && self.acts.get(id) == Some(&false)) || self.is_emptied(id, tests) {
+        let tested = !tests && id.ends_with('$') && self.acts.get(id) == Some(&false);
+        if idle || tested || self.is_emptied(id, tests) {
             return false;
         }
         let own = id.strip_suffix('$');
