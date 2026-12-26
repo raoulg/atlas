@@ -112,7 +112,7 @@ fn a_block_is_for_what_its_first_sentence_says() {
     assert_eq!(counter.doc, "");
     let nested = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/outline/nested/clean");
     let project = top(&analyze_repo(&[nested], &Options::default()).expect("reads both parts"));
-    assert_eq!(block(&project, "shop").holds, ["jobs", "shop"], "the project holds more than its package");
+    assert_eq!(block(&project, "shop").holds, ["shop", "timers"], "the project holds more than its package");
     assert_eq!(block(&project, "shop").doc, "A shop: its orders, and the page that shows them.");
 }
 

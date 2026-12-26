@@ -2078,7 +2078,8 @@ program is one block, so that one sees who uses the place. That block is glued t
 no level of the program puts in one: a path out of the place into one package outside and back from another would close a
 cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle. It is named by
 the packages in it that have a line to a block or from one, which is again a quotient of the same uses: by those packages,
-with the blocks taken as one.
+with the blocks taken as one. The blocks have their names already and keep them, so each of these packages goes by the least of its name
+that tells it apart from the others and from what the blocks are called.
 
 Of more than fifteen blocks, which is no longer one look, the text keeps two numbers of each block (Interface of a block):
 how often the others use it, the sum over its interface, and its openness. The second alone does not tell a block in use from
@@ -2129,8 +2130,10 @@ leaves these in the module. The own module of a package that holds others is a b
 written in it, and a group that names it takes them along.
 
 *What is left.* A module without the functions and classes that groups took is what is left of it. It says without what, and where that
-is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. A block of which nothing
-is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it.
+is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. That is said of the
+module: closed on the block, opened of the place whose inside is shown, also where the way in passed through a group that holds the
+module alone. Its own code beside its functions and classes never held them, so inside the module that is without nothing. A block of
+which nothing is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it.
 
 *Two maps.* The place says which level is drawn, the grouping what the levels are. Neither asks for the other, so they go in either
 order, and a group can be the place: opened, it shows what it holds, each as itself. A folder that is a block of the code is that
@@ -2138,7 +2141,8 @@ block. Any other is all that lies in it, and so is one of whose block nothing is
 inside it, and beside them what of its code stands in a group that does not.
 
 *What is the reader's and what is the code's.* The reader gives the names and what stands together. All that follows is a function of
-the code and the grouping: whoever asks, in whatever order the groups and what they hold are written, gets one outline. A group is
+the code and the grouping: whoever asks, in whatever order the groups and what they hold are written, gets one outline. A name is a
+name and no more: a group called as a block beside it is called changes what the two go by, and nothing that is said of either. A group is
 told from a block of the code wherever it is said, by what it holds, each thing named from where the group stands (`record` and
 `measure.metrics`, of a group in `hpo`). It has no purpose, since no author wrote one, and that is no gap in the code. No word of an
 outline judges a grouping. Groups that use one another round are a cycle, as blocks are, and whether a division is a good one is
@@ -2312,8 +2316,10 @@ nothing else; without `beside` the names are a place, whose test code is left ou
 names: one whose code is gone, as it may be while a program is worked on, has no column until it is back.
 
 Where one of the blocks stands in another, each piece of the code stands in the innermost that names it (Outline): it is a block of its
-own, and the one around it is what it holds beside that, closed and opened, and the picture says without what. A module's own code is
-told from its classes and functions inside the module alone, and is the module where it is asked for with other blocks.
+own, and the one around it is what it holds beside that, closed and opened, and the picture says without what. A part is no more than the
+blocks it holds, so beside some of them it is the others: one block that is left is that block, and where none is left there is none. A
+module's own code is told from its classes and functions inside the module alone, and is the module where it is asked for with other
+blocks.
 
 A row of columns and an opened column are the order drawn along one line. What uses stands before what it uses: at its left in the
 row, above it in the column. The blocks of a cycle are one element of the order, so they stand next to one another, first the one that

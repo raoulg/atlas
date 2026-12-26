@@ -3632,15 +3632,15 @@ const GROUP = "group:";
 const groupName = id => (id?.startsWith(GROUP) ? id.slice(GROUP.length) : null);
 const bareId = id => id.replace(/^(part|group):/, "");
 // the names of the blocks `ids` beside one another, each the least that tells it apart, as `Blocks::new` gives them: the fewest of
-// the id's last names that are the end of no other's, and what it holds where the whole names are alike; a part and a group by their own,
-// and one that has a name in `known` by that
+// the id's last names that are the end of no other's, and what it holds beside the others where the whole names are alike, which no other
+// block does; a part and a group by their own, and one that has a name in `known` by that
 const namedApart = (ids, known = new Map()) => {
   const ends = ids.map(id => { if (known.has(id) || bareId(id) !== id) return [known.get(id) ?? bareId(id)]; const own = id.endsWith("$") ? " itself" : "", at = id.replace(/\$$/, "").split("."); return at.map((_, i) => at.slice(at.length - 1 - i).join(".") + own); });
   const names = ends.map((mine, i) => mine.find(e => ends.every((others, j) => i === j || !others.includes(e))) ?? mine.at(-1));
   for (;;) {
     const twice = names.filter((n, i) => names.indexOf(n) !== i);
     if (!twice.length) return new Map(ids.map((id, i) => [id, names[i]]));
-    names.forEach((n, i) => { if (twice.includes(n)) names[i] = `${n} (${codeOf(ids[i])[0]})`; });
+    names.forEach((n, i) => { if (twice.includes(n)) names[i] = `${n} (${leftBy(ids[i], blocksWithin(ids[i], ids))[0] ?? ids[i]})`; });
   }
 };
 const lastName = id => { if (bareId(id) !== id) return bareId(id); const last = id.replace(/\$$/, "").split(".").pop().split("::").pop(); return id.endsWith("$") ? `${last} itself` : last; };
@@ -3744,11 +3744,18 @@ const outlineLevel = (ids, tests, apart = [], through = []) => {
 };
 // whether the block `k` stands in the block `b` and is not it
 const standsWithin = (k, b) => k !== b && codeOf(b).some(h => standsAt(k).includes(h));
+// What the blocks `others` leave of the code of the block `b`: a part is the blocks it holds, and everything else is itself. An id stands so
+// in one block (`Blocks::new`). `leftOf`: the block that is, the part as it is where they hold none of it and where several blocks are left;
+// of one that is left it is that block, and of none it is none
+const leftBy = (b, others) => codeOf(b).filter(h => !others.some(o => h === o || standsWithin(h, o)));
+const leftOf = (b, others) => { const left = others.length ? leftBy(b, others) : null; return !left || left.length > 1 || left.length === codeOf(b).length ? [b] : left; };
+// those of the blocks `among` that stand in the block `b`, where that is a part, which is no more than the blocks it holds and stands in none
+const blocksWithin = (b, among) => (CUT.parts[b] ? among.filter(o => !CUT.parts[o] && standsWithin(o, b)) : []);
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
 // is the block's own code alone, and in a block that is none
 const insideOf = (id, tests, apart = [], through = [id]) => {
   const beside = apart.filter(b => standsWithin(b, id));
-  const level = CUT.inside[id] && !CUT.bare.has(id) && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || standsWithin(k, b))), tests, apart, through);
+  const level = CUT.inside[id] && !CUT.bare.has(id) && outlineLevel(CUT.inside[id].flatMap(k => leftOf(k, beside)), tests, apart, through);
   return level?.blocks?.length && !(level.blocks.length === 1 && level.through.at(-1) === id && [id, `${id}$`].includes(level.blocks[0])) ? level : null;
 };
 // what stands in a block beside the block itself, and the outermost blocks of the code: those of every part. They are the
@@ -3797,10 +3804,10 @@ const blockAsked = name => {
   const own = [id, id.replace(/\$$/, "")].find(b => CUT.known.has(b)), of = own ? [own] : blocksOfCode(id, outlineTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
   return (of.length > 1 ? Object.keys(CUT.inside).find(all) : of.find(b => CUT.known.has(b))) ?? null;
 };
-// The blocks in focus, by whatever names; those that hold one thing are one, as a part and the one block that is all of it
+// The blocks in focus, by whatever names: of a part what the others leave of it, so it is none beside the one block that is all of it
 const blocksInFocus = () => {
-  const named = [...V.focus].map(blockAsked).filter(Boolean), code = b => codeOf(b).join();
-  return [...new Map(named.map(b => (named.length > 1 ? blockFrom(b) : b)).sort().reverse().map(b => [code(b), b])).values()].sort((a, b) => byText(code(a), code(b)));
+  const named = [...V.focus].map(blockAsked).filter(Boolean), code = b => codeOf(b).join(), blocks = [...new Set(named.map(b => (named.length > 1 ? blockFrom(b) : b)))];
+  return blocks.flatMap(b => leftOf(b, blocksWithin(b, blocks))).sort((a, b) => byText(code(a), code(b)));
 };
 // Whether the view asks for the blocks in focus beside one another, which says something of two names at the least. It is said of the
 // focus, so the flowchart keeps it for the outline of the same place, and so does a view whose code is gone for a while
@@ -3852,6 +3859,12 @@ const orderOf = (ids, lines, codeAt) => {
   for (const id of ids) { const at = layers[depth.get(one(id))], c = cycles.find(c => c.blocks.includes(id)); if (!c) at.push(id); else if (!at.includes(id)) at.push(...c.blocks); }
   return {layers, cycles};
 };
+// What the block `b` of an outline is for, in its author's words, by what it holds, as `Outline::of` has it: a part what its one package is
+// for, else what the package of its name is
+const docOf = ({id, holds}) => {
+  const code = CUT.parts[id] ? holds.filter(h => !isGroup(h)) : [id], of = code.length === 1 ? code[0] : code.find(h => `part:${h}` === id);
+  return byId.get(of?.replace(/\$$/, ""))?.doc || "";
+};
 // The outline the view asks for. `frames`: the picture and each opened block, each with the blocks in it in their order and the
 // lines between them, an opened block counting as the one it is: outside it stands the picture it had closed. `blocks`: those that
 // are closed, and the rest of the program. `lines`: what those use of one another, the finer quotient the lines of the frames stand
@@ -3859,7 +3872,7 @@ const orderOf = (ids, lines, codeAt) => {
 const outlineOf = () => {
   const place = outlinePlace(), {tests, rest} = place, frames = new Map(), blocks = new Map();
   // the code a block holds, of a part without the blocks in it that are asked for beside it
-  const holdsOf = id => codeOf(id).filter(h => h === id || !place.blocks.includes(h));
+  const holdsOf = id => leftBy(id, blocksWithin(id, place.blocks));
   const fill = (key, parent, id, level) => {
     const F = {key, parent, id, through: level.through, held: [], names: namedApart(level.blocks)};
     frames.set(key, F);
@@ -3909,14 +3922,14 @@ const outlineOf = () => {
   };
   const home = homes([...blocks.keys()]), lines = linesBy(home), add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
   // of a group what it holds, and of a block what groups took from it, said of a part of one package as of that package, but for the own
-  // code that stands in the block it is opened in, which never held what is written beside it
-  const lacks = id => takenFrom(id).map(t => ({id: t.id, name: calledAt(t.id, id), group: groupName(t.group)}));
-  const isIn = b => b.key.startsWith("own:") || (place.asked?.join() === b.id && b.id.endsWith("$"));
+  // code of the module whose inside its frame shows, which never held what is written beside it
+  const one = place.asked?.length === 1, lacks = id => takenFrom(id).map(t => ({id: t.id, name: calledAt(t.id, id), group: groupName(t.group)}));
+  const insideShown = F => F.through.at(-1) ?? (one ? place.asked[0] : null), isIn = b => b.id?.endsWith("$") && b.id === insideShown(frames.get(b.parent));
   for (const b of all) Object.assign(b, {group: isGroup(b.id), called: (GROUPS.holds.get(b.id) || []).map(id => calledAt(id, b.id)), without: b.rest || isIn(b) ? [] : lacks(b.holds.length === 1 ? b.holds[0] : b.id)});
   // so does an opened block, and the place, but for what is opened there or stands in a block of it, as in a folder
-  const one = place.asked?.length === 1, of = openedAt(place), shown = place.blocks.flatMap(codeOf);
+  const of = openedAt(place), shown = place.blocks.flatMap(codeOf);
   for (const F of frames.values()) F.without = F.key ? lacks(F.id) : one ? lacks(place.asked[0]).filter(({id}) => !(of && standsAt(of).includes(id)) && !standsAt(id).some(up => shown.includes(up))) : [];
-  for (const b of all) Object.assign(b, {doc: CUT.docs[b.id] || byId.get(b.id?.replace(/\$$/, ""))?.doc || "", runs: new Set(), functions: 0, entries: [], touches: new Map()});
+  for (const b of all) Object.assign(b, {doc: docOf(b), runs: new Set(), functions: 0, entries: [], touches: new Map()});
   CUT.pieces.forEach((p, i) => {
     const b = blocks.get(home[i]);
     if (!b) return;
@@ -3986,7 +3999,8 @@ const linesOf = (lines, key) => {
 };
 // the box of an outline that a piece of the code stands in: its block, else the smallest opened one around it; none in the rest
 const outlineHome = ({blocks, frames}, id) => {
-  const boxes = new Map([...[...frames.values()].filter(F => F.key).flatMap(F => codeOf(F.id).map(h => [h, F.key])), ...[...blocks.values()].filter(b => !b.rest).flatMap(b => b.holds.map(h => [h, b.key]))]);
+  const opened = [...frames.values()].filter(F => F.key), closed = [...blocks.values()].filter(b => !b.rest), all = [...opened, ...closed].map(b => b.id);
+  const boxes = new Map([...opened.flatMap(F => leftBy(F.id, blocksWithin(F.id, all)).map(h => [h, F.key])), ...closed.flatMap(b => b.holds.map(h => [h, b.key]))]);
   return standsAt(byId.get(id)?.kind === "module" ? `${id}$` : id).map(k => boxes.get(k)).find(Boolean) ?? null;
 };
 // ---- the groups of a view: nodes put into the program's tree (docs/reference/mathematics.md, "Grouping") ----
@@ -4201,8 +4215,6 @@ const regroup = given => {
     cut.tests = those(CODE.tests, id => counts(id, true) && !counts(id, false));
     GROUPS.gone = new Set([...lack].filter(id => !left[1].has(id)));
     for (const id of groups) if (codeNamed(id).every(code => GROUPS.gone.has(code))) GROUPS.gone.add(id);
-    // a part is for what the one package it holds is for, else for what the package of its name is
-    cut.docs = Object.fromEntries(Object.entries(cut.parts).map(([part, held]) => { const code = held.filter(id => !isGroup(id)), of = code.length === 1 ? code[0] : code.find(id => `part:${id}` === part); return [part, byId.get(of)?.doc || ""]; }));
   }
   Object.assign(CUT, cut);
   for (const p of CUT.pieces) p.frames = standsAt(p.id);

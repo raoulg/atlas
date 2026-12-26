@@ -4,6 +4,7 @@
 // broken. A program may come with `groupings` too, each a list of groups, and the places it is then asked at. `engine/tests/outlines.rs`
 // holds what is broken to be nothing, law by law.
 import fs from "node:fs";
+import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2);
 const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
@@ -14,7 +15,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let asked = 0, closed = 0;
 
 for (const {name, data, views, groupings = []} of JSON.parse(fs.readFileSync(askedJson, "utf8"))) {
-  const M = new Function("D", "window", model)(data, {});
+  const M = limited(new Function("D", "window", model)(data, {}), name);
   const {V, REST} = M, start = view => M.takeView({...view, outline: true});
   const state = () => ["parts", "units"].map(k => [...V.open[k]].sort()), frames = O => [...O.frames.keys()].sort();
   // a class and a function are blocks a person puts in focus too, though the engine opens none
@@ -56,7 +57,7 @@ for (const {name, data, views, groupings = []} of JSON.parse(fs.readFileSync(ask
       if (O.most !== first.most) say("width", `${at}: the thickest line is ${O.most} and was ${first.most}`);
     }
   }
-  const two = new Function("D", "window", model)({...data, outline: null}, {});
+  const two = limited(new Function("D", "window", model)({...data, outline: null}, {}), name);
   for (const view of grouped) grouping(M, name, view, two);
   start({});
   if (views.length) saying(M, name, views, data);
@@ -231,9 +232,12 @@ function telling(M, O, at) {
   }
   // a piece of the code is looked for in the block it stands in, and where that is not drawn in the innermost opened one around it; a
   // module as the piece that is its own code
-  const boxes = new Map([...[...O.frames.values()].filter(F => F.key).flatMap(F => M.codeOf(F.id).map(h => [h, F.key])), ...inner.flatMap(b => b.holds.map(h => [h, b.key]))]);
+  // the first box on the way from the piece up, by the box's own id, and a part, which is outermost, by what it holds; the own code of a
+  // module stands in the opened block of its id
+  const drawn = [...[...O.frames.values()].filter(F => F.key), ...inner], boxes = new Map(drawn.map(b => [b.id, b.key]));
+  const parts = new Map(drawn.filter(b => CUT.parts[b.id]).flatMap(b => CUT.parts[b.id].map(h => [h, b.key])));
   for (const p of CUT.pieces) {
-    const is = p.frames.map(f => boxes.get(f)).find(Boolean) ?? null, home = M.outlineHome(O, p.id.replace(/\$$/, ""));
+    const is = [boxes, parts].flatMap(at => p.frames.map(f => at.get(f))).find(Boolean) ?? null, home = M.outlineHome(O, p.id.replace(/\$$/, ""));
     if (home !== is) say("panel", `${at}: ${p.id} is looked for in ${home} and stands in ${is}`);
   }
 }

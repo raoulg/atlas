@@ -173,8 +173,8 @@ impl Place {
 #[derive(Clone)]
 struct Opened {
     place: Place,
-    /// The opened blocks by the ids the page has for them, each by what it holds, with what stands in it.
-    open: BTreeMap<String, (String, Vec<Block>)>,
+    /// The opened blocks by the ids the page has for them, each by what it holds, with the place it opens on.
+    open: BTreeMap<String, (String, Place)>,
 }
 
 impl Opened {
@@ -182,7 +182,7 @@ impl Opened {
     /// one that stands further out.
     fn opened(&self, b: &Block, within: &[&str]) -> Option<(&String, &Vec<Block>)> {
         let is = self.open.iter().filter(|(id, (holds, _))| *holds == key(b) && !within.contains(&id.as_str()));
-        is.max_by_key(|(id, _)| id.starts_with("part:")).map(|(id, (_, held))| (id, held))
+        is.max_by_key(|(id, _)| id.starts_with("part:")).map(|(id, (_, place))| (id, &place.blocks))
     }
 
     /// The blocks that are closed: those of the place, each opened one replaced by its own.
@@ -268,10 +268,11 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
     for (k, rest) in closed.as_object()?.iter().filter(|(_, b)| b["rest"] == json!(true)) {
         blocks[k]["packages"] = rest["packages"].clone();
     }
-    // the own code of a package's module that is opened is a block of that module, and is without nothing there
-    for (id, (_, held)) in &o.open {
-        for (k, b) in said(g, &o.place.asked(h, id, held, &[])).0.as_object()?.iter().filter(|(k, _)| *k == id) {
-            blocks[k]["without"] = b["without"].clone();
+    // what a closed block is without, it says in the frame it stands in: the own code of a module is one of the blocks of that module there
+    for (id, (_, place)) in &o.open {
+        let frame = said(g, &o.place.asked(h, &place.of, &place.blocks, &[])).0;
+        for k in place.blocks.iter().filter(|b| o.opened(b, &[id]).is_none()).map(key) {
+            blocks[&k]["without"] = frame[&k]["without"].clone();
         }
     }
     if page["blocks"] != blocks {
@@ -291,10 +292,18 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
     }
     for frame in page["frames"].as_array()? {
         let id = frame["of"].as_str()?;
-        let held = if id.is_empty() { o.place.blocks.clone() } else { o.open.get(id)?.1.clone() };
+        let place = if id.is_empty() { &o.place } else { &o.open.get(id)?.1 };
+        let held = &place.blocks;
         let opened: BTreeMap<String, String> =
             held.iter().filter_map(|b| Some((key(b), format!("opened {}", o.opened(b, &[id])?.0)))).collect();
-        let level = o.place.asked(h, if id.is_empty() { of } else { id }, &held, &[]);
+        let level = o.place.asked(h, &place.of, held, &[]);
+        // an opened block says what it is without, as the place it is where it is asked for
+        if !id.is_empty() {
+            let without = json!(Outline::of(g, &h.inside(id).ok()?).without);
+            if frame["without"] != without {
+                return Some(format!("`{id}` opened is without {}, the engine {without}", frame["without"]));
+            }
+        }
         let (_, among, layers, cycles) = said(g, &level);
         // an opened block stands in the order, and at the end of a line, as the closed one it was
         fn renamed(v: &Value, opened: &BTreeMap<String, String>) -> Value {
@@ -311,7 +320,7 @@ fn broken(g: &Graph, h: &Hierarchy, o: &Opened, page: &Value) -> Option<String> 
         }
         let (layers, cycles) = (renamed(&layers, &opened), renamed(&cycles, &opened));
         // the lines of a frame are those it has with everything in it closed, and the rest stands in the frame of the place alone
-        let closed = if id.is_empty() { said(g, &o.place.asked(h, of, &held, &o.place.rest)).1 } else { among };
+        let closed = if id.is_empty() { said(g, &o.place.asked(h, of, held, &o.place.rest)).1 } else { among };
         let mut closed: Vec<Value> = closed.as_array()?.clone();
         for l in &mut closed {
             for end in ["from", "to"] {
@@ -377,8 +386,8 @@ fn opening(mut asked: Vec<Views>, rounds: usize) -> (Vec<String>, usize, usize) 
                 let opens = opens(answer).into_iter().filter(|(id, _)| !names.contains(id));
                 for (id, holds) in opens.take(if round == 0 { usize::MAX } else { 1 }) {
                     let mut o = o.clone();
-                    let held = inside(&h, &id).blocks;
-                    o.open.insert(id, (holds, held));
+                    let opened = inside(&h, &id);
+                    o.open.insert(id, (holds, opened));
                     on.push((groups.clone(), place.clone(), o));
                 }
             }
@@ -823,53 +832,87 @@ fn with_the_tests_an_outline_is_the_engines_of_the_whole_code() {
 }
 
 /// Several blocks set beside one another, from any level, are the outline the engine has of them: each piece of the code stands in the
-/// innermost block that names it, so a block asked for beside one that holds it is no part of that one, closed or opened. Asked of the
-/// blocks of each place, and of a block beside one that stands in it and beside one that stands in another.
+/// innermost block that names it, so a block asked for beside one that holds it is no part of that one, closed or opened, and a block of
+/// which that leaves nothing is none. Asked of the blocks of each place, and of a block beside one that stands in it and beside one that
+/// stands in another, and of a part beside a package of its own; and of the program with a grouping drawn on it, and with all its parts but
+/// the first in one group.
 #[test]
 fn several_blocks_are_the_outline_the_engine_has_of_them() {
     let ids = |page: &Value| page["place"].as_array().expect("its blocks").iter().filter_map(Value::as_str).map(str::to_string).collect();
     let programs = graphs();
-    let views: Vec<Vec<Value>> = programs.iter().map(|(_, g)| places(g).into_iter().map(|(view, _)| view).collect()).collect();
-    let asked: Vec<(&Graph, Vec<Value>)> = programs.iter().zip(&views).map(|((_, g), vs)| (g, vs.clone())).collect();
-    let mut questions: Vec<(&Graph, Vec<Value>)> = vec![];
-    for ((_, g), answers) in programs.iter().zip(drawn(&asked)) {
-        let (h, mut sets) = (Hierarchy::of(g), vec![]);
-        for page in &answers {
-            let held: Vec<String> = ids(page);
-            let within = |id: &String| h.inside(id).ok().and_then(|b| b.blocks().last().map(|b| b.holds[0].clone())).filter(|k| k != id);
-            sets.push((held.iter().take(6).cloned().collect::<Vec<_>>(), vec![]));
-            for (i, id) in held.iter().take(3).enumerate() {
-                let Some(k) = within(id) else { continue };
-                sets.push((vec![id.clone(), k.clone()], vec![id.clone()]));
-                sets.extend(held.get(i + 1).map(|other| (vec![other.clone(), k.clone()], vec![other.clone(), id.clone()])));
-            }
-        }
-        let named = |id: &String| {
-            let class = g.node(id).is_some_and(|n| n.kind == NodeKind::Class);
-            if class {
-                format!("cls:{id}")
-            } else {
-                id.clone()
-            }
-        };
-        let view = |(ids, open): (Vec<String>, Vec<String>)| {
-            let (parts, units): (Vec<&String>, Vec<&String>) = open.iter().partition(|id| id.starts_with("part:"));
-            let parts: Vec<&str> = parts.iter().map(|p| &p[5..]).collect();
-            [json!({"parts": [], "units": []}), json!({"parts": parts, "units": units})]
-                .map(|open| json!({"focus": ids.iter().map(named).collect::<Vec<_>>(), "beside": true, "open": open}))
-        };
-        questions.push((g, sets.into_iter().filter(|(ids, _)| ids.len() > 1).flat_map(view).collect()));
+    let mut groupings = drawn_on(1, (0, 0));
+    for ((_, g), of) in programs.iter().zip(&mut groupings) {
+        let parts: Vec<String> = parts(g).into_iter().map(|part| format!("part:{part}")).collect();
+        of.retain(|_| parts.len() < 5);
+        of.extend((2..5).contains(&parts.len()).then(|| json!([{"name": "Parts", "holds": parts[1..]}])));
     }
-    let (mut faults, mut beside) = (vec![], 0);
+    let asked: Vec<(&Graph, Vec<Value>)> = programs
+        .iter()
+        .zip(&groupings)
+        .map(|((_, g), of)| {
+            let grouped = of.iter().flat_map(|groups| some_places(g, groups, 1).into_iter().map(|view| with(&view, groups)));
+            (g, places(g).into_iter().map(|(view, _)| view).chain(grouped).collect())
+        })
+        .collect();
+    let questions: Vec<(&Graph, Vec<Value>)> = programs
+        .iter()
+        .zip(&asked)
+        .zip(drawn(&asked))
+        .map(|(((_, g), (_, views)), answers)| {
+            (g, views.iter().zip(&answers).flat_map(|(view, page)| beside_one_another(g, view, &ids(page))).collect())
+        })
+        .collect();
+    let (mut faults, mut beside, mut in_groups) = (vec![], 0, 0);
     for (((name, _), (g, views)), answers) in programs.iter().zip(&questions).zip(drawn(&questions)) {
         for (view, page) in views.iter().zip(&answers) {
             beside += usize::from(page["beside"] == json!(true));
-            faults.extend(differs(g, page, page_tests(page)).map(|why| format!("{name} {view}: {why}")));
+            in_groups += usize::from(view["groups"].is_array() && page["frames"].as_array().is_some_and(|frames| frames.len() > 1));
+            let h = view.get("groups").map_or_else(|| Hierarchy::of(g), |groups| grouped(g, groups).expect("a grouping"));
+            faults.extend(differs(g, &h, page, page_tests(page)).map(|why| format!("{name} {view}: {why}")));
         }
     }
     let shown = faults.iter().take(12).cloned().collect::<Vec<_>>().join("\n");
     assert!(faults.is_empty(), "{} faults:\n{shown}", faults.len());
     assert!(beside > 200, "{beside} pictures of blocks beside one another");
+    assert!(in_groups > 200, "{in_groups} of a grouping with a block opened");
+}
+
+/// The views of the blocks `held` of the place `view` asks for beside one another, closed and with the one around another opened: of
+/// `held`, of each beside the last that stands in it, and of that beside another.
+fn beside_one_another(g: &Graph, view: &Value, held: &Vec<String>) -> Vec<Value> {
+    let groups = view.get("groups");
+    let h = groups.map_or_else(|| Hierarchy::of(g), |groups| grouped(g, groups).expect("a grouping"));
+    let names = groups.map_or(vec![], names_of);
+    let within = |id: &String| h.inside(id).ok().and_then(|b| b.blocks().last().map(|b| b.holds[0].clone())).filter(|k| k != id);
+    let mut sets = vec![(held.iter().take(6).cloned().collect::<Vec<_>>(), vec![])];
+    for (i, id) in held.iter().take(3).enumerate() {
+        let Some(k) = within(id) else { continue };
+        sets.push((vec![id.clone(), k.clone()], vec![id.clone()]));
+        sets.extend(held.get(i + 1).map(|other| (vec![other.clone(), k.clone()], vec![other.clone(), id.clone()])));
+    }
+    // a part goes by the name one of its packages may have
+    if held.iter().all(|id| id.starts_with("part:")) {
+        let of = Cut::of(g).parts.into_iter().filter(|(part, _)| held.iter().take(6).any(|id| id == part));
+        sets.extend(of.filter_map(|(part, holds)| Some((vec![part.clone(), holds.into_iter().next()?], vec![part]))));
+    }
+    let named = |id: &String| {
+        let class = g.node(id).is_some_and(|n| n.kind == NodeKind::Class);
+        if class {
+            format!("cls:{id}")
+        } else {
+            id.clone()
+        }
+    };
+    let view = |(ids, open): (Vec<String>, Vec<String>)| {
+        let (parts, units): (Vec<&String>, Vec<&String>) = open.iter().partition(|id| id.starts_with("part:"));
+        let parts: Vec<&str> = parts.iter().map(|p| &p[5..]).collect();
+        [json!({"parts": [], "units": []}), json!({"parts": parts, "units": units})].map(|open| {
+            let view = json!({"focus": ids.iter().map(named).collect::<Vec<_>>(), "beside": true, "open": open});
+            groups.map_or(view.clone(), |groups| with(&view, groups))
+        })
+    };
+    // the engine means the group by a name that the code has for an id too
+    sets.into_iter().filter(|(ids, _)| ids.len() > 1 && !ids.iter().any(|id| names.contains(id))).flat_map(view).collect()
 }
 
 /// Whether the page took the test code of a place without being asked, as it does where there is no other.
@@ -914,21 +957,30 @@ fn whole(g: &Graph, page: &Value, tests: bool) -> Option<String> {
     if let Some(k) = blocks.keys().find(|k| !tests && holds(k).iter().all(test)) {
         return Some(format!("{k} is a block of tests"));
     }
-    differs(g, page, tests)
+    differs(g, &Hierarchy::of(g), page, tests)
 }
 
 /// What is broken between a page's blocks and lines and the engine's of those blocks, with the rest around them.
-fn differs(g: &Graph, page: &Value, tests: bool) -> Option<String> {
+fn differs(g: &Graph, h: &Hierarchy, page: &Value, tests: bool) -> Option<String> {
     let blocks = page["blocks"].as_object()?;
+    if blocks.contains_key("") {
+        return Some("a block holds nothing".into());
+    }
     let holds = |k: &String| k.split('+').map(str::to_string).collect::<Vec<_>>();
     let rest = |b: &Value| b["rest"] == json!(true);
     let held = blocks.iter().filter(|(_, b)| !rest(b)).map(|(k, _)| {
         let names = &page["frames"][0]["names"];
         let holds = holds(k);
-        Block { name: if holds.len() == 1 { holds[0].clone() } else { names[k].as_str().unwrap_or_default().to_string() }, holds }
+        let id = holds[0].strip_prefix("group:").unwrap_or(&holds[0]);
+        Block { name: if holds.len() == 1 { id.to_string() } else { names[k].as_str().unwrap_or_default().to_string() }, holds }
     });
     let around = blocks.iter().filter(|(_, b)| rest(b)).flat_map(|(k, _)| holds(k)).collect();
-    let (mut ours, lines, ..) = said(g, &Blocks::new("", held.collect(), around, tests));
+    let (mut ours, lines, ..) = said(g, &h.blocks("", held.collect(), around, tests));
+    // what a module's own code is without is said by the frame it stands in (`broken`)
+    let own = page["frames"].as_array()?.iter().skip(1).flat_map(|frame| frame["names"].as_object().into_iter().flatten());
+    for k in own.map(|(k, _)| k).filter(|k| k.ends_with('$') && blocks.contains_key(*k)) {
+        ours[k]["without"] = blocks[k]["without"].clone();
+    }
     // the page names the packages of the rest apart from the blocks of the place, the engine from every block that is closed
     if page["frames"].as_array()?.len() > 1 {
         for (k, b) in blocks {
@@ -1197,10 +1249,15 @@ fn beside(g: &Graph, asked: &Blocks, page: &Value) -> Option<String> {
 #[test]
 fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
     let mut groupings = drawn_on(1, (3, 0));
-    // and in a program of a few parts the first package of each, which leaves the parts without it
+    // and in a program of a few parts the first package of each, which leaves the parts without it; and a package's own module alone in a
+    // group beside what it writes, which is the way into that module without it
     for ((_, g), of) in graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() < 5) {
-        let first: Vec<String> = Cut::of(g).parts.into_values().filter_map(|held| held.into_iter().next()).collect();
+        let cut = Cut::of(g);
+        let first: Vec<&String> = cut.parts.values().filter_map(|held| held.first()).collect();
         of.extend((!first.is_empty()).then(|| json!([{"name": "Firsts", "holds": first}])));
+        let own =
+            cut.inside.iter().filter(|(id, _)| id.ends_with('$')).find_map(|(own, held)| Some((own, held.iter().find(|id| *id != own)?)));
+        of.extend(own.map(|(own, writes)| json!([{"name": "Apart", "holds": [writes, {"name": "Alone", "holds": [own]}]}])));
     }
     let asked: Vec<Vec<(Value, String, Value)>> = of_each(&groupings, |i, of| {
         let g = &graphs()[i].1;

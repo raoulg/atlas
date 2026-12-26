@@ -7,6 +7,7 @@
 // `engine/tests/outlines.rs` holds that to be nothing.
 import fs from "node:fs";
 import {createRequire} from "node:module";
+import {limited} from "./outlines_end.mjs";
 
 const [planJs, elkJs, askedJson] = process.argv.slice(2);
 const elk = new (createRequire(import.meta.url)(elkJs))();
@@ -20,7 +21,7 @@ let laid = 0, opened = 0, beside = 0, outside = 0;
 const opening = ids => ({parts: ids.filter(id => id.startsWith("part:")).map(id => id.slice(5)), units: ids.filter(id => !id.startsWith("part:"))});
 const programs = JSON.parse(fs.readFileSync(askedJson, "utf8"));
 for (const {name, data, views} of [...programs, ...random(programs[0].data)]) {
-  const M = new Function("D", "window", model)(data, {}), glance = M.CUT.glance;
+  const M = limited(new Function("D", "window", model)(data, {}), name), glance = M.CUT.glance;
   // the layouts as the page does them (`laidOut`): one graph at a time, and one answer for one graph, which it keeps. A graph it
   // has an answer for asks for no layout
   const answers = new Map();
@@ -172,7 +173,7 @@ function random(data) {
     }
     const pairs = new Map(some(upTo(pieces.length * (nth % 3 ? 2 : 6)) + 1).map(() => [upTo(pieces.length), upTo(pieces.length)]).filter(([a, b]) => a !== b && (nth % 2 || a < b)).map(([a, b]) => [`${a}>${b}`, [a, b]]));
     const uses = [...pairs.values()].map(([from, to], i) => ({from, to, names: [[0, 1 + upTo(9), 0]], telling: [i, 0, 0, 1]}));
-    return {name: `random ${nth}`, data: {...data, outline: {pieces, uses, runs: [], names: [{said: "used", at: 0}], top, inside, parts: {}, tests: [], bare: [], docs: {}, glance: 15}}, views: [{}, ...(nth % 7 ? [] : top.map(p => ({focus: [p]})))]};
+    return {name: `random ${nth}`, data: {...data, outline: {pieces, uses, runs: [], names: [{said: "used", at: 0}], top, inside, parts: {}, tests: [], bare: [], glance: 15}}, views: [{}, ...(nth % 7 ? [] : top.map(p => ({focus: [p]})))]};
   });
 }
 

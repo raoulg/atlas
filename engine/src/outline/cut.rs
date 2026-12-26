@@ -29,8 +29,6 @@ pub struct Cut {
     /// The blocks that hold test code alone, and those that hold no code: a Makefile's targets.
     pub tests: BTreeSet<String>,
     pub bare: BTreeSet<String>,
-    /// What the author wrote a part is for. What any other block is for stands with its node in the graph.
-    pub docs: BTreeMap<String, String>,
     /// How many blocks a reader oversees at a glance (`GLANCE`): above it a picture gives the names alone.
     pub glance: usize,
 }
@@ -243,12 +241,6 @@ impl Cut {
         let without = |tests| known.iter().filter(|id| !counts(id, tests)).map(|id| id.to_string()).collect::<BTreeSet<String>>();
         let bare = without(true);
         let tests = without(false).difference(&bare).cloned().collect();
-        // a part is for what the one package it holds is for, else for what the package of its name is
-        let doc = |(part, held): (&String, &Vec<String>)| {
-            let of = if let [one] = held.as_slice() { Some(one) } else { held.iter().find(|held| named(held) == *part) };
-            Some((part.clone(), node(of?)?.doc.clone()))
-        };
-        let docs = parts.iter().filter_map(doc).collect();
         Cut {
             pieces,
             uses,
@@ -262,7 +254,6 @@ impl Cut {
             parts,
             tests,
             bare,
-            docs,
             glance: GLANCE,
         }
     }

@@ -59,7 +59,7 @@ impl Blocks {
         }
         let around = blocks.last().is_some_and(|rest| !rest.holds.is_empty());
         blocks.retain(|b| !b.holds.is_empty());
-        apart(&mut blocks);
+        apart(&mut blocks, &[]);
         let rest = blocks.pop_if(|_| around);
         Blocks { of: of.to_string(), asked: String::new(), passed: vec![], blocks, rest, tests, groups: Rc::default() }
     }
@@ -92,16 +92,18 @@ impl Blocks {
 
 /// Names `blocks` apart, each with the least that does. A block named by the id it holds goes by the fewest of the id's last
 /// names that are the end of no other block's, as a type does (`model::Shared`): `web` alone, `shop.web` beside a part `web`. A
-/// name someone gave stays whole. Blocks whose whole names are alike say what they hold, which no other block does.
-fn apart(blocks: &mut [Block]) {
-    let ends: Vec<Vec<String>> =
-        blocks.iter().map(|b| if b.holds == [b.name.as_str()] { ends(&b.name) } else { vec![b.name.clone()] }).collect();
+/// name someone gave stays whole. Blocks whose whole names are alike say what they hold, which no other block does. The blocks they stand
+/// `beside` have their names already, and keep them.
+fn apart(blocks: &mut [Block], beside: &[Block]) {
+    let whole = |b: &Block| vec![b.name.clone()];
+    let ends = blocks.iter().map(|b| if b.holds == [b.name.as_str()] { ends(&b.name) } else { whole(b) });
+    let ends: Vec<Vec<String>> = ends.chain(beside.iter().map(whole)).collect();
     for (i, b) in blocks.iter_mut().enumerate() {
         let alone = |end: &&String| ends.iter().enumerate().all(|(j, others)| i == j || !others.contains(end));
         b.name = ends[i].iter().find(alone).or(ends[i].last()).cloned().unwrap_or_default();
     }
     loop {
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<String> = beside.iter().map(|b| b.name.clone()).collect();
         let twice: HashSet<String> = blocks.iter().filter(|b| !seen.insert(b.name.clone())).map(|b| b.name.clone()).collect();
         if twice.is_empty() {
             return;
@@ -393,15 +395,14 @@ impl<'g> Pieces<'g> {
     }
 
     /// The packages of the rest of the program that use one of the blocks or are used by one, each by the least of its name that
-    /// tells it apart, from the blocks too.
+    /// tells it apart, from the blocks and the names they have too.
     pub(crate) fn beside(&self, asked: &Blocks) -> Vec<Block> {
         let around = blocks(asked.rest.iter().flat_map(|rest| &rest.holds));
         let inner = Block { name: String::new(), holds: asked.blocks.iter().flat_map(|b| b.holds.clone()).collect() };
         let q = self.by(around.iter().chain([&inner]).collect());
         let met: BTreeSet<usize> = q.lines.keys().filter(|(a, b)| (*a).max(*b) == around.len()).map(|(a, b)| *a.min(b)).collect();
-        let mut near: Vec<Block> = met.into_iter().map(|i| around[i].clone()).chain(asked.blocks.iter().cloned()).collect();
-        apart(&mut near);
-        near.truncate(near.len() - asked.blocks.len());
+        let mut near: Vec<Block> = met.into_iter().map(|i| around[i].clone()).collect();
+        apart(&mut near, &asked.blocks);
         near
     }
 
@@ -647,7 +648,7 @@ impl Outline {
             let about = match holds.as_slice() {
                 _ if border == Some(b) || group => None,
                 [one] => Some(one),
-                held => held.iter().find(|id| **id == block.name),
+                held => held.iter().find(|one| tree.written(one).last().is_some_and(|part| bare(part) == one.as_str())),
             };
             let interface = q.ranked(offers[b].iter().map(|(o, by)| (o, by.values().copied().collect())), |o, uses| Name {
                 name: q.said(o),

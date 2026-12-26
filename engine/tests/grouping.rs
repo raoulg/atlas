@@ -896,6 +896,66 @@ fn a_group_and_what_it_took_are_told() {
     assert!(took.into_inner() > 300, "groups take from blocks");
 }
 
+/// What a group is called is a name and no more, also where a block beside it has that name: what each block is for, what it offers and
+/// does, and each line are what they are under a name nothing else has. And no two things an outline names go by one name, the packages of
+/// the rest of the program among them. Asked with a group by the name of each block of a program, which holds the block beside it, and by
+/// the whole id of a function shown with another of its last name.
+#[test]
+fn a_group_by_the_name_of_a_block_changes_nothing_but_names() {
+    // of the program and of each place in it, but for the one called `name`, which means the group where that has the name
+    let said = |g: &Graph, name: &str, called: &str, grouping: &Grouping| -> Vec<Value> {
+        let h = grouped(g, grouping);
+        let facts = |blocks: &Blocks| {
+            let o = Outline::of(g, blocks);
+            let rest = o.blocks.iter().flat_map(|b| &b.packages).map(|p| p.name.as_str());
+            let names: Vec<&str> = o.blocks.iter().map(|b| b.name.as_str()).chain(rest).collect();
+            assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len(), "a group {called}: two of one name in {names:?}");
+            let holds: BTreeMap<&str, String> =
+                o.blocks.iter().map(|b| (b.name.as_str(), b.holds.join(" ").replace(&format!("group:{called}"), "the group"))).collect();
+            let block = |b: &atlas_engine::outline::Outlined| {
+                let offers: BTreeSet<(&str, usize)> = b.interface.iter().map(|n| (n.id.as_str(), n.uses)).collect();
+                json!([holds[b.name.as_str()], b.doc, b.open, b.entries, b.touches, offers])
+            };
+            let mut blocks: Vec<String> = o.blocks.iter().map(|b| block(b).to_string()).collect();
+            blocks.extend(o.lines.iter().map(|l| json!([holds[l.from.as_str()], holds[l.to.as_str()], l.uses]).to_string()));
+            blocks.sort();
+            json!(blocks)
+        };
+        let ids: BTreeSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
+        let places = ids.iter().filter(|id| *id != name && !id.starts_with("group:")).filter_map(|id| h.inside(id).ok());
+        let groups = grouping.groups.iter().filter_map(|group| h.inside(&format!("group:{}", group.name)).ok());
+        [h.top()].into_iter().chain(places).chain(groups).map(|blocks| facts(&blocks)).collect()
+    };
+    let alike = |program: &str, g: &Graph, called: &str, grouping: &dyn Fn(&str) -> Grouping| {
+        let (one, other) = (said(g, called, called, &grouping(called)), said(g, called, "Nothing else", &grouping("Nothing else")));
+        let differs = one.iter().zip(&other).find(|(a, b)| a != b);
+        assert!(one.len() == other.len() && differs.is_none(), "{program}, a group {called}: {differs:?}");
+    };
+    let twins = python(&[
+        ("fit/__init__.py", "def run() -> int:\n    return 1\n"),
+        ("deep/__init__.py", ""),
+        ("deep/score.py", "def run() -> int:\n    return 2\n"),
+        ("web/__init__.py", ""),
+        ("web/page.py", "import fit\nfrom deep import score\n\n\ndef main() -> int:\n    return fit.run() + score.run()\n"),
+    ]);
+    let both = |called: &str| Grouping {
+        groups: [one("Both", &["fit.run", "deep.score.run"]), one(called, &["web"])].into_iter().flat_map(|g| g.groups).collect(),
+    };
+    alike("two functions of one name", &twins, "fit.run", &both);
+    let mut met = 0;
+    for (program, g) in graphs() {
+        let (h, several) = (Hierarchy::of(g), g.parts.len() > 1);
+        let top = h.top();
+        for (i, b) in top.blocks().iter().enumerate() {
+            let Some(other) = top.blocks().iter().enumerate().find(|(j, _)| *j != i).map(|(_, other)| other) else { continue };
+            let id = if several { format!("part:{}", other.name) } else { other.holds[0].clone() };
+            alike(program, g, &b.name, &|called| one(called, &[&id]));
+            met += 1;
+        }
+    }
+    assert!(met > 50, "{met} blocks beside a group of their name");
+}
+
 /// No line that ends at a group has the colour of a warning, in the text or the diagram, whatever runs back: a grouping says nothing of
 /// what depends on what. The link of a cycle of the code's own blocks has it, and the words are the same.
 #[test]

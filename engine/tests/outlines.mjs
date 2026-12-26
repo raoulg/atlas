@@ -4,11 +4,12 @@
 // (`worldKindOf`), and of one that asks for its `pieces` what each piece of the finest cut stands in. `engine/tests/outlines.rs`
 // compares these with the engine's and with the graph.
 import fs from "node:fs";
+import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2);
 const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, outlineOf, focusBlocks, worldKindOf, takeView, groupsSaid, groupsAway};";
 const answers = JSON.parse(fs.readFileSync(askedJson, "utf8")).map(({data, views, places, pieces}) => {
-  const M = new Function("D", "window", model)(data, {});
+  const M = limited(new Function("D", "window", model)(data, {}), data.root);
   if (places) return places.map(M.worldKindOf);
   if (pieces) return M.CUT.pieces.map(p => p.frames);
   return views.map(view => {
