@@ -2425,7 +2425,7 @@ const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .
   const move = () => {
     const {at: [x, y], off} = grip, here = d3.zoomTransform(canvas).invert(grip.at);
     grip.ghost.setAttribute("transform", `translate(${here[0] - off[0]},${here[1] - off[1]})`);
-    const rect = canvas.getBoundingClientRect(), under = document.elementsFromPoint(x + rect.left, y + rect.top).find(e => !e.matches(".edge-hit, .olink, .olink *, .sedge")), on = under?.closest("[data-block]")?.dataset.block ?? (under === canvas ? null : undefined);
+    const rect = canvas.getBoundingClientRect(), under = document.elementsFromPoint(x + rect.left, y + rect.top).find(e => !e.matches(".edge-hit, .olink, .olink *, .sedge, .route-title, .route-sub")), on = under?.closest("[data-block]")?.dataset.block ?? (under === canvas ? null : undefined);
     if (on !== grip.on) {
       grip.on = on;
       document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
