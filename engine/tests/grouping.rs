@@ -1170,6 +1170,17 @@ fn an_id_an_outline_gives_is_one_a_group_can_hold() {
     assert!(held > 200 && stays > 5, "the programs have both: {held}, {stays}");
 }
 
+/// A refusal is words that someone reads or an agent gets, and no text laid out in lines: of a method that many classes have it names the
+/// first and says how many more, with a plain space between them.
+#[test]
+fn a_refusal_is_plain_words() {
+    let classes: String = (0..8).map(|i| format!("class Shop{i}:\n    def sell(self) -> int:\n        return {i}\n\n\n")).collect();
+    let g = python(&[("pack/__init__.py", ""), ("pack/shops.py", &classes)]);
+    let Err(why) = Hierarchy::grouped(&g, &one("Runs", &["sell"])) else { panic!("a method stays with its class") };
+    assert!(why.contains("Shop0`") && why.contains(", + 3, and stays with its class"), "{why}");
+    assert!(why.chars().all(|c| !c.is_whitespace() || c == ' '), "{why:?}");
+}
+
 /// A name an outline prints is understood where it is of one block alone, in each language alike. One the program does not have, or has
 /// several blocks of, is named beside the outline with its group, and the rest is drawn.
 #[test]

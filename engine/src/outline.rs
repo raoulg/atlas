@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::flow::{self, Units};
 use crate::folder::Folders;
-use crate::look::{listed, together, Ink, Look};
+use crate::look::{listed, spaced, together, Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
 
 pub mod cut;
@@ -1717,7 +1717,7 @@ impl<'g> Hierarchy<'g> {
             _ if !moves.is_empty() => Ok(moves),
             [] => Ok(vec![]),
             [one] => Err(format!("it is a {what} of the {holder} {one} and stays with it. Name {one}.")),
-            _ => Err(format!("it is a {what} of each of {}, and stays with its {holder}. Name the {holder}.", few(of, NAMES))),
+            _ => Err(format!("it is a {what} of each of {}, and stays with its {holder}. Name the {holder}.", spaced(&few(of, NAMES)))),
         }
     }
 
