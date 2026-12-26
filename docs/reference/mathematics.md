@@ -2444,13 +2444,14 @@ what it is written in. The ground of the picture is what its blocks stand in, so
 stood in. Which places there are to go to is what the picture tells apart: a package it passes through is no place in it.
 
 *In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, at the
-size it had. A step never fits the picture anew, since that would move the block from where the reader let go of it. But it leaves no
+size it had. A step does not fit the picture anew, since that would move the block from where the reader let go of it. But it leaves no
 window that looks past the picture, as the fitted one does not (`standWithin`): where the picture came to be smaller or stands elsewhere
-it moves by the least that fills the window with it, or that has it whole in there. Of several blocks in focus those that go into a group
-are in focus by that group, and so is a group of which all went into it; any other group that is gone is in focus by what it held, and a
-block of the code of which nothing is left by the groups that have what stood in it. What a step moved out of the picture is said in
-words, with where it stands, and so is a group that is gone since its last block left. The words of a step, beside the pointer and in the
-bar, are of what it moves and where to, and are read from the step.
+it moves by the least that fills the window with it, or that has it whole in there. A reader who asked for the whole picture has the whole
+after each step too, taken, taken back or taken again, until they zoom or move it (`standAfter`). Of several blocks in focus those that go
+into a group are in focus by that group, and so is a group of which all went into it; any other group that is gone is in focus by what it
+held, and a block of the code of which nothing is left by the groups that have what stood in it. What a step moved out of the picture is
+said in words, with where it stands, and so is a group that is gone since its last block left. The words of a step, beside the pointer and
+in the bar, are of what it moves and where to, and are read from the step.
 
 *Taken back.* A step leads from one view to another. Taken back, what is different between the two is made as it was, and what was changed
 in the view since is left as it is: a block opened since stays open. What a reader went to look at since stays in the picture as it does

@@ -4732,6 +4732,14 @@ const intoSight = (win, at) => {
   };
   return {x: along(win.x, win.w, at.x, at.w), y: along(win.y, win.h, at.y, at.h)};
 };
+// Where the page stands after a step on the picture `whole`, of a reader who stands as `onFit` says and has the picture as `has`: one who asked
+// for the whole of it has the whole, and stays on it. For any other no step fits it anew: it has the size it had, the block the step was about,
+// `at`, is in sight in `free`, and the window `win` does not look past the picture
+const standAfter = (win, free, whole, {onFit, has, at}) => {
+  if (onFit === "whole") return {onFit, ...standOn(win, whole, null)};
+  const {x, y, k} = has, by = at ? intoSight(free, {x: x + k * at.x, y: y + k * at.y, w: k * at.w, h: k * at.h}) : {x: 0, y: 0};
+  return {onFit: null, ...standWithin(win, whole, {k, x: x + by.x, y: y + by.y})};
+};
 // the block that was opened last of those the picture has as a frame, by its key: where a page stands that comes with blocks open
 const lastOpened = O => {
   const frames = [...O.frames.values()].filter(F => F.key), ids = [...[...V.open.parts].map(p => `part:${p}`), ...V.open.units];

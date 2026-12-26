@@ -716,7 +716,7 @@ document.getElementById("zone").onclick = () => { onFit = goesTo = null; const t
 // under way comes with that gesture's last event again
 let userZoomed = false, felt = null;
 // how the reader stands on an outline: `"whole"` where they asked to see all of it, `"read"` where the page chose (`standOn`), and
-// nothing once they zoomed, moved the picture, or went to a box in it
+// nothing once they zoomed, moved the picture, or went to a box in it. What a step makes of it `standAfter` says
 let onFit = null;
 // where the page last moved the picture to, as long as the reader has not moved it since; and how the page stands on the outline: where the
 // picture is, whether it is fitted and on what, and in what window
@@ -2208,11 +2208,9 @@ async function renderOutline(mine) {
   Object.assign(OUTLINE, {stand, at: O.frames.size > 1 ? plaatAnchor : null});
   const kept = was && is ? {x: t.x + t.k * (was.x - is.x), y: t.y + t.k * (was.y - is.y), k: t.k} : null;
   if (plaatStep?.stands) { const {to: [x, y, k], at} = plaatStep.stands; ({onFit} = plaatStep.stands); OUTLINE.at = at; move(d3.zoomIdentity.translate(x, y).scale(k), true); }
-  // a step never fits the picture anew: the zoom stays, the block it was about is in sight, and no window looks past the picture
   else if (plaatStep) {
-    const stays = kept || t, q = pos.get(plaatStep.shown), by = q ? intoSight(freeWindow(), {x: stays.x + t.k * q.x, y: stays.y + t.k * q.y, w: t.k * q.w, h: t.k * q.h}) : {x: 0, y: 0};
-    const {x, y, k} = standWithin(win(), whole, {x: stays.x + by.x, y: stays.y + by.y, k: t.k});
-    onFit = null; move(d3.zoomIdentity.translate(x, y).scale(k), true);
+    const {onFit: on, x, y, k} = standAfter(win(), freeWindow(), whole, {onFit, has: kept || t, at: pos.get(plaatStep.shown)});
+    onFit = on; move(d3.zoomIdentity.translate(x, y).scale(k), true);
   }
   else if (plaatFit || !prevPos.size) { onFit = plaatFit === "whole" ? plaatFit : "read"; stand(!!was); }
   else if (kept) move(d3.zoomIdentity.translate(kept.x, kept.y).scale(kept.k), true);
@@ -2337,8 +2335,9 @@ listen(document, "keydown", ev => { if (ev.key === "Escape" && view === "outline
 // ---------- a reader's steps on the groups of the outline ----------
 // Draws the step `step` (`plan.js`), which `change` makes and gives as it is kept: what is changed at once, and what draws it then. What the
 // block it is about stands in now stays where it was, where the picture had that, and else the block itself does; and the block is brought
-// into sight. For one that is taken back the page stands as it did before it, as long as the reader has not moved the picture since. What the
-// picture does not show of the step is said in the row of the groups
+// into sight, or the whole picture is where the reader asked for that (`standAfter`). For one that is taken back the page stands as it did
+// before it, as long as the reader has not moved the picture since. What the picture does not show of the step is said in the row of the
+// groups
 function changes(step, change) {
   const as = id => (id === step.called?.[0] ? step.called[1] : id);
   const from = boxOwn(OUTLINE, step.now[0]) ?? boxShowing(OUTLINE, step.was), stood = standsNow(), mark = document.activeElement?.closest(".pick")?.parentNode.dataset.block;
@@ -3218,7 +3217,7 @@ async function render() {
   writeView();
   // the legend first: the picture is fitted above it, and once more where the picture gave the legend another height
   legend();
-  const fitted = isPicture() && (plaatFit || !prevPos.size), foot = footHeight();
+  const fitted = isPicture() && (plaatFit || !prevPos.size || (plaatStep && !plaatStep.stands && onFit === "whole")), foot = footHeight();
   try {
     if (view === "outline") await renderOutline(mine);
     else if (view === "plaat" && nowhere()) { scene.node().replaceChildren(); scene.node().classList.remove("busy"); PICTURE = {boxes: new Map(), lines: []}; }

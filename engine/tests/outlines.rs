@@ -817,7 +817,7 @@ fn the_rows_of_an_outline_keep_the_order_in_every_window() {
 /// pointed at comes into the window by the least move, which is none where it stands whole in it.
 #[test]
 fn the_measures_of_an_outline_follow_from_what_they_stand_for() {
-    held(&["width", "curve", "card", "stand", "sight"]);
+    held(&["width", "curve", "card", "stand", "after", "sight"]);
 }
 
 /// A view has its groups (mathematics.md, "An outline as a picture", groups): its address is read back as it and gives the same picture,

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, plan, turned, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, standWithin, intoSight, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, plan, turned, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, standWithin, standAfter, intoSight, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -553,6 +553,20 @@ function called({CUT, blockNames, blocksCalled, blockFrom, blockAround, askedAs,
     for (const [x, w] of [["x", "w"], ["y", "h"]]) {
       const ends = [room[x], room[x] + room[w] - was[w]], past = Math.max(0, Math.min(...ends) - was[x], was[x] - Math.max(...ends));
       if (Math.abs(Math.abs(is[x] - was[x]) - past) > .01 || is[x] < Math.min(...ends) - .01 || is[x] > Math.max(...ends) + .01) say("stand", `a picture at ${was[x]}, ${was[w]} wide, stands at ${is[x]} in a window of ${room[x]} to ${room[x] + room[w]}`);
+    }
+    // After a step a reader who asked for the whole picture has the whole of it, wherever the page stood, and stays on it. Any other has the zoom
+    // they had and is on no fit: the block the step was about is in the window, whole where it is no larger, and the window does not look past
+    // the picture
+    const wide = {x: 0, y: room.y - 14, w: room.w + 2 * room.x, h: room.h + 28}, asked = M.standAfter(room, wide, whole, {onFit: "whole", has, at: block});
+    if (!same(asked, {onFit: "whole", ...all})) say("after", `a reader on the whole picture, which stands at ${JSON.stringify(all)}, is at ${JSON.stringify(asked)} after a step`);
+    for (const onFit of ["read", null]) for (const at of [block, null]) {
+      const to = M.standAfter(room, wide, whole, {onFit, has, at}), drawn = on(whole, to), seen = at && on(at, to);
+      if (to.onFit !== null || to.k !== has.k) say("after", `a reader on ${onFit} at ${has.k} is on ${to.onFit} at ${to.k} after a step`);
+      for (const [x, w] of [["x", "w"], ["y", "h"]]) {
+        const end = wide[x] + wide[w];
+        if (seen && (seen[w] <= wide[w] ? seen[x] < wide[x] - .01 || seen[x] + seen[w] > end + .01 : seen[x] >= end || seen[x] + seen[w] <= wide[x])) say("after", `the block stands at ${seen[x]} to ${seen[x] + seen[w]} in a window of ${wide[x]} to ${end} after a step`);
+        if (drawn[w] >= room[w] ? drawn[x] > room[x] + .01 || drawn[x] + drawn[w] < room[x] + room[w] - .01 : drawn[x] < room[x] - .01 || drawn[x] + drawn[w] > room[x] + room[w] + .01) say("after", "the window looks past the picture after a step");
+      }
     }
     // a block that is pointed at stands in the window after the move, whole or from its start; one that stood whole in it is not moved, and
     // no other moves further than it takes and the space it is given at the side it came in, where there is some

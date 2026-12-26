@@ -89,7 +89,7 @@ groups, each a name and the code it holds, put a level there. You make them in t
   opened since stays open. An agent that brings other groups to your page takes a step too, so undo brings yours back.
 - **By the keys**: tab comes to the first block, the arrows go from block to block, space chooses one, and tab goes on to the bar.
 - **The picture keeps its size** with each step, and the block the step was about stays where you let go of it, or as near to that as fills
-  the window with the picture. **fit** shows all of it again.
+  the window with the picture. Once you press **fit**, each step shows the whole picture, until you zoom or move it.
 
 You can also write them, and your agent can bring them:
 
