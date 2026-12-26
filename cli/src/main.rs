@@ -282,8 +282,9 @@ enum Cmd {
         ///
         /// `{"groups": [{"name": "Runs", "holds": ["shop.orders", "shop.web.page"]}]}`. A group holds parts, packages, modules (`x$` is
         /// a module's own code), classes and functions, by the ids `--json` gives or by a name the outline prints, and groups written
-        /// inside it. It is a block of the outline, in the smallest block of the code that all of it stands in; its lines, its
-        /// interface, how open it is and the order are the code's. `--of Runs` shows what it holds. Nothing is written or kept.
+        /// inside it. It is a block of the outline, in the smallest block of the code that all of it stands in, or further out where
+        /// it names a block it stands outside of (`"outside": "shop"`); its lines, its interface, how open it is and the order are the
+        /// code's. `--of Runs` shows what it holds. Nothing is written or kept.
         #[arg(long, value_name = "FILE")]
         groups: Option<PathBuf>,
         /// Print the outline as JSON, every name with who uses it and how often.

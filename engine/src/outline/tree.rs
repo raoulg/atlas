@@ -80,6 +80,8 @@ impl Unknown {
 pub(crate) struct Groups {
     /// What each group holds, by the group's id.
     pub(super) holds: BTreeMap<String, Vec<String>>,
+    /// The block each group is said to stand outside, of those that are.
+    outside: BTreeMap<String, String>,
     /// What stands elsewhere than the code says, with where: what a group names in the group, and each group in the block it stands in
     /// (`Tree::place`). A group of several parts stands beside them, in none.
     moved: BTreeMap<String, String>,
@@ -142,6 +144,13 @@ impl Groups {
         if holds.is_empty() {
             self.empty.push(name.clone());
             return Ok(false);
+        }
+        if let Some(block) = &group.outside {
+            let found = find(block).map_err(|why| format!("The group `{name}` cannot stand outside `{block}`: {why}"))?;
+            match found.as_slice() {
+                [one] => drop(self.outside.insert(id.clone(), one.clone())),
+                _ => self.unknown.push(Unknown { id: block.clone(), group: name.clone(), several: found }),
+            }
         }
         self.holds.insert(id, holds.into_iter().collect());
         Ok(true)
@@ -321,13 +330,15 @@ impl<'g> Tree<'g> {
         }
     }
 
-    /// Puts `groups` in the tree, each in the smallest block that holds blocks and that all of its code stands in, as far as the group
-    /// it is written in reaches, and else in that group itself. Where the block stands in a group it is not written in, it stands beside
-    /// that group.
-    pub(super) fn place(&mut self, groups: Groups) {
+    /// Puts `groups` in the tree, each in the smallest block that holds blocks and that all of its code stands in, or in the next one out
+    /// of the block it is said to stand outside; as far as the group it is written in reaches, and else in that group itself. Where the
+    /// block stands in a group it is not written in, it stands beside that group. Outside a part it stands in none, where there are `several`.
+    pub(super) fn place(&mut self, groups: Groups, several: bool) {
         let above = |group: &String| -> Vec<String> {
             let ways: Vec<Vec<String>> = groups.code(group).iter().map(|code| self.written(code).split_off(1)).collect();
-            ways[0].iter().filter(|up| ways.iter().all(|way| way.contains(up))).cloned().collect()
+            let mut all: Vec<String> = ways[0].iter().filter(|up| ways.iter().all(|way| way.contains(up))).cloned().collect();
+            let beyond = groups.outside.get(group).and_then(|block| all.iter().position(|up| up == block)).map_or(0, |at| at + 1);
+            all.split_off(beyond.min(all.len() - usize::from(!several)))
         };
         let mut placed: Vec<(Vec<String>, String)> = groups.holds.keys().map(|group| (above(group), group.clone())).collect();
         // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it

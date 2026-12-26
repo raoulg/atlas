@@ -4019,10 +4019,10 @@ const outlineHome = ({blocks, frames}, id) => {
 // `regroup` gives the cut of the tree they make, and the outline is taken of that as it is of the code's own. The engine's outline of
 // a grouping, and its words on what it cannot place and on what it refuses, are the page's (`engine/tests/outlines.rs`)
 //
-// `holds`: what each group holds, by its id; `moved`: what stands elsewhere than the code says, with where; `unknown`: the names of no one
-// block; `empty`: the groups of nothing the program has; `refused`: why there are none. Once each stands in its place, `ways`: what a
+// `holds`: what each group holds, by its id; `outside`: the block it is said to stand outside, of those that are; `moved`: what stands
+// elsewhere than the code says, with where; `unknown`: the names of no one block; `empty`: the groups of nothing the program has; `refused`: why there are none. Once each stands in its place, `ways`: what a
 // thing stands in; `was`: the code groups name, by what holds it in the code; `gone`: the blocks and groups of which nothing is left
-const NO_GROUPS = {holds: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: new Map(), was: new Map(), gone: new Set()};
+const NO_GROUPS = {holds: new Map(), outside: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: new Map(), was: new Map(), gone: new Set()};
 let GROUPS = NO_GROUPS;
 const isGroup = id => groupName(id) !== null;
 // the cut as the engine hands it, of the code's own tree; none in a page of two readings, where a group is the code it names and no more
@@ -4106,19 +4106,22 @@ const onALine = text => text.trim().split(/\s+/).join(" ");
 // The groups of a view as they are read, each name on one line. `refused`, thrown: why they are none. What has not the form of groups is
 // refused as `Grouping::of` refuses it, in one sentence of the page's own: an address written by hand is the one way it comes here
 const readGroups = given => {
-  const FORM = "`groups` is a list of groups, each with a `name` and what it `holds`.";
+  const FORM = "`groups` is a list of groups, each with a `name`, what it `holds` and, where it stands further out than that, the block it stands `outside`.";
   const read = (g, within) => {
-    if (typeof g?.name !== "string" || !g.name.trim() || !Array.isArray(g.holds) || Object.keys(g).length > 2) throw {refused: FORM};
-    const name = onALine(g.name);
+    const {name: called, holds, outside, ...more} = g ?? {};
+    if (typeof called !== "string" || !called.trim() || !Array.isArray(holds) || (outside !== undefined && (typeof outside !== "string" || !outside.trim())) || Object.keys(more).length) throw {refused: FORM};
+    const name = onALine(called);
     if (name === LABEL.rest) throw {refused: `A group in ${within} has the name \`${name}\`, by which an outline says what stands around its blocks.`};
-    return {name, holds: g.holds.map(h => (typeof h === "string" ? onALine(h) : read(h, `the group \`${name}\``)))};
+    return {name, holds: holds.map(h => (typeof h === "string" ? onALine(h) : read(h, `the group \`${name}\``))), ...(outside ? {outside: onALine(outside)} : {})};
   };
   if (!Array.isArray(given)) throw {refused: FORM};
   return given.map(g => read(g, "`groups`"));
 };
 // what each of the groups `given` holds (`Groups::of`)
 const groupsOf = given => {
-  const T = {...NO_GROUPS, holds: new Map(), moved: new Map(), ways: new Map(), unknown: [], empty: []}, seen = new Map();
+  const T = {...NO_GROUPS, holds: new Map(), outside: new Map(), moved: new Map(), ways: new Map(), unknown: [], empty: []}, seen = new Map();
+  // what the name `name` in the group `group` is of, `can` saying what it does there
+  const named = (name, group, can) => { try { return idsOf(name); } catch (e) { throw e.refused ? {refused: `The group \`${group}\` cannot ${can} \`${name}\`: ${e.refused}`} : e; } };
   const saidOf = g => g.holds.map(h => (typeof h === "string" ? `\`${h}\`` : `the group \`${h.name}\``)).join(", ");
   const fill = group => {
     const {name} = group, id = GROUP + name, other = seen.get(name), own = new Set();
@@ -4126,14 +4129,15 @@ const groupsOf = given => {
     seen.set(name, group);
     for (const held of group.holds) {
       if (typeof held !== "string") { if (fill(held)) own.add(GROUP + held.name); continue; }
-      let found;
-      try { found = idsOf(held); } catch (e) { throw e.refused ? {refused: `The group \`${name}\` cannot hold \`${held}\`: ${e.refused}`} : e; }
+      const found = named(held, name, "hold");
       if (found.length !== 1) { T.unknown.push({id: held, group: name, several: found}); continue; }
       const at = T.moved.get(found[0]);
       if (at && at !== id) throw {refused: `\`${found[0]}\` stands in two groups, \`${bareId(at)}\` and \`${name}\`. A piece of the code stands in one.`};
       T.moved.set(found[0], id);
       own.add(found[0]);
     }
+    const out = own.size && group.outside ? named(group.outside, name, "stand outside") : null;
+    if (out?.length === 1) T.outside.set(id, out[0]); else if (out) T.unknown.push({id: group.outside, group: name, several: out});
     if (own.size) T.holds.set(id, [...own].sort(byText)); else T.empty.push(name);
     return own.size > 0;
   };
@@ -4143,16 +4147,16 @@ const groupsOf = given => {
   if (!T.holds.size) throw {refused: `Nothing is left of the grouping, which is to hold blocks, classes and functions of the program. ${T.unknown.map(unknownSaid).join(" ") || "It names none."}`};
   return T;
 };
-// The groups `given`, each in its place: in the smallest block that holds blocks and that all of its code stands in, as far as the group
-// it is written in reaches, and else in that group itself; and where the block stands in a group it is not written in, beside that
-// group (`Tree::place`). Those that are refused are none, with why
+// The groups `given`, each in its place: in the smallest block that holds blocks and that all of its code stands in, or in the next one out of
+// the block it is said to stand outside; as far as the group it is written in reaches, and else in that group itself; and where the block
+// stands in a group it is not written in, beside that group (`Tree::place`). Those that are refused are none, with why
 const placed = given => {
   if (!given) return NO_GROUPS;
   let T;
   try { T = groupsOf(readGroups(given)); } catch (e) { if (!e.refused) throw e; return {...NO_GROUPS, refused: e.refused}; }
   if (!CUT) return T;
   const {holds, moved} = T, codes = [...moved.keys()].sort(byText), was = new Map();
-  const above = id => { const [first, ...ways] = codeNamed(id, holds).map(code => codeWay(code).slice(1)); return first.filter(up => ways.every(way => way.includes(up))); };
+  const above = id => { const all = rowAround(id, holds); return all.slice(Math.min(all.indexOf(T.outside.get(id)) + 1, all.length - (PART_AROUND.size ? 0 : 1))); };
   // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it
   for (const [id, up] of [...holds.keys()].sort(byText).map(id => [id, above(id)]).sort((a, b) => a[1].length - b[1].length)) {
     const around = [...holds].find(([, held]) => held.includes(id))?.[0], way = up.length ? wayOf(up[0], moved) : [];
@@ -4162,6 +4166,8 @@ const placed = given => {
   for (const code of codes) for (const up of codeWay(code).slice(1)) under(was, up, code);
   return {...T, was};
 };
+// what of the code all that a group names stands in, the innermost first: the places it can have
+const rowAround = (id, holds) => { const [first, ...ways] = codeNamed(id, holds).map(code => codeWay(code).slice(1)); return first.filter(up => ways.every(way => way.includes(up))); };
 // the code a group and the groups in it name; an id of the code is itself
 const codeNamed = (id, holds = GROUPS.holds) => (holds.get(id) || [id]).flatMap(held => (held === id ? [id] : codeNamed(held, holds)));
 // What groups took from the block `id`, each with where it is now: the outermost group around it that does not hold the block as well,
@@ -4207,13 +4213,15 @@ const regroup = given => {
     }
     for (const id of groups) cut.inside[id] = level(id, holds.get(id).filter(held => !isGroup(held)));
     cut.top = level(PART_AROUND.size ? "" : partAround(""), CODE.top);
-    cut.parts = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
+    // a part around one group and nothing else is not that group, and goes by its own id (`Hierarchy::part`)
+    const inPart = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
+    cut.parts = Object.fromEntries(Object.entries(inPart).map(([part, held]) => [part, held.length === 1 && isGroup(held[0]) ? [part] : held]));
     cut.known = new Set([...cut.top, ...Object.keys(cut.inside), ...Object.values(cut.inside).flat()]);
     // the blocks groups took something from, those of them in which something is left that does something, and whether nothing at all is left
     // in one, no block either that they took nothing from (`Hierarchy::is_emptied`)
     const lack = new Set([...was.keys(), ...moved.keys()].filter(id => !isGroup(id) && takenFrom(id).length)), left = [p => !p.test && !p.idle, p => p.idle !== "always"].map(does => new Set(CUT.pieces.filter(does).flatMap(p => standsAt(p.id)).filter(id => lack.has(id))));
     const emptied = (id, tests) => lack.has(id) && !left[+tests].has(id) && !cut.inside[id]?.some(k => k !== id && counts(k, tests));
-    const counts = (id, tests) => { const held = holds.get(id) || cut.parts[id]; return held ? held.some(id => counts(id, tests)) : !emptied(id, tests) && countsIn(id, tests); };
+    const counts = (id, tests) => { const held = holds.get(id) || inPart[id]; return held ? held.some(id => counts(id, tests)) : !emptied(id, tests) && countsIn(id, tests); };
     const other = new Set([...groups, ...lack, ...Object.keys(cut.parts)]), those = (code, is) => new Set([...[...code].filter(id => !other.has(id)), ...[...other].filter(is)]);
     cut.bare = those(CODE.bare, id => !counts(id, true));
     cut.tests = those(CODE.tests, id => counts(id, true) && !counts(id, false));

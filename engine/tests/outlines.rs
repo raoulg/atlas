@@ -1093,11 +1093,13 @@ enum Said {
 }
 
 /// A grouping as it is drawn on a program: what is named, anywhere or inside something named before it, how, and in which group; which
-/// group is written in which; and whether one goes by the name of a block of the program.
+/// group is written in which; which stands outside a block that is around something it names, or outside one of any kind, or of none; and
+/// whether one goes by the name of a block of the program.
 #[derive(Clone, Debug)]
 struct Drawn {
     names: Vec<(Index, Option<Index>, Said, usize)>,
     within: Vec<Option<Index>>,
+    outside: Vec<Option<(u32, Index)>>,
     called: Option<Index>,
 }
 
@@ -1106,7 +1108,13 @@ fn grouping((ends, others): (u32, u32)) -> impl Strategy<Value = Drawn> {
     let said = prop_oneof![6 => Just(Said::Id), ends => any::<Index>().prop_map(Said::End), others => any::<Index>().prop_map(Said::Other)];
     let names = prop::collection::vec((any::<Index>(), prop::option::of(any::<Index>()), said, 0..NAMES.len()), 1..9);
     let within = prop::collection::vec(prop::option::of(any::<Index>()), NAMES.len());
-    (names, within, prop::option::of(any::<Index>())).prop_map(|(names, within, called)| Drawn { names, within, called })
+    let outside = prop::collection::vec(prop::option::weighted(0.3, (0..10u32, any::<Index>())), NAMES.len());
+    (names, within, outside, prop::option::of(any::<Index>())).prop_map(|(names, within, outside, called)| Drawn {
+        names,
+        within,
+        outside,
+        called,
+    })
 }
 
 /// The ids an outline of a program gives, at any level.
@@ -1144,7 +1152,23 @@ impl Drawn {
             Some(at) if i == 0 => at.get(&ids).trim_start_matches("part:").trim_end_matches('$').to_string(),
             _ => NAMES[i].to_string(),
         };
-        let mut made: Vec<Value> = holds.into_iter().enumerate().map(|(i, holds)| json!({"name": name(i), "holds": holds})).collect();
+        // what an id stands in by its own words, and the parts
+        let around = |holds: &[Value]| -> Vec<String> {
+            let id = holds.first().and_then(Value::as_str).unwrap_or_default();
+            let ups = id.match_indices(['.', '$']).map(|(i, _)| id[..i].to_string());
+            ups.chain(g.parts.iter().map(|p| format!("part:{}", p.id))).collect()
+        };
+        let mut made: Vec<Value> = (holds.into_iter().enumerate())
+            .map(|(i, holds)| {
+                let mut group = json!({"name": name(i), "holds": holds});
+                let blocks = |kind: &u32| if *kind < 8 { around(group["holds"].as_array().expect("a list")) } else { others.clone() };
+                let out = self.outside[i].as_ref().map(|(kind, at)| (blocks(kind), at)).filter(|(of, _)| !of.is_empty());
+                if let Some(out) = out.map(|(of, at)| json!(at.get(&of))) {
+                    group["outside"] = out;
+                }
+                group
+            })
+            .collect();
         // a group is written in one drawn before it, so none in itself
         for i in (1..made.len()).rev() {
             if let Some(at) = self.within[i].map(|at| at.index(i)) {
@@ -1188,7 +1212,7 @@ fn with(view: &Value, groups: &Value) -> Value {
 
 /// What has not the form of groups, as an address written by hand may have it: no list, a group with no name, with no list of what it holds
 /// or with a member no group has, and in one what is no id and no group.
-fn malformed(id: &str) -> [Value; 7] {
+fn malformed(id: &str) -> [Value; 9] {
     [
         json!({"name": "Runs", "holds": [id]}),
         json!([id]),
@@ -1197,6 +1221,8 @@ fn malformed(id: &str) -> [Value; 7] {
         json!([{"name": "Runs", "holds": id}]),
         json!([{"name": "Runs", "holds": [id], "why": "they run"}]),
         json!([{"name": "Runs", "holds": [id, 3]}]),
+        json!([{"name": "Runs", "holds": [id], "outside": 3}]),
+        json!([{"name": "Runs", "holds": [id], "outside": " "}]),
     ]
 }
 

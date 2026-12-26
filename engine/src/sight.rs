@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&outline.parse::<Sight>().unwrap()).unwrap(), outline, "an outline says so");
         let beside = r#"{"outline":true,"focus":["a","b.c"],"beside":true,"tests":true}"#;
         assert_eq!(serde_json::to_string(&beside.parse::<Sight>().unwrap()).unwrap(), beside, "blocks beside one another say so");
-        let groups = r#"{"outline":true,"focus":["group:Runs"],"groups":[{"name":"Runs","holds":["a",{"name":"In","holds":["b.c"]}]}]}"#;
+        let groups = r#"{"outline":true,"focus":["group:Runs"],"groups":[{"name":"Runs","holds":["a",{"name":"In","holds":["b.c"],"outside":"b"}]}]}"#;
         assert_eq!(serde_json::to_string(&groups.parse::<Sight>().unwrap()).unwrap(), groups, "groups stand as they are given");
         let none = r#"{"outline":true,"groups":[]}"#.parse::<Sight>().unwrap();
         assert_eq!(none, r#"{"outline":true}"#.parse().unwrap(), "an empty grouping is none");

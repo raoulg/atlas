@@ -31,6 +31,9 @@ impl<'de> Deserialize<'de> for Grouping {
 pub struct Group {
     pub name: String,
     pub holds: Vec<Held>,
+    /// A block around what it holds that it does not stand in: it stands further out, in what that block stands in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside: Option<String>,
 }
 
 /// What a group holds: a piece of the program, by its id or by the name an outline prints of it, or a group written inside it.
@@ -86,8 +89,10 @@ impl Group {
         if name == REST {
             return Err(format!("A group in {within} has the name `{REST}`, by which an outline says what stands around its blocks."));
         }
-        if let Some(other) = members.keys().find(|k| !["name", "holds"].contains(&k.as_str())) {
-            return Err(format!("The group `{name}` has a member `{other}`. A group has a `name` and what it `holds`."));
+        if let Some(other) = members.keys().find(|k| !["name", "holds", "outside"].contains(&k.as_str())) {
+            return Err(format!(
+                "The group `{name}` has a member `{other}`. A group has a `name`, what it `holds` and, where it stands further out than that, the block it stands `outside`."
+            ));
         }
         let held = |h: &Value| match h {
             Value::String(id) => Ok(Held::Code(on_a_line(id))),
@@ -97,7 +102,12 @@ impl Group {
         let holds = members.get("holds").and_then(Value::as_array);
         let holds = holds.ok_or_else(|| format!("The group `{name}` has no list `holds`: the ids of what stands in it."))?;
         let holds = holds.iter().map(held).collect::<Result<_, _>>()?;
-        Ok(Group { name, holds })
+        let outside = match members.get("outside") {
+            None => None,
+            Some(Value::String(id)) if !id.trim().is_empty() => Some(on_a_line(id)),
+            Some(other) => return Err(format!("The group `{name}` stands `outside` {other}, which is the id of no block.")),
+        };
+        Ok(Group { name, holds, outside })
     }
 
     /// What it holds, as it is written, for a message.

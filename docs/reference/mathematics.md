@@ -2110,6 +2110,17 @@ opened block stands the picture it had closed (Refinement keeps what it does not
 cannot appear outside that package. A group of pieces of two packages stands where those two stand beside one another, and each of
 the two is then without what the group took.
 
+*Further out.* Someone may mean a group to stand further out than that: a new package, made of modules of one. The blocks that hold all of a
+group's code stand in one another, so there is one row of places a group can have, from the smallest of these blocks out to the program, and
+to say where it stands is to pick one of them. The member `outside` does: it names a block of the row, and the group stands in the smallest one
+outside that, the next in the row. Named is the block it leaves, not the one it comes to stand in. Each place but the first has a block right inside it, so all of them can be said, the program
+itself too, which has no name where it has several parts. And it goes on holding while the code and the group change: a group that comes to
+hold something of another package stands outside that block already, and the member adds nothing. Nor does one that names a block that is not
+around the group. A package the picture passes through is a block of no level (Outline), so in it and just outside it a group is drawn alike, but for the picture of
+that package itself. Outside the outermost, a group stands in no part, beside the parts; a program of one part is that part, and outside it is no place. A group
+written in another stands as far out as that one reaches, and in that group itself at the last. All else follows as it did: the group stands
+strictly above each thing it names, and outside the block it stands in the picture is what it was.
+
 In another group a group stands only where it is written in it. Someone may put `measure` in one group and one of its modules in
 another, to ask what follows when that module stands elsewhere than the rest. The smallest block that holds the module is `measure`,
 which stands in the first group; so the second stands beside the first, and where that stands in a third, beside the third, and so
@@ -2119,7 +2130,7 @@ one. Where the group around it does not reach that block, it stands in that grou
 
 *It is a tree.* From a piece the way goes up: from what a group names to the group, from a group to where it stands, and from
 everything else to where the code puts it. The block all of a group stands in is, in the code's tree, strictly above each thing it
-names, and to stand beside another group is to stand higher still. So where the way has passed a group it goes on higher in the code
+names, and to stand further out or beside another group is to stand higher still. So where the way has passed a group it goes on higher in the code
 than it left it, and it ends at the program. No grouping runs in circles, whatever it names, and none has to be refused for it.
 
 *What a group can name.* An id the outline gives: a part, a package, a package's or a module's own code, a module, a class or a
@@ -2169,8 +2180,8 @@ block it stands in; one of test code alone, which stands outside the outline of 
 whose code other groups hold, as empty. So no group goes unsaid, and nobody takes a grouping for one that was not read.
 
 *The laws.* A group for each block of a level gives that level. Groups of groups, closed, are the quotient by the outer groups,
-since quotients compose. An opened group shows between its blocks the uses they have without it. Outside a block that holds all of a
-group's code nothing changes by the group, but that the block opens where it held no blocks. In a program of several parts the rest
+since quotients compose. An opened group shows between its blocks the uses they have without it. Outside a block that a
+group stands in nothing changes by the group, but that the block opens where it held no blocks. In a program of several parts the rest
 is told by what stands in each part, so a group that stands in a part is one of the blocks the rest is named by.
 
 And what Atlas says of a proposal holds of the code that carries it out: a program with a function grouped into another module, and
@@ -2416,7 +2427,7 @@ A block goes as it stands in the picture. What groups took from it stays where i
 stands in another only where it is written in it, so it is written where the block goes. Two blocks of which one holds the other are two
 blocks of the group, as they are where they stand beside one another.
 
-Outside a block that holds all of a group's code nothing changes by the group (Grouping). So a new group is written in the innermost group
+Outside a block that a group stands in nothing changes by the group (Grouping). So a new group is written in the innermost group
 that all its blocks stand in, and what comes out of a group stands in what holds that group: where the code has it, as far as that stands
 there, and else named by it. Blocks that are put in a group which is then taken apart stand as they stood. A group of which the last block
 came out is none, as a block of which nothing is left is none.
@@ -2456,7 +2467,7 @@ they are asked for, a column is as wide as a card and its lanes, the page stands
 way only from the block they leave or to the block they end in. Of groups (`regroup`, `Sight::groups`): for groupings drawn at random
 the page reads what the engine reads and refuses what it refuses, in its words, and at every place, closed and opened, its outline is
 the engine's; a view and its address have the groups; a group is marked, and no line that ends at one warns; and outside a block that
-holds all of a group's code the picture is what it was, the same boxes in the same places. Of steps (`asOneGroup`, `intoGroup`, `outOfGroups`,
+a group stands in the picture is what it was, the same boxes in the same places. Of steps (`asOneGroup`, `intoGroup`, `outOfGroups`,
 `takenApart`, `calledNow` and `droppedOn` in `viewer/plan.js`; `followStep`, `turnStep`): of steps drawn one after another, that a step and its
 undo give back the view and what was opened since; that a piece stands in the groups the step puts it in, with those of the block it went in, and any other piece where
 it stood; that a gesture and its button are one step; that the picture has what a step was about, or its words say where that is; and that

@@ -182,9 +182,10 @@ fn tools() -> Value {
             "inputSchema": { "type": "object", "properties": {
                 "path": path,
                 "of": { "type": "string", "description": "The blocks inside this one, by its name, its id or its folder; the rest of the program is one block around them. Default: the blocks the path holds. The name of a group shows what it holds." },
-                "groups": { "type": "array", "description": "A grouping: each group a `name` and what it `holds`, e.g. `[{\"name\": \"Runs\", \"holds\": [\"shop.orders\", \"shop.web.page\"]}]`. It holds parts, packages, modules (`x$` is a module's own code), classes and functions, by the ids `json` gives or by a name the outline prints, and groups written inside it; to move a piece is to name it in another group. A group is a block of the outline, in the smallest block of the code that all of it stands in, and what no group names stands as itself. Nothing is written or kept: give it again to ask more of it.", "items": { "type": "object", "properties": {
+                "groups": { "type": "array", "description": "A grouping: each group a `name` and what it `holds`, e.g. `[{\"name\": \"Runs\", \"holds\": [\"shop.orders\", \"shop.web.page\"]}]`. It holds parts, packages, modules (`x$` is a module's own code), classes and functions, by the ids `json` gives or by a name the outline prints, and groups written inside it; to move a piece is to name it in another group. A group is a block of the outline, in the smallest block of the code that all of it stands in, or further out, in what the block it stands `outside` of stands in (`\"outside\": \"shop\"`, a new package made of modules of `shop`), and what no group names stands as itself. Nothing is written or kept: give it again to ask more of it.", "items": { "type": "object", "properties": {
                     "name": { "type": "string" },
                     "holds": { "type": "array", "items": { "type": ["string", "object"] } },
+                    "outside": { "type": "string" },
                 }, "required": ["name", "holds"] } },
                 "as": { "type": "string", "enum": ["text", "json", "mermaid"], "description": "Default: text. `json` holds every name with who uses it and how often." },
             } },
