@@ -187,12 +187,17 @@ impl GraphBuilder {
 
     /// The import `import` by the module `src`, as a line to where what it names is written (`follow`); the first import of a
     /// name is the one kept. Where the module does no more than give it to others (`gives`), it hands it on, but for what has
-    /// that address already: `from . import views` names the module `views` by its own.
+    /// that address already: `from . import views` names the module `views` by its own. And a definition of its own that it only names
+    /// anew is no import: a module written in place is the module around it (`mod imp { .. } pub use imp::Exec;`).
     pub fn add_import(&mut self, src: &str, import: &Import, gives: bool, handed: &Binds) {
         let Some((at, names)) = self.start(&import.path) else { return };
         let (dst, value) = self.follow(at, names, HashSet::new(), handed);
         let address = value.as_ref().map_or(dst.clone(), |value| format!("{dst}.{value}"));
-        let hands_on = gives && import.given.as_ref().is_some_and(|given| format!("{src}.{given}") != address);
+        let has = import.given.as_ref().is_some_and(|given| format!("{src}.{given}") == address);
+        if has && self.nodes.get(&dst).is_some_and(|n| n.kind != NodeKind::Module) {
+            return;
+        }
+        let hands_on = gives && import.given.is_some() && !has;
         self.add(src, &dst, EdgeKind::Imports, value, vec![], Some((import.line, hands_on)));
     }
 
@@ -204,7 +209,7 @@ impl GraphBuilder {
         // what a module reads again ends where it did
         let mut ends: HashMap<(Option<String>, &[&str]), Option<(String, Option<String>)>> = HashMap::new();
         for read in &names.reads {
-            let from = read.taken.clone().or_else(|| bound(m, read.path[0], read.path.len() > 1));
+            let from = read.taken.clone().or_else(|| bound(m, read.path[0], read.path.get(1).copied()));
             let end = ends.entry((from, &read.path)).or_insert_with_key(|(from, path)| {
                 let said = |names: &[&str]| names.iter().rev().map(|name| name.to_string()).collect::<Vec<_>>();
                 match from {
@@ -246,17 +251,31 @@ impl GraphBuilder {
     /// it is, or, for a name the graph holds no piece of (a constant, an alias), the module that writes it and the name. Of each name the
     /// module it is asked in says first what it binds the name to (`handed`): a name a module hands on is one name with the one it hands
     /// on, so it is followed to where that is written, through however many hand it on. Only a name it binds to nothing is the piece that
-    /// has that path (`shop.core.settings`, where the package hands on `settings` of the module `settings`). A name bound to a library's
-    /// ends at the module that binds it, and a path into a definition (a variant, a member) names the definition. `asked` are the names
-    /// that are not asked again.
+    /// has that path (`shop.core.settings`, where the package hands on `settings` of the module `settings`). A folder that no file stands
+    /// for is no piece and binds nothing, so the path goes on to the first piece below it. A name bound to a library's ends at the module
+    /// that binds it, and a path into a definition (a variant, a member) names the definition. `asked` are the names that are not asked
+    /// again.
     fn follow(&self, mut at: String, mut names: Vec<String>, mut asked: HashSet<String>, handed: &Binds) -> (String, Option<String>) {
         while let Some(name) = names.pop() {
-            let piece = format!("{at}.{name}");
-            let bound = if asked.contains(&piece) { None } else { handed(&at, &name, !names.is_empty()) };
+            let mut piece = format!("{at}.{name}");
+            let bound = if asked.contains(&piece) { None } else { handed(&at, &name, names.last().map(String::as_str)) };
+            if bound.is_none() && !self.nodes.contains_key(&piece) {
+                let below = names.iter().rev().scan(piece.clone(), |path, name| {
+                    *path = format!("{path}.{name}");
+                    Some(path.clone())
+                });
+                if let Some((further, first)) = below.enumerate().find(|(_, path)| self.nodes.contains_key(path)) {
+                    names.truncate(names.len() - further - 1);
+                    piece = first;
+                }
+            }
             match (bound, self.nodes.get(&piece)) {
                 (Some(target), _) => {
                     let Some((module, first)) = self.start(&target) else { return (at, Some(name)) };
-                    asked.insert(piece);
+                    // a name for the module it is asked in only takes the path a step on
+                    if module != at || !first.is_empty() {
+                        asked.insert(piece);
+                    }
                     at = module;
                     names.extend(first);
                 }
@@ -1437,9 +1456,9 @@ fn settle_reads(nodes: &IndexMap<String, Node>, edges: &mut Vec<Edge>) {
     edges.retain(|_| counts.next().unwrap_or_default());
 }
 
-/// What a module, by its id, binds a name to: the path of what it names, as an import writes it, a library's among them. The third says
-/// whether the path goes on below the name.
-pub type Binds<'a> = dyn Fn(&str, &str, bool) -> Option<String> + 'a;
+/// What a module, by its id, binds a name to: the path of what it names, as an import writes it, a library's among them. The third is the
+/// name that follows in the path, where it goes on.
+pub type Binds<'a> = dyn Fn(&str, &str, Option<&str>) -> Option<String> + 'a;
 
 /// An import as a module writes it.
 pub struct Import {

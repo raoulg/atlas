@@ -354,7 +354,7 @@ fn add_imports(store: &mut GraphBuilder, own: &Own, written: &Written, names: &H
 fn add_reads(store: &mut GraphBuilder, written: &Written, names: &HashMap<&str, (Names, Vec<String>)>) {
     let writes = |module: &str, name: &str| names.get(module).is_some_and(|(n, _)| n.own.contains(name));
     // a library's name that the module writes too, where the import fails or on another version, is what the module writes there
-    let handed = |module: &str, name: &str, _: bool| {
+    let handed = |module: &str, name: &str, _: Option<&str>| {
         let library = |t: &String| !std::iter::successors(Some(t.as_str()), |t| Some(t.rsplit_once('.')?.0)).any(|t| names.contains_key(t));
         written.handed(module, name).filter(|t| !(writes(module, name) && library(t)))
     };

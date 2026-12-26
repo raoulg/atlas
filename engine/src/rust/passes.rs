@@ -11,8 +11,8 @@ use tree_sitter::Node as TsNode;
 use super::body::{link_calls, OWN};
 use super::globals;
 use super::module::{
-    attrs_of, constructs, def_node, doc_of, fn_name, from_file, in_place, items, path_parts, path_to_id, resolve, signature, takes_self,
-    type_names, visible, Module,
+    attrs_of, constructs, def_node, doc_of, fn_name, from_file, in_place, items, path_parts, path_to_id, placed, resolve, signature,
+    takes_self, type_names, visible, Module,
 };
 use super::names::names_of;
 use super::paths::{Eval, Evaluated};
@@ -334,6 +334,8 @@ struct Written<'m> {
     modules: &'m IndexMap<String, Module>,
     /// The names each module defines, a constant, an alias and a macro among them.
     defined: HashMap<&'m str, HashSet<&'m str>>,
+    /// The modules written in place in each, by their names.
+    placed: HashMap<&'m str, HashSet<&'m str>>,
 }
 
 impl<'m> Written<'m> {
@@ -344,7 +346,16 @@ impl<'m> Written<'m> {
             let names = values.filter_map(|i| i.child_by_field_name("name")).map(|name| text(name, &m.src));
             names.chain(m.symbols.keys().map(String::as_str)).collect()
         };
-        Written { modules, defined: modules.values().filter(|m| !m.library).map(|m| (m.id.as_str(), defined(m))).collect() }
+        let named = |m: &'m Module| {
+            let names = placed(m.tree.root_node()).into_iter().filter_map(|(i, _)| i.child_by_field_name("name"));
+            names.map(|name| text(name, &m.src)).collect()
+        };
+        let project = || modules.values().filter(|m| !m.library);
+        Written {
+            modules,
+            defined: project().map(|m| (m.id.as_str(), defined(m))).collect(),
+            placed: project().map(|m| (m.id.as_str(), named(m))).collect(),
+        }
     }
 
     fn globs(&self, module: &str) -> &'m [String] {
@@ -366,20 +377,26 @@ impl<'m> Written<'m> {
     }
 
     /// What the `use`s at the level of `module` bind `name` to: by itself, or where the module writes none of that name by a glob. A name
-    /// the path goes on below (`further`) is the module of that name before a function that has it too (`mod price; use price::price;`).
-    fn bound(&self, module: &str, name: &str, further: bool) -> Option<String> {
+    /// the path goes on below (`next`) is the module of that name before a function that has it too (`mod price; use price::price;`). A
+    /// module written in place is the module around it, which holds what is written in it, but for a module in a file of its own.
+    fn bound(&self, module: &str, name: &str, next: Option<&str>) -> Option<String> {
         let own = self.modules.get(module)?.taken.first()?;
-        if further && self.modules.contains_key(&format!("{module}.{name}")) {
+        let below = format!("{module}.{name}");
+        if next.is_some_and(|next| self.modules.contains_key(&below) || self.modules.contains_key(&format!("{below}.{next}"))) {
             return None;
+        }
+        let in_place = self.placed.get(module).is_some_and(|names| names.contains(name));
+        if in_place && (next.is_some() || !self.defines(module, name)) {
+            return Some(format!("{module}.*"));
         }
         own.names.get(name).cloned().or_else(|| if self.defines(module, name) { None } else { self.globbed(own, name) })
     }
 
     /// What `module` hands on by `name`: what it binds the name to, else what a `use` further in does: the graph keeps what a module
     /// written in place holds in the module around it.
-    fn handed(&self, module: &str, name: &str, further: bool) -> Option<String> {
+    fn handed(&self, module: &str, name: &str, next: Option<&str>) -> Option<String> {
         let within = || self.modules.get(module)?.taken.iter().skip(1).find_map(|t| t.names.get(name)).cloned();
-        self.bound(module, name, further).or_else(|| if self.defines(module, name) { None } else { within() })
+        self.bound(module, name, next).or_else(|| if self.defines(module, name) { None } else { within() })
     }
 }
 
@@ -430,7 +447,7 @@ fn add_uses(store: &mut GraphBuilder, written: &Written, names: &Reading) {
                     && import.brings(name, &|w| written.has(w, name), &|w| written.globs(w))
             };
             let gives = import.given.is_some() && !read.iter().any(|n| brings(n));
-            store.add_import(&m.id, import, gives, &|module, name, further| written.handed(module, name, further));
+            store.add_import(&m.id, import, gives, &|module, name, next| written.handed(module, name, next));
         }
     }
 }
@@ -441,8 +458,10 @@ fn add_reads(store: &mut GraphBuilder, written: &Written, names: &Reading, crate
     for m in written.modules.values() {
         let Some((read, _)) = names.get(m.id.as_str()) else { continue };
         let a_crate = |name: &str| crate_ids.get(name).filter(|_| !read.0.own.contains(name)).map(|id| format!("{id}.*"));
-        let bound = |module: &str, name: &str, further| written.bound(module, name, further).or_else(|| a_crate(name).filter(|_| further));
-        store.add_reads(&m.id, read, &bound, &|module, name, further| written.handed(module, name, further));
+        let bound = |module: &str, name: &str, next: Option<&str>| {
+            written.bound(module, name, next).or_else(|| a_crate(name).filter(|_| next.is_some()))
+        };
+        store.add_reads(&m.id, read, &bound, &|module, name, next| written.handed(module, name, next));
     }
 }
 

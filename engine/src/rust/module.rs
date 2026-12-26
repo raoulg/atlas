@@ -353,16 +353,21 @@ pub(super) fn fn_name(f: TsNode, src: &[u8]) -> String {
     f.child_by_field_name("name").map(|n| text(n, src)).unwrap_or("").to_string()
 }
 
-/// The modules of a file written in place in it (`mod tests { .. }`), one in another among them: where the body of each stands.
-pub(super) fn in_place(root: TsNode) -> Vec<Range> {
+/// The modules of a file written in place in it (`mod tests { .. }`), one in another among them: each with where its body stands.
+pub(super) fn placed(root: TsNode) -> Vec<(TsNode, Range)> {
     let (mut out, mut todo) = (vec![], named_children(root));
     while let Some(i) = todo.pop() {
         if let Some(body) = i.child_by_field_name("body").filter(|_| i.kind() == "mod_item") {
-            out.push((body.start_byte(), body.end_byte()));
+            out.push((i, (body.start_byte(), body.end_byte())));
             todo.extend(named_children(body));
         }
     }
     out
+}
+
+/// Where the bodies of the modules written in place in a file stand (`placed`).
+pub(super) fn in_place(root: TsNode) -> Vec<Range> {
+    placed(root).into_iter().map(|(_, body)| body).collect()
 }
 
 /// The path `path`, written at `at`, as the module that is the file writes it: `super` in a module written in place there (`placed`) is

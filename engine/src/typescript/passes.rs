@@ -1255,8 +1255,8 @@ fn add_reads(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
     let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
     let names: HashMap<&str, (Names, Vec<String>)> = project.map(|m| (m.id.as_str(), names_of(m, store))).collect();
     let writes = |module: &str, name: &str| names.get(module).is_some_and(|(n, _)| n.own.contains(name));
-    let bound = |module: &str, name: &str, _: bool| at_the_top(&modules.get(module)?.taken, name).cloned();
-    let handed = |module: &str, name: &str, _: bool| {
+    let bound = |module: &str, name: &str, _: Option<&str>| at_the_top(&modules.get(module)?.taken, name).cloned();
+    let handed = |module: &str, name: &str, _: Option<&str>| {
         let m = modules.get(module)?;
         let default = m.default.as_ref().filter(|_| name == "default").map(|b| match b {
             Bound::Own(target) => target.clone(),
@@ -1266,7 +1266,7 @@ fn add_reads(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
         let gives = |w: &Module| w.given.contains_key(name) || w.exported.iter().any(|e| e == name);
         let has = |w: &str| writes(w, name) || modules.get(w).is_some_and(gives);
         let starred = || brought(&m.wildcards, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards)).map(|w| format!("{w}.{name}"));
-        let given = default.or_else(|| m.given.get(name).cloned()).or_else(|| bound(module, name, false));
+        let given = default.or_else(|| m.given.get(name).cloned()).or_else(|| bound(module, name, None));
         given.or_else(|| if writes(module, name) { None } else { starred() })
     };
     for m in modules.values() {

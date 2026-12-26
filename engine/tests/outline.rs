@@ -850,6 +850,81 @@ fn a_name_is_what_its_module_binds_before_a_piece_of_that_path() {
     }
 }
 
+/// A path goes on through what only holds modules and has no code of its own: a folder is one whether an empty file stands for it or none
+/// does, and a module written in place is, as the graph has it, the module around it. So the code uses what it did, by whatever path.
+#[test]
+fn a_path_goes_on_through_what_has_no_code_of_its_own() {
+    let uses = |files: &[(&str, &str)]| {
+        let mut uses: Vec<_> = written(files)
+            .dependences(true)
+            .into_iter()
+            .map(|u| (u.src.to_string(), u.dst.to_string(), u.via.unwrap_or_default().to_string()))
+            .collect();
+        uses.sort();
+        uses
+    };
+    let of = |said: &[(&str, &str, &str)]| {
+        let mut said: Vec<_> = said.iter().map(|(by, of, name)| (by.to_string(), of.to_string(), name.to_string())).collect();
+        said.sort();
+        said
+    };
+    let manifest = ("pyproject.toml", "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n");
+    let limits = "LIMIT = 3\n\n\ndef key(x):\n    return x\n";
+    for work in [
+        "from pack.core.deep import limits\n\n\ndef f():\n    return limits.LIMIT\n\n\ndef g():\n    return [limits.key]\n",
+        "from .core.deep import limits\n\n\ndef f():\n    return limits.LIMIT\n\n\ndef g():\n    return [limits.key]\n",
+        "import pack.core.deep.limits\n\n\ndef f():\n    return pack.core.deep.limits.LIMIT\n\n\ndef g():\n    return [pack.core.deep.limits.key]\n",
+        "import pack.core.deep.limits as by\n\n\ndef f():\n    return by.LIMIT\n\n\ndef g():\n    return [by.key]\n",
+        "def f():\n    from pack.core.deep import limits\n    return limits.LIMIT\n\n\ndef g():\n    from pack.core.deep.limits import key\n    return [key]\n",
+    ] {
+        let said = of(&[("pack.work.f", "pack.core.deep.limits", "LIMIT"), ("pack.work.g", "pack.core.deep.limits.key", "")]);
+        let files = [manifest, ("pack/__init__.py", ""), ("pack/core/deep/limits.py", limits), ("pack/work.py", work)];
+        for stand in [&[][..], &["pack/core/__init__.py"], &["pack/core/deep/__init__.py"], &["pack/core/__init__.py", "pack/core/deep/__init__.py"]] {
+            let files: Vec<_> = files.into_iter().chain(stand.iter().map(|file| (*file, ""))).collect();
+            assert_eq!(uses(&files), said, "{stand:?}: {work}");
+        }
+    }
+
+    let manifest = ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    let code = "pub const LIMIT: i32 = 3;\n\npub trait Key {\n    fn by(&self) -> i32;\n}\n";
+    for work in [
+        "use crate::core::limits;\n\npub fn f() -> i32 {\n    limits::LIMIT\n}\n\npub fn g<K: limits::Key>(k: K) -> K {\n    k\n}\n",
+        "use crate::core::limits::{Key, LIMIT};\n\npub fn f() -> i32 {\n    LIMIT\n}\n\npub fn g<K: Key>(k: K) -> K {\n    k\n}\n",
+        "pub fn f() -> i32 {\n    crate::core::limits::LIMIT\n}\n\npub fn g<K: crate::core::limits::Key>(k: K) -> K {\n    k\n}\n",
+    ] {
+        // the module `limits` in a file of its own, below a module in a file and below one written in place, and itself in place
+        let inner = format!("pub mod limits {{\n{code}}}\n");
+        let whole = format!("pub mod work;\npub mod core {{\n{inner}}}\n");
+        for (home, files) in [
+            (
+                "pack.core.limits",
+                vec![("src/lib.rs", "pub mod work;\npub mod core;\n"), ("src/core.rs", "pub mod limits;\n"), ("src/core/limits.rs", code)],
+            ),
+            (
+                "pack.core.limits",
+                vec![("src/lib.rs", "pub mod work;\npub mod core {\n    pub mod limits;\n}\n"), ("src/core/limits.rs", code)],
+            ),
+            ("pack.core", vec![("src/lib.rs", "pub mod work;\npub mod core;\n"), ("src/core.rs", inner.as_str())]),
+            ("pack", vec![("src/lib.rs", whole.as_str())]),
+        ] {
+            let said = of(&[("pack.work.f", home, "LIMIT"), ("pack.work.g", &format!("{home}.Key"), "")]);
+            let files: Vec<_> = files.into_iter().chain([manifest, ("src/work.rs", work)]).collect();
+            assert_eq!(uses(&files), said, "{files:?}");
+        }
+    }
+    // and what the module around it hands on of it
+    for (hands, core) in [("pub use self::limits::{Key, LIMIT};\n", ""), ("pub use self::limits::*;\n", ""), ("", "limits::")] {
+        let core_file = format!("{hands}pub mod limits {{\n{code}}}\n\npub fn own() -> i32 {{\n    {core}LIMIT\n}}\n");
+        let work = "use crate::core::Key;\n\npub fn g<K: Key>(k: K) -> K {\n    k\n}\n";
+        let files =
+            [manifest, ("src/lib.rs", "pub mod work;\npub mod core;\n"), ("src/core.rs", core_file.as_str()), ("src/work.rs", work)];
+        let by_hand = [("pack.core.own", "pack.core", "LIMIT"), ("pack.work.g", "pack.core.Key", "")];
+        let said = if hands.is_empty() { &by_hand[..1] } else { &by_hand[..] };
+        let got: Vec<_> = uses(&files).into_iter().filter(|(by, ..)| !hands.is_empty() || by.starts_with("pack.core")).collect();
+        assert_eq!(got, of(said), "{core_file}");
+    }
+}
+
 /// The name a TypeScript module exports something under is one others take it by, and none of its own: its code goes by what it writes. And
 /// `export * as ns` gives others the module by that name, and none of the names in it.
 #[test]

@@ -2067,8 +2067,10 @@ written, through however many modules hand it on, by its name or by a star or a 
 hand on a name that one of its modules has too (`settings`, from `orders/settings.py`): the path `orders.settings` then names
 what the package hands on, as it does where the program runs, and not the module. So it is at each step of a path: the module
 the step stands in says first what it binds the name to, a library's among them, and only a name it binds to nothing is the
-piece that has that path. A name a module exports something under (`export { price as cost }`) is one it gives others, and its
-own code goes by what it writes. What an import names is then one of three
+piece that has that path. A folder that no file stands for and a module written in place (`mod imp { .. }`) hold names and are
+no piece: the path goes on through the first to what stands below it, and through the second in the module around it, which
+holds what is written there. A name a module exports something under (`export { price as cost }`) is one it gives others, and
+its own code goes by what it writes. What an import names is then one of three
 things: a definition with what it holds; a constant or an alias, by its own name in the module that writes it
 (`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a module, for what is written in it
 and what it hands on from below it. The rule is about the module that imports and what the import names, and about no block,
