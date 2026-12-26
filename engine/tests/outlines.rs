@@ -1542,6 +1542,20 @@ fn a_step_taken_back_gives_the_view_there_was() {
     stepped(&["back"]);
 }
 
+/// After a step, taken, taken back or taken again, the box that is lit shows what the step was about, and stands where it stood itself or where
+/// what the step was about was shown before.
+#[test]
+fn a_step_lights_what_it_is_about_where_that_stood() {
+    stepped(&["lit"]);
+}
+
+/// The row of the groups starts with the way back from the last step and the way to take it again, with how many are left, whatever the folds
+/// and the groups in it are; and each group in it says where it stands.
+#[test]
+fn the_way_back_stands_before_all_a_step_can_change() {
+    stepped(&["row"]);
+}
+
 /// What a step does is what it says and no more: every piece of the code stands in the groups the step puts it in, with those of the block
 /// it moved in, and any other stands where it stood. So does the grouping written by hand, since a group holds what it names.
 #[test]
@@ -1559,7 +1573,7 @@ fn a_group_is_taken_out_of_the_block_it_stands_in() {
 /// What a gesture makes its button makes, and what the bar offers is what can be done with the blocks that are chosen.
 #[test]
 fn a_gesture_and_its_button_are_one_step() {
-    stepped(&["gesture", "offered"]);
+    stepped(&["gesture", "offered", "words"]);
 }
 
 /// After a step the view has no group that is gone, what was looked at is in the picture by the group it went into, and what the picture

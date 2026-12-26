@@ -4319,13 +4319,13 @@ const withInner = (ids, by) => [...ids, ...[...by.keys()].filter(id => !ids.incl
 const asOneGroup = (ids, on = null) => groupStep(groups => {
   const all = withInner(ids, holdersIn(groups)), {rest, found} = liftOut(groups, all), name = nameFor(groups, on);
   if (on) canTake(on, ids.slice(1), rest);
-  return {groups: standIn(giveTo(rest, groupAround(on ? [on] : ids), [{name, holds: all.map(id => found.get(id) ?? id)}]), ids, GROUP + name), to: GROUP + name, moved: ids, was: ids, now: [GROUP + name]};
+  return {groups: standIn(giveTo(rest, groupAround(on ? [on] : ids), [{name, holds: all.map(id => found.get(id) ?? id)}]), ids, GROUP + name), to: GROUP + name, moved: ids, now: [GROUP + name]};
 });
 // the blocks `ids` in the group `to`, each in the group itself
 const intoGroup = (ids, to) => groupStep(groups => {
   const all = withInner(ids, holdersIn(groups)), {rest, found} = liftOut(groups, all);
   canTake(to, ids, rest);
-  return {groups: standIn(giveTo(rest, to, all.map(id => found.get(id) ?? id)), ids, to), to, moved: ids, was: ids, now: [to]};
+  return {groups: standIn(giveTo(rest, to, all.map(id => found.get(id) ?? id)), ids, to), to, moved: ids, now: [to]};
 });
 // `groups` with each of `ids` no longer in the group that holds it, but in the one `upOf` says, or in none. Code that stands there by where
 // it is written is named no more, and a group that goes with a block goes where that stands then
@@ -4372,7 +4372,7 @@ const calledNow = (id, text) => groupStep(groups => {
 // outermost level
 const released = (ids, to) => groupStep(groups => {
   const up = to && groupAround([to]);
-  return {groups: standIn(releasedFrom(groups, ids, () => up), ids, to), moved: ids, was: ids, now: to ? [to] : ids};
+  return {groups: standIn(releasedFrom(groups, ids, () => up), ids, to), moved: ids, now: to ? [to] : ids};
 }, true);
 // The blocks `blocks` dropped on the block `to`: into it where it is a group; released, where they stand in it by that; and else in one group
 // with it
@@ -4432,8 +4432,8 @@ const following = (change, {moved, to = null, called = []}, as = {}) => {
     return by.length ? by : [name];
   };
   V.focus = new Set([...V.focus].flatMap(name => (as.focus?.includes(name) ? [name] : looked(name))));
-  V.open.units = new Set([...V.open.units].flatMap(id => (as.open?.units?.includes(id) ? [id] : none(id) ? [] : [now(id)])));
-  const by = part && V.part !== as.part ? looked(part) : [part];
+  V.open.units = new Set([...V.open.units].flatMap(id => (none(id) ? [] : [now(id)])));
+  const by = part ? looked(part) : [part];
   if (by[0] !== part) { V.focus = new Set(by); V.part = null; }
 };
 // takes the step `step` on the view
@@ -4451,12 +4451,12 @@ const keepStep = (change, about = {moved: [], was: [], now: []}) => {
   return STEPS.taken.at(-1);
 };
 // The view `view` with what is different between `from` and `gave` made different in it, and what else was changed in it since left as it is:
-// of a list, what was opened since stays open. What the reader looks at is changed where they look at that still, with other blocks or alone
+// of a list, what was opened since stays open. What the reader looks at is changed where they look at that still
 const viewWith = (view, {from, gave}) => {
   const lists = (a = [], b = [], c = []) => [...c.filter(k => a.includes(k) || !b.includes(k)), ...a.filter(k => !b.includes(k) && !c.includes(k))];
   const made = (a, b, c) => {
     const out = {...a};
-    for (const k of new Set([...Object.keys(b), ...Object.keys(c)])) if (!sameSaid(b[k], c[k])) out[k] = k === "open" ? made(a[k] || {}, b[k] || {}, c[k] || {}) : k !== "groups" && Array.isArray(b[k] ?? c[k]) && (k !== "focus" || (b[k]?.length && b[k].every(name => a[k]?.includes(name)))) ? lists(a[k], b[k], c[k]) : k === "groups" || sameSaid(a[k], b[k]) ? c[k] : a[k];
+    for (const k of new Set([...Object.keys(b), ...Object.keys(c)])) if (!sameSaid(b[k], c[k])) out[k] = k === "open" ? made(a[k] || {}, b[k] || {}, c[k] || {}) : k !== "groups" && k !== "focus" && Array.isArray(b[k] ?? c[k]) ? lists(a[k], b[k], c[k]) : k === "groups" || sameSaid(a[k], b[k]) ? c[k] : a[k];
     return out;
   };
   return made(view, from, gave);
@@ -4475,6 +4475,13 @@ const inSaid = (at, said = saidName) => (!at ? "beside the parts" : at.startsWit
 // the box of the picture `O` that shows `id`: its own, else that of the block it stands in
 const boxOwn = (O, id) => [...O.frames.values(), ...O.blocks.values()].find(b => b.id === id)?.key ?? null;
 const boxShowing = (O, ids, of = id => boxOwn(O, id) ?? outlineHome(O, id)) => ids.map(of).find(Boolean) ?? null;
+// The box of a step in the picture after it, asked of the picture `O` before the step is taken and then of the one after: `to`, which shows the
+// block the step is about, and is lit; and `from`, the box of `O` whose place that takes, which is its own where it stood there, else the one
+// that showed the block, or what the step was about before
+const stepBoxes = (O, {was, now, moved}) => {
+  const from = boxOwn(O, now[0]) ?? boxShowing(O, was);
+  return after => { const to = boxShowing(after, now) ?? boxShowing(after, moved); return {to, from: O.blocks.has(to) || O.frames.has(to) ? to : from}; };
+};
 // What a step did that the picture `O` does not show: where what it moved stands now, and which groups are gone by it. What is taken `back` is
 // as it was, and says nothing of them
 const stepSaid = (O, {from, gave, moved, now, called = [], back}) => {
@@ -4678,6 +4685,16 @@ const groupsStand = O => {
   if (GROUPS.refused) return groupsIn(V.groups).map(id => ({id, name: groupName(id), at: "", why: "refused"}));
   const away = new Map(groupsAway(O).map(g => [g.id, g])), at = O.place.through.at(-1), all = [...GROUPS.holds.keys(), ...GROUPS.empty.map(name => GROUP + name)];
   return all.map(id => away.get(id) ?? {id, name: groupName(id), at: standsAt(id)[1] ?? "", why: id === at || id === O.place.asked?.join() ? "opened" : ""});
+};
+// The row over an outline `O`, in its order: the way back from the last step and the way to take it again (`turns`), each with how many steps are
+// left; the folds of the picture, `folds`, as the page has them; and the groups of the view, each with where it stands, in words (`where`), the
+// name of that as `cut` leaves it, and whether its name `tells` that. It does so wherever the reader is, but for what all of the program stands
+// in. What a step can change stands after the two ways, so that each is where it was when it is pressed again
+const rowOf = (O, folds, cut = saidName) => {
+  const tells = at => !!at && inSaid(at) !== "at the top" && !CUT.top.every(id => wayUp(id).slice(1).includes(at));
+  const groups = (O ? groupsStand(O) : []).map(g => ({...g, where: inSaid(g.at, cut), tells: tells(g.at)}));
+  const turns = [{text: "undo", left: STEPS.taken.length, again: false}, {text: "redo", left: STEPS.undone.length, again: true}];
+  return [...(groups.length || turns.some(t => t.left) ? [{turns}] : []), ...folds.map(fold => ({fold})), ...groups.map(group => ({group}))];
 };
 const notDrawn = why => `The groups are not drawn. ${why}`;
 // what there is to say of a grouping beside the picture: the names of no one block, the groups nothing is left of, or why it is refused

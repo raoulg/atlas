@@ -85,11 +85,12 @@ groups, each a name and the code it holds, put a level there. You make them in t
 - **The bar of what you chose does the same without a drag**, by mouse, by touch and by the keys: **into Runs** where the group Runs is among
   what you chose, **out of Runs** for blocks in it. A block that comes out stands where the code has it.
 - **✕ at a group's name**, in the row above the picture, takes the group apart. What it held stands where it would without it.
-- **undo** and **redo** in that row, or ⌘Z and ⇧⌘Z (ctrl on Windows and Linux), take back each of these steps, and take it again. What you
-  opened since stays open. An agent that brings other groups to your page takes a step too, so undo brings yours back.
+- **undo** and **redo**, first in that row, or ⌘Z and ⇧⌘Z (ctrl on Windows and Linux), take back each of these steps, and take it again. What
+  you opened since stays open. An agent that brings other groups to your page takes a step too, so undo brings yours back.
 - **By the keys**: tab comes to the first block, the arrows go from block to block, space chooses one, and tab goes on to the bar.
 - **The picture keeps its size** with each step, and the block the step was about stays where you let go of it, or as near to that as fills
-  the window with the picture. Once you press **fit**, each step shows the whole picture, until you zoom or move it.
+  the window with the picture. That block is lit for a moment, and what came to lie under the pointer is not until you move it. Once you press
+  **fit**, each step shows the whole picture, until you zoom or move it, or open or close a block.
 
 You can also write them, and your agent can bring them:
 

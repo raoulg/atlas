@@ -2443,11 +2443,12 @@ group need say so, and of a group where it stands outside nothing that is in tha
 what it is written in. The ground of the picture is what its blocks stand in, so a group that is dragged there is out of the block it
 stood in. Which places there are to go to is what the picture tells apart: a package it passes through is no place in it.
 
-*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, at the
-size it had. A step does not fit the picture anew, since that would move the block from where the reader let go of it. But it leaves no
+*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where that box stood, or else the box it
+was in (`stepBoxes`), at the size it had. That box is lit, and nothing the pointer comes to lie over until it moves: the light says what the step
+made. A step does not fit the picture anew, since that would move the block from where the reader let go of it. But it leaves no
 window that looks past the picture, as the fitted one does not (`standWithin`): where the picture came to be smaller or stands elsewhere
 it moves by the least that fills the window with it, or that has it whole in there. A reader who asked for the whole picture has the whole
-after each step too, taken, taken back or taken again, until they zoom or move it (`standAfter`). Of several blocks in focus those that go
+after each step too, taken, taken back or taken again, until they zoom or move it, or open or close a block (`standAfter`). Of several blocks in focus those that go
 into a group are in focus by that group, and so is a group of which all went into it; any other group that is gone is in focus by what it
 held, and a block of the code of which nothing is left by the groups that have what stood in it. What a step moved out of the picture is
 said in words, with where it stands, and so is a group that is gone since its last block left. The words of a step, beside the pointer and
@@ -2486,5 +2487,6 @@ a group stands in the picture is what it was, the same boxes in the same places.
 `takenApart`, `calledNow`, `droppedOn` and `droppedOutside` in `viewer/plan.js`; `followStep`, `takeTurn`): of steps drawn one after another, that a step and its
 undo give back the view and what was opened since; that a piece stands in the groups the step puts it in, with those of the block it went in, and any other piece where
 it stood; that a gesture and its button are one step; that the bar offers each step that can be taken and none that changes nothing, and its words and
-those beside the pointer say what the step does; that the picture has what a step was about, or its words say where that is; that what a
-reader looks at is never a block that is gone, whatever they went to between a step and its undo; and that every step gives a grouping the engine takes, whose outline is the page's.
+those beside the pointer say what the step does; that the picture has what a step was about, or its words say where that is; that the box that is lit
+shows it, and stands where it stood or in the place of the box it was in; that before the ways back and again, in the row of the groups (`rowOf`),
+stands nothing a step can change; that what a reader looks at is never a block that is gone, whatever they went to between a step and its undo; and that every step gives a grouping the engine takes, whose outline is the page's.

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2), {ATLAS_SAMPLE_SEED: seed = 1, ATLAS_SAMPLE_N: times = 1} = process.env;
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, takeView, viewData, saysBeside, askedAs, outlinePlace, outlineOf, openOutline, wayUp, codeWay, codeNamed, blockAsked, idsOf, placed, isGroup, holdersIn, groupsByIds, asOneGroup, intoGroup, outOfGroups, takenApart, calledNow, droppedOn, droppedOutside, backIn, placeIn, placesFor, groupOffers, dropSaid, groupsStand, followStep, STEPS, keepStep, turnStep, takeTurn, boxOwn, boxShowing, stepSaid};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, takeView, viewData, saysBeside, askedAs, outlinePlace, outlineOf, openOutline, wayUp, codeWay, codeNamed, blockAsked, idsOf, placed, isGroup, holdersIn, groupsByIds, asOneGroup, intoGroup, outOfGroups, takenApart, calledNow, droppedOn, droppedOutside, backIn, placeIn, placesFor, groupOffers, dropSaid, groupsStand, followStep, STEPS, keepStep, turnStep, takeTurn, boxOwn, boxShowing, stepBoxes, stepSaid, rowOf, withoutEmpty, wayOf};";
 const faults = {}, taken = {}, given = [], CODE_NAMES = new Map();
 const say = (law, why) => (faults[law] ||= []).push(why);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -27,7 +27,8 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
   for (const start of views) for (let run = 0; run < 2 * times; run++) {
     M.takeView({...start, outline: true});
     Object.assign(M.STEPS, {taken: [], undone: []});
-    const seen = [view()];
+    // of each step what it is about: the blocks as they were before it, and what they are after it, the first one first
+    const seen = [view()], about = [];
     for (let n = 0; n < 6; n++) {
       const O = M.outlineOf(), blocks = [...O.blocks.values(), ...O.frames.values()].filter(b => b.id).map(b => b.id);
       if (!blocks.length) break;
@@ -56,6 +57,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       const was = {at: stands(), place: new Map(groups.map(id => [id, placeIn(M.wayUp(id))])), ways: new Map(CUT.pieces.map(p => [p.id, wayUp(p.id)])), way: new Map([...blocks, ...groups, ground].filter(Boolean).map(id => [id, wayUp(id)])), by: M.holdersIn(M.groupsByIds(V.groups)), code: new Map(groups.map(id => [id, M.codeNamed(id)])), asked: [...V.focus].map(M.blockAsked)};
       if (kind === "dropped") gesture(M, others, on, step, at);
       const words = kind === "dropped" || kind === "ground" ? M.dropSaid(kind === "ground" ? null : on, step) : null, had = holding(M, V.groups);
+      const boxes = M.stepBoxes(O, step), before = {called: [to], apart: [to], back: [to]}[kind] ?? (kind === "dropped" && step.to && !isGroup(on) ? [on] : ids.filter(id => step.moved.includes(id))), stood = showing(M, O, before);
       const kept = M.keepStep(() => M.followStep(step), step);
       kept.stood = [n, n + 1];
       // what is where it is asked to be is asked nothing more
@@ -73,6 +75,11 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (V.groups && !why) groupings.push(V.groups);
       const none = (function empty(held) { return held.flatMap(h => (typeof h === "string" ? [] : h.holds.length ? empty(h.holds) : [h.name])); })(V.groups || []);
       if (none.length) say("grouping", `${at}: ${none} holds nothing`);
+      // code that comes out is named by a group no more where it stands in that one without
+      if (!why && ["out", "apart"].includes(kind)) for (const id of step.moved.filter(id => held.includes(id))) {
+        const without = (function left(held) { return held.flatMap(h => (typeof h === "string" ? (M.idsOf(h).includes(id) ? [] : [h]) : [{...h, holds: left(h.holds)}])); })(M.groupsByIds(V.groups)), up = wayUp(id).slice(1).find(isGroup), full = M.withoutEmpty(without);
+        if (up && M.wayOf(id, M.placed(full.length ? full : null).moved).slice(1).find(isGroup) === up) say("moves", `${at}: ${id} is named in ${up}, where it stands without: ${JSON.stringify(V.groups)}`);
+      }
       if (M.placed(V.groups).unknown.some(u => u.apart)) say("grouping", `${at}: a group is to stand outside a block it has nothing in`);
       if (kind === "ground" && step.to && step.to !== ground) say("further", `${at}: dropped on the ground it is in ${step.to}`);
       moves(M, {kind: kind === "ground" ? "dropped" : kind, ground: kind === "ground", ids: kind === "dropped" ? others : ids, to, on: kind === "ground" ? ground : on, step, was}, stands(), at);
@@ -84,6 +91,12 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       const gone = was.asked.filter(id => isGroup(id) && !names.has(id) && id !== step.called?.[0]), asked = [...V.focus].map(M.blockAsked);
       const idle = new Set(CUT.pieces.filter(p => p.idle).map(p => p.id)), lost = [...was.at].find(([piece, before]) => !idle.has(piece) && before.some(id => gone.includes(id)) && !wayUp(piece).some(up => asked.includes(up)));
       if (lost) say("seen", `${at}: \`${lost[0]}\` was in the picture of ${gone}, which is now one of ${asked}`);
+      // the box that is lit shows what the step is about after it, and takes the place it had itself, or else that of what the step was about
+      const after = {called: step.called?.slice(1), apart: step.moved, out: step.moved, back: [to]}[kind] ?? (step.to ? [step.to] : kind === "dropped" ? [on] : ground ? [ground] : ids), shown = M.outlineOf(), box = boxes(shown);
+      about.push([before, after]);
+      if (box.to !== (showing(M, shown, after) ?? showing(M, shown, step.moved))) say("lit", `${at}: ${box.to} is lit, and it is about ${after}`);
+      if (box.from !== ([...O.blocks.keys(), ...O.frames.keys()].includes(box.to) ? box.to : M.boxOwn(O, after[0]) ?? stood)) say("lit", `${at}: ${box.to} stands where ${box.from} was, and it was about ${before}`);
+      row(M, below, at);
       const now = M.outlineOf(), said = M.stepSaid(now, kept), away = ids => ids.filter(id => !M.boxOwn(now, id));
       // what the picture shows neither by itself nor by the group it went into, the words name, or count, and say what each stands in; and each
       // group that is gone by the step
@@ -97,7 +110,12 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     // taken back one by one the views are those there were, and taken again they are those that came
     for (const [from, to, order] of [["taken", "undone", [...seen].reverse()], ["undone", "taken", seen]]) {
       for (const [i, there] of order.entries()) {
-        if (i) { const step = M.turnStep(from, to), [k] = step?.stood || []; if (!step) { say("back", `${name}: no step is left of ${order.length - 1}`); break; } M.takeTurn(step); if (!same(step.stood, to === "undone" ? [step.stood[1] + 1, step.stood[1]] : [k, k + 1])) say("back", `${name}: ${to}, the page stood ${step.stood}`); if (to === "undone" && M.stepSaid(M.outlineOf(), step).includes(" gone, and undo ")) say("seen", `${name}: a group is told to be gone by a step that is taken back`); if (!M.placed(V.groups).refused && step.now.some(id => isGroup(id) && !M.holdersIn(V.groups || []).has(id))) say("seen", `${name}: ${to}, a step is about ${step.now}, which is not all there`); }
+        if (i) {
+          const O = M.outlineOf(), step = M.turnStep(from, to), [k] = step?.stood || [], boxes = step && M.stepBoxes(O, step), [after, before] = to === "undone" ? about.at(-i) : [...about[i - 1]].reverse(); if (!step) { say("back", `${name}: no step is left of ${order.length - 1}`); break; } M.takeTurn(step);
+          const shown = M.outlineOf(), box = boxes(shown);
+          if (box.to !== (showing(M, shown, after.filter(id => !isGroup(id) || CUT.known.has(id))) ?? showing(M, shown, step.moved))) say("lit", `${name} ${JSON.stringify(view())}: ${to}, ${box.to} is lit, and it is about ${after}`);
+          row(M, below, `${name} ${JSON.stringify(view())}: ${to}`);
+          if (!same(step.stood, to === "undone" ? [step.stood[1] + 1, step.stood[1]] : [k, k + 1])) say("back", `${name}: ${to}, the page stood ${step.stood}`); if (to === "undone" && M.stepSaid(M.outlineOf(), step).includes(" gone, and undo ")) say("seen", `${name}: a group is told to be gone by a step that is taken back`); if (!M.placed(V.groups).refused && step.now.some(id => isGroup(id) && !M.holdersIn(V.groups || []).has(id))) say("seen", `${name}: ${to}, a step is about ${step.now}, which is not all there`); }
         if (!same(view(), there)) say("back", `${name}: step ${i} ${to} gives ${JSON.stringify(view())} for ${JSON.stringify(there)}`);
       }
       if (M.turnStep(from, to)) say("back", `${name}: there are more steps than were taken`);
@@ -110,7 +128,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (below(4) === 0) Object.assign(V, {focus: new Set(), part: one(Object.keys(CUT.parts).map(part => part.slice(5)))});
       const looked = JSON.stringify(view()), asked = [...V.focus].map(M.blockAsked).concat(V.part ? `part:${V.part}` : []), before = CUT.pieces.filter(p => !p.idle && wayUp(p.id).some(up => asked.includes(up))).map(p => [p.id, wayUp(p.id)]);
       // who looks at what the step left them looking at is led back to what they looked at before it
-      const stayed = M.STEPS[from].at(-1).gave.focus, led = stayed?.length && stayed.every(k => V.focus.has(k));
+      const stayed = M.STEPS[from].at(-1).gave.focus, led = stayed?.length && same([...V.focus], stayed);
       const step = M.turnStep(from, to);
       M.takeTurn(step);
       if (M.placed(V.groups).refused) continue;
@@ -171,6 +189,19 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     if (!same(view(), start)) say("back", `${at}, taken back, gives ${JSON.stringify(view())}`);
     M.takeView({outline: true, groups: null});
   }
+  // And where all of a group that stands outside a part goes into a group that stands in it, that one is looked at, not all of the part
+  for (const [part, blocks] of Object.entries(CUT.parts)) {
+    const block = blocks.find(id => CUT.inside[id]?.length && !CUT.inside[id].includes(id) && CUT.inside[id].every(k => CUT.known.has(k)) && CUT.pieces.some(p => !p.idle && wayUp(p.id).includes(id))), beside = blocks.find(id => id !== block);
+    if (!block || !beside) continue;
+    const held = CUT.inside[block];
+    M.takeView({outline: true, focus: ["group:Mine"], groups: [{name: "Mine", holds: [block], outside: part}, {name: "Other", holds: [beside]}]});
+    const s = M.intoGroup(held, "group:Other");
+    if (s.why || !wayUp("group:Other").includes(part)) continue;
+    M.keepStep(() => M.followStep(s), s);
+    taken.outside = (taken.outside || 0) + 1;
+    if (!CUT.pieces.some(p => !p.idle && wayUp(p.id).includes(block)) && !same([...V.focus], ["group:Other"])) say("seen", `${name}: ${held} go out of Mine, which stands outside ${part}, into Other, and what is looked at is ${[...V.focus]}`);
+  }
+  M.takeView({outline: true, groups: null});
   // Of blocks beside one another no one is the ground, so what stands in an opened one is not taken out there
   if (other) {
     M.takeView({outline: true, focus: ["group:Wide", M.askedAs(other)], beside: true, groups: [{name: "Wide", holds: [a, {name: "In", holds: [b]}]}], open: {units: ["group:Wide"]}});
@@ -186,6 +217,13 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     if (!why || !same(stand.map(g => [g.id, g.why]), [["group:In", "refused"], ["group:Mine", "refused"], ["group:Other", "refused"]])) say("offered", `${name}: refused since ${why}, the groups are ${JSON.stringify(stand)}`);
     if (!same([apart.groups, inner.groups], [[refused[1]], [refused[0], {name: "Other", holds: [b]}]])) say("offered", `${name}: of refused groups Mine is taken apart to ${JSON.stringify(apart)}, and In to ${JSON.stringify(inner)}`);
     if (!same(offers.map(o => [o.say, o.step.why]), [["as one group", why]]) || !offers[0].title.includes(why)) say("offered", `${name}: while the groups are refused the bar has ${JSON.stringify(offers)}`);
+    // nor does a block come out of what is not drawn, where the group around the two that name it would have it alone then
+    M.takeView({outline: true, groups: [{name: "Outer", holds: [{name: "Mine", holds: [a]}, {name: "Other", holds: [a]}]}]});
+    const outer = M.groupOffers([a]).map(o => o.say);
+    if (!same(outer, ["as one group"])) say("offered", `${name}: while the groups are refused the bar has ${outer} for ${a}`);
+    // an address may have what is no grouping: the row has no group of it
+    M.takeView({outline: true, groups: [{name: "Mine", holds: 3}]});
+    if (!M.placed(V.groups).refused || M.rowOf(M.outlineOf(), []).some(p => p.group)) say("row", `${name}: of what is no grouping the row has ${JSON.stringify(M.rowOf(M.outlineOf(), []))}`);
     M.takeView({outline: true, groups: null});
   }
   // A group of nothing the program has can be said to stand outside what no group can: a block that is put in it, or dropped on it, is refused
@@ -303,7 +341,21 @@ function further(M, {kind, id, was}, at) {
 // they call what a thing stands in
 function last(id) { return /^(group|part):/.test(id) ? id.replace(/^(group|part):/, "") : id.replace(/\$$/, "").split(/[.]|::/).pop(); }
 function named(M, id) { return (/^(group|part):/.test(id) && CODE_NAMES.get(M).has(last(id)) ? `the ${id.split(":")[0]} ` : "") + last(id); }
-function placeSaid(M, at) { return !at ? "beside the parts" : at.startsWith("part:") && Object.keys(M.CUT.parts).length < 2 ? "at the top" : named(M, at); }
+function placeSaid(M, at) { return !at ? "beside the parts" : at.startsWith("part:") && Object.keys(M.CUT.parts).length < 2 ? "at the top" : `in ${named(M, at)}${/^(?!group:).*\$$/.test(at) ? " itself" : ""}`; }
+// The box of the picture `O` that shows the first of `ids` that it shows: its own, or that of the innermost block around it that has one
+function showing(M, O, ids) { return ids.map(id => M.boxShowing(O, [id])).find(Boolean) ?? null; }
+// The row over the picture: the ways back and again stand first in it, whatever the folds and the groups are, and tell how many steps are left;
+// and each group says where it stands, but at the top and where all of the program stands
+function row(M, below, at) {
+  const {STEPS, CUT, wayUp} = M, folds = ["tests", "a", "b", "c"].slice(0, below(5)), O = M.outlineOf(), row = M.rowOf(O, folds), groups = row.flatMap(p => (p.group ? [p.group] : [])), left = [STEPS.taken.length, STEPS.undone.length];
+  if (!same(row.map(p => Object.keys(p)[0]), [...(groups.length || left.some(Boolean) ? ["turns"] : []), ...folds.map(() => "fold"), ...groups.map(() => "group")]) || !same(row.flatMap(p => (p.fold ? [p.fold] : [])), folds)) say("row", `${at}: with ${folds} the row is ${JSON.stringify(row)}`);
+  if (row[0]?.turns && !same(row[0].turns.map(t => [t.text, t.left, t.again]), [["undo", left[0], false], ["redo", left[1], true]])) say("row", `${at}: ${left} steps are left, and the row has ${JSON.stringify(row[0].turns)}`);
+  if (!same(groups.map(g => g.id), M.groupsStand(O).map(g => g.id))) say("row", `${at}: the row has ${groups.map(g => g.id)}`);
+  for (const g of groups.filter(g => !["empty", "refused"].includes(g.why))) {
+    const up = wayUp(g.id)[1], where = placeSaid(M, up), all = !up || where === "at the top" || CUT.top.every(id => wayUp(id).slice(1).includes(up));
+    if (g.where !== where || g.tells === all) say("row", `${at}: ${g.id} stands ${where}, and its name ${g.tells ? "tells" : "does not tell"} "${g.where}"`);
+  }
+}
 // the groups a grouping names, those in others too; and those of them that hold something
 function holding(M, given) { const {holds} = M.placed(given); return groupsIn(given).filter(id => holds.has(id)); }
 function groupsIn(given) { return (given || []).flatMap(h => (typeof h === "string" ? [] : [`group:${h.name}`, ...groupsIn(h.holds)])); }
@@ -350,11 +402,12 @@ function offered(M, ids, at, take) {
   if (!says.includes("as one group") || !same(says.filter(s => s.startsWith("into ")).map(s => last(s.replace(/^into (the group )?/, "group:"))).sort(), into.map(last).sort())) say("offered", `${at}: a group can be made of ${ids}, and ${into} can take the others: the bar has ${says}`);
   if (!take) return;
   const start = M.viewData();
-  for (const {say: words, step, names} of offers) {
+  for (const {say: words, title, step, names} of offers) {
     M.takeView({...start, groups: step.groups});
     // a group whose blocks were chosen beside it holds nothing then
     const all = ids.filter(id => !isGroup(id) || M.CUT.known.has(id)), {moved, now, left} = done(M, ids, way), to = into.find(to => [`into ${last(to)}`, `into the group ${last(to)}`].includes(words)), wrong = why => say("offered", `${at}: the bar says "${words}": ${why}: ${ids.map(id => `${id} stood in ${way.get(id)} and stands in ${now(id)}`).join("; ")}`);
     if (words === "as one group" ? !names || by.has(step.to) || !all.every(id => now(id)[0] === step.to) : names) wrong("a new group has them all, and asks for its name");
+    if (words.startsWith("into ") && title !== `what else is chosen stands in ${words.slice(5)}`) wrong(`its title is "${title}"`);
     if (words.startsWith("into ") && !all.every(id => id === to || now(id)[0] === to)) wrong("the others stand in it");
     if (words.startsWith("out of ") && !(left.length && left.every(up => words.includes(last(up))))) wrong(`they are out of ${left}`);
     if (words.startsWith("back in ") && (left.length || !moved.length || !moved.every(id => words.includes(last(placeIn([id, ...now(id)])))))) wrong("they stand in it");
