@@ -13,6 +13,7 @@ use atlas_engine::flow::Flow;
 use atlas_engine::language::{self, Language};
 use atlas_engine::model::Part;
 use atlas_engine::outline::cut::Cut;
+use atlas_engine::outline::Hierarchy;
 use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Finding;
 use atlas_engine::repo::{below, Repo};
@@ -356,6 +357,15 @@ struct Marked<'a> {
     #[serde(flatten)]
     compared: &'a Compared,
     findings: Changed,
+}
+
+/// That the groups of `sight` are a grouping of the program `graph` is, or why they are none, in the words `atlas-code outline` refuses
+/// them in: so a page is made, and an open one sent to, only groups it can draw.
+pub(crate) fn takes(graph: &Graph, sight: Option<&Sight>) -> Result<(), String> {
+    match sight.map(|sight| &sight.groups).filter(|groups| !groups.is_empty()) {
+        Some(groups) => Hierarchy::grouped(graph, groups).map(|_| ()),
+        None => Ok(()),
+    }
 }
 
 /// A page: the viewer, with its model and its fonts, holding one project.

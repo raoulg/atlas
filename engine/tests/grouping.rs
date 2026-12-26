@@ -18,7 +18,6 @@ use atlas_engine::{analyze, EdgeKind, Graph, Node, NodeKind, Options};
 
 use proptest::prelude::*;
 use proptest::sample::Index;
-use proptest::test_runner::{Config, TestRunner};
 use serde_json::{json, Value};
 
 mod common;
@@ -135,7 +134,7 @@ fn graphs() -> &'static [(String, Graph)] {
     static READ: OnceLock<Vec<(String, Graph)>> = OnceLock::new();
     READ.get_or_init(|| {
         let pairs = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs");
-        let dirs = common::programs(&["outline", "parts", "layers", "folders"].map(|d| pairs.join(d)));
+        let dirs = common::programs(&["outline", "parts", "layers", "folders", "methods"].map(|d| pairs.join(d)));
         let read = |dir: PathBuf| {
             let g = analyze_repo(&[dir.clone()], &Options::default()).unwrap_or_else(|e| panic!("reads {}: {e}", dir.display()));
             (dir.strip_prefix(&pairs).unwrap_or(&dir).to_string_lossy().replace('\\', "/"), g)
@@ -403,15 +402,15 @@ fn drawn() -> impl Strategy<Value = Drawn> {
     (any::<Index>(), names, within).prop_map(|(program, names, within)| Drawn { program, names, within })
 }
 
-/// Asks `law` of `cases` programs with a grouping drawn on each.
-fn on_drawn_groupings(cases: u32, law: impl Fn(&Graph, &Grouping) -> Result<(), String>) {
-    let mut runner = TestRunner::new(Config { cases, failure_persistence: None, ..Config::default() });
+/// Asks `law` of `cases` programs with a grouping drawn on each, the same ones for each law.
+fn on_drawn_groupings(cases: usize, law: impl Fn(&Graph, &Grouping) -> Result<(), String>) {
+    let mut runner = common::draws(cases * common::times(), "a grouping");
     let asked = runner.run(&drawn(), |drawn| {
         let (name, g) = drawn.graph();
         let Some(grouping) = drawn.grouping() else { return Ok(()) };
         law(g, &grouping).map_err(|why| TestCaseError::fail(format!("{name}, {grouping:?}: {why}")))
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
 }
 
 fn grouped<'g>(g: &'g Graph, grouping: &Grouping) -> Hierarchy<'g> {
@@ -676,7 +675,7 @@ fn grouping_twice_is_grouping_by_the_composite() {
 fn outside_the_block_a_group_stands_in_nothing_changes() {
     let met = std::sync::atomic::AtomicUsize::new(0);
     let draw = (any::<Index>(), any::<Index>(), prop::collection::vec(any::<Index>(), 1..5));
-    let mut runner = TestRunner::new(Config { cases: 300, failure_persistence: None, ..Config::default() });
+    let mut runner = common::draws(300 * common::times(), "a group in a block");
     let asked = runner.run(&draw, |(program, around, names)| {
         let (name, g) = program.get(graphs());
         let ids = nameable(g);
@@ -708,7 +707,7 @@ fn outside_the_block_a_group_stands_in_nothing_changes() {
         }
         Ok(())
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
     assert!(met.into_inner() > 100, "there are places outside the block");
 }
 
@@ -717,7 +716,7 @@ fn outside_the_block_a_group_stands_in_nothing_changes() {
 #[test]
 fn an_opened_group_shows_its_blocks_as_they_are() {
     let met = std::sync::atomic::AtomicUsize::new(0);
-    let mut runner = TestRunner::new(Config { cases: 300, failure_persistence: None, ..Config::default() });
+    let mut runner = common::draws(300 * common::times(), "a group of several blocks");
     let draw = (any::<Index>(), prop::collection::vec(any::<Index>(), 2..6));
     let asked = runner.run(&draw, |(program, names)| {
         let (name, g) = program.get(graphs());
@@ -755,7 +754,7 @@ fn an_opened_group_shows_its_blocks_as_they_are() {
         prop_assert!(is.1 == was.1 && was.0.is_subset(&is.0), "{name}, {holds:?}: opened {is:?}, alone {was:?}");
         Ok(())
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
     assert!(met.into_inner() > 40, "groups of several blocks are opened");
 }
 
@@ -886,7 +885,11 @@ fn a_group_and_what_it_took_are_told() {
                 }
                 let stands = |n: &&Node| apart.home(&blocks, &n.id) == Some(&b.name);
                 let used = o.lines.iter().any(|l| l.from == b.name || l.to == b.name);
-                if !used && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n)) {
+                // a module that groups took nothing from is there, whatever it holds: a table does nothing
+                let took = |m: &Node| gone.iter().any(|x| apart.code.above(&[x]).iter().any(|up| *up == m.id));
+                let whole = |m: &&Node| m.kind == NodeKind::Module && !m.library && (blocks.tests() || !m.test) && stands(m) && !took(m);
+                if !used && !g.nodes.iter().any(|m| whole(&m)) && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n))
+                {
                     return wrong("has nothing left in it".into());
                 }
             }
@@ -894,6 +897,66 @@ fn a_group_and_what_it_took_are_told() {
         Ok(())
     });
     assert!(took.into_inner() > 300, "groups take from blocks");
+}
+
+/// What a group is called is a name and no more, also where a block beside it has that name: what each block is for, what it offers and
+/// does, and each line are what they are under a name nothing else has. And no two things an outline names go by one name, the packages of
+/// the rest of the program among them. Asked with a group by the name of each block of a program, which holds the block beside it, and by
+/// the whole id of a function shown with another of its last name.
+#[test]
+fn a_group_by_the_name_of_a_block_changes_nothing_but_names() {
+    // of the program and of each place in it, but for the one called `name`, which means the group where that has the name
+    let said = |g: &Graph, name: &str, called: &str, grouping: &Grouping| -> Vec<Value> {
+        let h = grouped(g, grouping);
+        let facts = |blocks: &Blocks| {
+            let o = Outline::of(g, blocks);
+            let rest = o.blocks.iter().flat_map(|b| &b.packages).map(|p| p.name.as_str());
+            let names: Vec<&str> = o.blocks.iter().map(|b| b.name.as_str()).chain(rest).collect();
+            assert_eq!(names.iter().collect::<BTreeSet<_>>().len(), names.len(), "a group {called}: two of one name in {names:?}");
+            let holds: BTreeMap<&str, String> =
+                o.blocks.iter().map(|b| (b.name.as_str(), b.holds.join(" ").replace(&format!("group:{called}"), "the group"))).collect();
+            let block = |b: &atlas_engine::outline::Outlined| {
+                let offers: BTreeSet<(&str, usize)> = b.interface.iter().map(|n| (n.id.as_str(), n.uses)).collect();
+                json!([holds[b.name.as_str()], b.doc, b.open, b.entries, b.touches, offers])
+            };
+            let mut blocks: Vec<String> = o.blocks.iter().map(|b| block(b).to_string()).collect();
+            blocks.extend(o.lines.iter().map(|l| json!([holds[l.from.as_str()], holds[l.to.as_str()], l.uses]).to_string()));
+            blocks.sort();
+            json!(blocks)
+        };
+        let ids: BTreeSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
+        let places = ids.iter().filter(|id| *id != name && !id.starts_with("group:")).filter_map(|id| h.inside(id).ok());
+        let groups = grouping.groups.iter().filter_map(|group| h.inside(&format!("group:{}", group.name)).ok());
+        [h.top()].into_iter().chain(places).chain(groups).map(|blocks| facts(&blocks)).collect()
+    };
+    let alike = |program: &str, g: &Graph, called: &str, grouping: &dyn Fn(&str) -> Grouping| {
+        let (one, other) = (said(g, called, called, &grouping(called)), said(g, called, "Nothing else", &grouping("Nothing else")));
+        let differs = one.iter().zip(&other).find(|(a, b)| a != b);
+        assert!(one.len() == other.len() && differs.is_none(), "{program}, a group {called}: {differs:?}");
+    };
+    let twins = python(&[
+        ("fit/__init__.py", "def run() -> int:\n    return 1\n"),
+        ("deep/__init__.py", ""),
+        ("deep/score.py", "def run() -> int:\n    return 2\n"),
+        ("web/__init__.py", ""),
+        ("web/page.py", "import fit\nfrom deep import score\n\n\ndef main() -> int:\n    return fit.run() + score.run()\n"),
+    ]);
+    let both = |called: &str| Grouping {
+        groups: [one("Both", &["fit.run", "deep.score.run"]), one(called, &["web"])].into_iter().flat_map(|g| g.groups).collect(),
+    };
+    alike("two functions of one name", &twins, "fit.run", &both);
+    let mut met = 0;
+    for (program, g) in graphs() {
+        let (h, several) = (Hierarchy::of(g), g.parts.len() > 1);
+        let top = h.top();
+        for (i, b) in top.blocks().iter().enumerate() {
+            let Some(other) = top.blocks().iter().enumerate().find(|(j, _)| *j != i).map(|(_, other)| other) else { continue };
+            let id = if several { format!("part:{}", other.name) } else { other.holds[0].clone() };
+            alike(program, g, &b.name, &|called| one(called, &[&id]));
+            met += 1;
+        }
+    }
+    assert!(met > 50, "{met} blocks beside a group of their name");
 }
 
 /// No line that ends at a group has the colour of a warning, in the text or the diagram, whatever runs back: a grouping says nothing of
@@ -1038,6 +1101,24 @@ fn a_group_stands_in_another_where_it_is_written_in_it() {
     assert_eq!(shown(alone, Some("Work")), is(&[("Reading", &[]), ("desk", &[])]));
 }
 
+/// An outline without the tests is that of the program as if they were not written. The tests of a package stand in the module they test, or
+/// in the package's own module, which is then no block of the program: asked for by its name it shows the tests, and a group that holds
+/// nothing else is a group of test code, told as one. A module that keeps a table is a block, also where a test is all that reads it.
+#[test]
+fn a_module_of_tests_alone_is_test_code() {
+    let p = common::pair("outline/checked");
+    let own = "post.tariff$";
+    for g in [&p.clean, &p.shortcut] {
+        let tariff = Hierarchy::of(g).inside("post.tariff").expect("a package");
+        assert!(tariff.blocks().iter().map(|b| b.name.as_str()).eq(["rate", "weight", "zones"]), "the program is the same: {tariff:?}");
+    }
+    assert!(Hierarchy::of(&p.clean).inside(own).is_err(), "the tests stand with what they test");
+    assert!(Hierarchy::of(&p.shortcut).inside(own).is_ok_and(|tests| tests.tests()), "and here in a module of their own");
+    let h = grouped(&p.shortcut, &one("Own", &[own]));
+    let away = Outline::of(&p.shortcut, &h.top()).elsewhere;
+    assert!(away.iter().any(|e| e.why == Away::Test && e.groups == ["Own"]), "{away:?}");
+}
+
 // ---------- what a group can name ----------
 
 /// The post office in `language`, the clean side of the pair `outline`.
@@ -1050,17 +1131,20 @@ fn one(name: &str, holds: &[&str]) -> Grouping {
     Grouping { groups: vec![Group { name: name.into(), holds: holds.iter().map(|id| Held::Code(id.to_string())).collect() }] }
 }
 
-/// What an outline gives an id of, a group can hold by that id: each block of each level, and of the names of an interface each class,
-/// each function and each module. A method and a constant stay with what holds them, and are refused with its name.
+/// What an outline gives an id of, a group can hold by that id: each block of each level and of each module opened, and of the names of an
+/// interface each class, each function and each module. A method and a constant stay with what holds them, and are refused with its name.
 #[test]
 fn an_id_an_outline_gives_is_one_a_group_can_hold() {
     let (mut held, mut stays) = (0, 0);
     for (name, g) in graphs() {
         let h = Hierarchy::of(g);
         let mut ids: BTreeMap<String, bool> = BTreeMap::new();
-        for level in h.levels() {
+        let levels = h.levels();
+        let opened = levels.iter().flat_map(|l| l.blocks()).filter_map(|b| h.inside(&b.holds[0]).ok());
+        // of code that is no test's, as the levels are
+        for level in opened.filter(|inside| !inside.tests()).chain(h.levels()) {
             let o = Outline::of(g, &level);
-            for b in &o.blocks {
+            for b in o.blocks.iter().filter(|b| !b.rest) {
                 ids.extend(b.holds.iter().map(|id| (id.clone(), true)));
                 let moves = |n: &atlas_engine::outline::Name| !matches!(n.kind, None | Some(NodeKind::Method));
                 ids.extend(b.interface.iter().map(|n| (n.id.clone(), moves(n))));
@@ -1087,6 +1171,17 @@ fn an_id_an_outline_gives_is_one_a_group_can_hold() {
         }
     }
     assert!(held > 200 && stays > 5, "the programs have both: {held}, {stays}");
+}
+
+/// A refusal is words that someone reads or an agent gets, and no text laid out in lines: of a method that many classes have it names the
+/// first and says how many more, with a plain space between them.
+#[test]
+fn a_refusal_is_plain_words() {
+    let classes: String = (0..8).map(|i| format!("class Shop{i}:\n    def sell(self) -> int:\n        return {i}\n\n\n")).collect();
+    let g = python(&[("pack/__init__.py", ""), ("pack/shops.py", &classes)]);
+    let Err(why) = Hierarchy::grouped(&g, &one("Runs", &["sell"])) else { panic!("a method stays with its class") };
+    assert!(why.contains("Shop0`") && why.contains(", + 3, and stays with its class"), "{why}");
+    assert!(why.chars().all(|c| !c.is_whitespace() || c == ' '), "{why:?}");
 }
 
 /// A name an outline prints is understood where it is of one block alone, in each language alike. One the program does not have, or has
@@ -1502,7 +1597,7 @@ fn follows(o: &Outline) -> Value {
 /// interfaces, openness, entries, touches and order.
 fn a_proposal_is_what_the_code_that_carries_it_out_is(language: &str) {
     let (moved, crossed) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
-    let mut runner = TestRunner::new(Config { cases: 48, failure_persistence: None, ..Config::default() });
+    let mut runner = common::draws(48 * common::times(), "a proposal");
     let asked = runner.run(&sketch(), |sketch| {
         let (was, is) = sketch.places();
         if was == is {
@@ -1523,7 +1618,7 @@ fn a_proposal_is_what_the_code_that_carries_it_out_is(language: &str) {
         }
         Ok(())
     });
-    asked.unwrap_or_else(|why| panic!("{why}"));
+    asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
     let (moved, crossed) = (moved.into_inner(), crossed.into_inner());
     assert!(moved > 20 && crossed > 3, "definitions move, also between packages: {moved}, {crossed}");
 }

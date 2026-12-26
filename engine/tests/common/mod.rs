@@ -8,6 +8,42 @@ use atlas_engine::decide::{prophetize, Prophetized};
 use atlas_engine::principles::{check, Finding};
 use atlas_engine::revelation::{revelation, Stand};
 use atlas_engine::{analyze, flow, Both, EdgeKind, Graph, Options};
+use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+
+/// A number of the environment, `or` where it has none.
+fn number(name: &str, or: u64) -> u64 {
+    std::env::var(name).ok().filter(|n| !n.is_empty()).map_or(or, |n| n.parse().unwrap_or_else(|_| panic!("{name} is a number")))
+}
+
+/// How the groupings of `outlines.rs` and `grouping.rs` are drawn, in the names `sample.rs` has: from one seed, so that the suite asks the
+/// same each time and turns red for what was changed; and from a fresh one, so many times as often, by the laws every night
+/// (`.github/workflows/laws.yml`). A failure names both.
+#[allow(dead_code)]
+pub fn drawn_with() -> String {
+    format!("drawn with ATLAS_SAMPLE_SEED={} ATLAS_SAMPLE_N={}", number("ATLAS_SAMPLE_SEED", 1), times())
+}
+
+/// So many times the ordinary draws are asked.
+#[allow(dead_code)]
+pub fn times() -> usize {
+    number("ATLAS_SAMPLE_N", 1) as usize
+}
+
+/// What draws `cases` of `what`: a function of the seed and of `what`, so that a draw is the same whatever else is drawn.
+#[allow(dead_code)]
+pub fn draws(cases: usize, what: &str) -> TestRunner {
+    let mut state = what.bytes().fold(number("ATLAS_SAMPLE_SEED", 1), |s, b| (s ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    // splitmix64, as `sample.rs` has it
+    let mut next = || {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let z = (state ^ (state >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        let z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)).to_le_bytes()
+    };
+    let seed: Vec<u8> = (0..4).flat_map(|_| next()).collect();
+    let config = Config { cases: cases as u32, failure_persistence: None, ..Config::default() };
+    TestRunner::new_with_rng(config, TestRng::from_seed(RngAlgorithm::ChaCha, &seed))
+}
 
 /// Callers each of whom makes a path whole alone, the disjunction `a ∨ b` as `Touch::by` holds it.
 #[allow(dead_code)]

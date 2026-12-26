@@ -29,8 +29,6 @@ pub struct Cut {
     /// The blocks that hold test code alone, and those that hold no code: a Makefile's targets.
     pub tests: BTreeSet<String>,
     pub bare: BTreeSet<String>,
-    /// What the author wrote a part is for. What any other block is for stands with its node in the graph.
-    pub docs: BTreeMap<String, String>,
     /// How many blocks a reader oversees at a glance (`GLANCE`): above it a picture gives the names alone.
     pub glance: usize,
 }
@@ -44,6 +42,9 @@ pub struct Piece {
     pub id: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
+    /// That it does nothing (`Hierarchy::does`), by which nothing is left of a block that groups took the rest of.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub idle: Option<Idle>,
     /// How many functions it holds.
     #[serde(skip_serializing_if = "none")]
     pub functions: usize,
@@ -52,6 +53,14 @@ pub struct Piece {
     pub entries: Vec<(usize, EntryKind, String)>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub touches: Vec<Touched>,
+}
+
+/// How far a piece does nothing: at all, or in the program without its test code, of which a use starts or ends in it.
+#[derive(Serialize, Clone, Copy, Debug, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Idle {
+    Always,
+    WithoutTests,
 }
 
 /// A place of the world a piece touches, with its kind and glyph, and how many of its touches are of that place. It is named by its
@@ -149,9 +158,16 @@ impl Cut {
             }
         }
         let at: HashMap<(usize, bool), usize> = held.keys().enumerate().map(|(i, k)| (*k, i)).collect();
+        let blocks = Hierarchy::of(g);
+        let idle = |by_test: bool, nodes: &[&Node]| match [by_test, true].map(|tests| nodes.iter().any(|n| blocks.does(n, tests))) {
+            [true, _] => None,
+            [_, true] => Some(Idle::WithoutTests),
+            _ => Some(Idle::Always),
+        };
         let piece = |((p, by_test), nodes): (&(usize, bool), &Vec<&Node>)| Piece {
             id: whole.frames[*p][0].clone(),
             test: *by_test,
+            idle: idle(*by_test, nodes),
             functions: nodes.iter().filter(|n| is_function(n)).count(),
             entries: nodes
                 .iter()
@@ -215,7 +231,6 @@ impl Cut {
         }
         let names = names.names;
 
-        let blocks = Hierarchy::of(g);
         let tops = &blocks.units.tops;
         let several = tops.len() > 1;
         let ids = |held: Vec<Block>| held.iter().map(|b| b.holds[0].clone()).collect::<Vec<String>>();
@@ -243,12 +258,6 @@ impl Cut {
         let without = |tests| known.iter().filter(|id| !counts(id, tests)).map(|id| id.to_string()).collect::<BTreeSet<String>>();
         let bare = without(true);
         let tests = without(false).difference(&bare).cloned().collect();
-        // a part is for what the one package it holds is for, else for what the package of its name is
-        let doc = |(part, held): (&String, &Vec<String>)| {
-            let of = if let [one] = held.as_slice() { Some(one) } else { held.iter().find(|held| named(held) == *part) };
-            Some((part.clone(), node(of?)?.doc.clone()))
-        };
-        let docs = parts.iter().filter_map(doc).collect();
         Cut {
             pieces,
             uses,
@@ -262,7 +271,6 @@ impl Cut {
             parts,
             tests,
             bare,
-            docs,
             glance: GLANCE,
         }
     }

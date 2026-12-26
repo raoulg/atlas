@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::flow::{self, Units};
 use crate::folder::Folders;
-use crate::look::{listed, together, Ink, Look};
+use crate::look::{listed, spaced, together, Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
 
 pub mod cut;
@@ -59,7 +59,7 @@ impl Blocks {
         }
         let around = blocks.last().is_some_and(|rest| !rest.holds.is_empty());
         blocks.retain(|b| !b.holds.is_empty());
-        apart(&mut blocks);
+        apart(&mut blocks, &[]);
         let rest = blocks.pop_if(|_| around);
         Blocks { of: of.to_string(), asked: String::new(), passed: vec![], blocks, rest, tests, groups: Rc::default() }
     }
@@ -72,6 +72,11 @@ impl Blocks {
     /// The place that was asked of, by its name, where it holds one block alone and `of` is that block, opened.
     pub fn asked(&self) -> &str {
         &self.asked
+    }
+
+    /// The way in, by ids: the place that was asked of, and each block that was passed through to the one these blocks stand in, the last.
+    pub fn way_in(&self) -> impl Iterator<Item = &str> {
+        self.passed.iter().chain([&self.of]).map(String::as_str)
     }
 
     /// The blocks, but for the rest of the program.
@@ -92,16 +97,18 @@ impl Blocks {
 
 /// Names `blocks` apart, each with the least that does. A block named by the id it holds goes by the fewest of the id's last
 /// names that are the end of no other block's, as a type does (`model::Shared`): `web` alone, `shop.web` beside a part `web`. A
-/// name someone gave stays whole. Blocks whose whole names are alike say what they hold, which no other block does.
-fn apart(blocks: &mut [Block]) {
-    let ends: Vec<Vec<String>> =
-        blocks.iter().map(|b| if b.holds == [b.name.as_str()] { ends(&b.name) } else { vec![b.name.clone()] }).collect();
+/// name someone gave stays whole. Blocks whose whole names are alike say what they hold, which no other block does. The blocks they stand
+/// `beside` have their names already, and keep them.
+fn apart(blocks: &mut [Block], beside: &[Block]) {
+    let whole = |b: &Block| vec![b.name.clone()];
+    let ends = blocks.iter().map(|b| if b.holds == [b.name.as_str()] { ends(&b.name) } else { whole(b) });
+    let ends: Vec<Vec<String>> = ends.chain(beside.iter().map(whole)).collect();
     for (i, b) in blocks.iter_mut().enumerate() {
         let alone = |end: &&String| ends.iter().enumerate().all(|(j, others)| i == j || !others.contains(end));
         b.name = ends[i].iter().find(alone).or(ends[i].last()).cloned().unwrap_or_default();
     }
     loop {
-        let mut seen: HashSet<String> = HashSet::new();
+        let mut seen: HashSet<String> = beside.iter().map(|b| b.name.clone()).collect();
         let twice: HashSet<String> = blocks.iter().filter(|b| !seen.insert(b.name.clone())).map(|b| b.name.clone()).collect();
         if twice.is_empty() {
             return;
@@ -393,15 +400,14 @@ impl<'g> Pieces<'g> {
     }
 
     /// The packages of the rest of the program that use one of the blocks or are used by one, each by the least of its name that
-    /// tells it apart, from the blocks too.
+    /// tells it apart, from the blocks and the names they have too.
     pub(crate) fn beside(&self, asked: &Blocks) -> Vec<Block> {
         let around = blocks(asked.rest.iter().flat_map(|rest| &rest.holds));
         let inner = Block { name: String::new(), holds: asked.blocks.iter().flat_map(|b| b.holds.clone()).collect() };
         let q = self.by(around.iter().chain([&inner]).collect());
         let met: BTreeSet<usize> = q.lines.keys().filter(|(a, b)| (*a).max(*b) == around.len()).map(|(a, b)| *a.min(b)).collect();
-        let mut near: Vec<Block> = met.into_iter().map(|i| around[i].clone()).chain(asked.blocks.iter().cloned()).collect();
-        apart(&mut near);
-        near.truncate(near.len() - asked.blocks.len());
+        let mut near: Vec<Block> = met.into_iter().map(|i| around[i].clone()).collect();
+        apart(&mut near, &asked.blocks);
         near
     }
 
@@ -647,7 +653,7 @@ impl Outline {
             let about = match holds.as_slice() {
                 _ if border == Some(b) || group => None,
                 [one] => Some(one),
-                held => held.iter().find(|id| **id == block.name),
+                held => held.iter().find(|one| tree.written(one).last().is_some_and(|part| bare(part) == one.as_str())),
             };
             let interface = q.ranked(offers[b].iter().map(|(o, by)| (o, by.values().copied().collect())), |o, uses| Name {
                 name: q.said(o),
@@ -1159,6 +1165,8 @@ pub struct Hierarchy<'g> {
     ends: HashMap<&'g str, bool>,
     /// The packages whose own module holds no code and is an end of a use.
     bare: HashSet<&'g str>,
+    /// The blocks in which code stands that does something (`does`), each with whether some of it is no test code.
+    acts: HashMap<String, bool>,
 }
 
 /// Every unit, of the top of each part and below.
@@ -1190,6 +1198,7 @@ impl<'g> Hierarchy<'g> {
         let mut program = Hierarchy::of(g);
         let groups = Groups::of(grouping, &|name| program.named(name))?;
         program.tree.place(groups);
+        program.acts = program.acting();
         Ok(program)
     }
 
@@ -1213,11 +1222,26 @@ impl<'g> Hierarchy<'g> {
         for n in g.nodes.iter().filter(|n| n.kind != NodeKind::Module && !n.library) {
             code.entry(&n.module).and_modify(|held| held.push(n));
         }
-        Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare }
+        let acts = HashMap::new();
+        let mut program = Hierarchy { g, units, tree: Tree::of(g, groups), places, modules, code, ends, bare, acts };
+        program.acts = program.acting();
+        program
     }
 
-    /// The blocks `held` of the place `of`, `rest` around them.
-    fn blocks(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
+    /// What `acts` holds, by where the code stands in the tree.
+    fn acting(&self) -> HashMap<String, bool> {
+        let mut acts: HashMap<String, bool> = HashMap::new();
+        for n in self.g.nodes.iter().filter(|n| self.does(n, true)) {
+            let (module, piece) = self.tree.piece(n);
+            for up in self.tree.way(&piece.map_or(format!("{module}$"), str::to_string)) {
+                *acts.entry(up).or_default() |= self.does(n, false);
+            }
+        }
+        acts
+    }
+
+    /// The blocks `held` of the place `of`, `rest` around them, as `Blocks::new` makes them, in the tree with the groups.
+    pub fn blocks(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
         Blocks { groups: self.tree.groups.clone(), ..Blocks::new(of, held, rest, tests) }
     }
 
@@ -1282,8 +1306,8 @@ impl<'g> Hierarchy<'g> {
     }
 
     /// Whether what stands in `id` counts: a module that is no test, or any module where `tests` are asked for, and so a class or a
-    /// function. The own code of a module counts by what it does, a group by what it holds, and a block that groups took something from
-    /// by what is left in it.
+    /// function. The own code of a module counts by what it does, so where test code alone does something in it, it is test code; a group
+    /// counts by what it holds, and a block that groups took something from by what is left in it.
     fn counts(&self, id: &str, tests: bool) -> bool {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().any(|id| self.counts(id, tests));
@@ -1295,7 +1319,8 @@ impl<'g> Hierarchy<'g> {
             return tests || !self.tree.is_test(n);
         }
         let idle = self.is_bare(id) && !self.is_end(id, tests) || self.tree.told_apart(id) && !self.stands_beside(id, tests);
-        if idle || self.is_emptied(id, tests) {
+        let tested = !tests && id.ends_with('$') && self.acts.get(id) == Some(&false);
+        if idle || tested || self.is_emptied(id, tests) {
             return false;
         }
         let own = id.strip_suffix('$');
@@ -1332,18 +1357,13 @@ impl<'g> Hierarchy<'g> {
         code.any(|n| self.tree.piece(n).1.is_none() && self.does(n, tests)) || self.defined(module).next().is_none()
     }
 
-    /// Whether groups took all of the block `id`: no code that does something stands in it.
+    /// Whether groups took all of the block `id`: no code that does something stands in it, and no block that they took nothing from.
     fn is_emptied(&self, id: &str, tests: bool) -> bool {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().all(|id| self.is_emptied(id, tests));
         }
-        if self.tree.taken(id).is_empty() {
-            return false;
-        }
-        !self.g.nodes.iter().filter(|n| self.does(n, tests)).any(|n| {
-            let (module, piece) = self.tree.piece(n);
-            self.tree.stands_in(&piece.map_or(format!("{module}$"), str::to_string), id)
-        })
+        let acts = self.acts.get(id).is_some_and(|own| tests || *own);
+        !acts && !self.tree.taken(id).is_empty() && !self.inner(id).iter().any(|k| k != id && self.counts(k, tests))
     }
 
     /// The groups that are not among the blocks `asked`, nor the place these are of.
@@ -1399,11 +1419,19 @@ impl<'g> Hierarchy<'g> {
     /// child: a package beside its tests, a module of functions.
     fn through(&self, of: &str, held: Vec<Block>, rest: Vec<String>, tests: bool) -> Blocks {
         let (mut at, mut asked, mut passed, mut held) = (of.to_string(), "", vec![], held);
-        while let Some(id) = Some(held.as_slice()).filter(|held| held.len() == 1 && !tests).and_then(|held| self.id(&held[0])) {
-            let mut inner = self.opened(&id);
+        let inside = |id: &str| {
+            let mut inner = self.opened(id);
             inner.retain(|b| b.holds.iter().any(|id| self.counts(id, tests)));
-            // a module of neither classes nor functions is its own code
-            if inner.is_empty() || matches!(inner.as_slice(), [own] if own.name.trim_end_matches('$') == id.trim_end_matches('$')) {
+            inner
+        };
+        // the own code of `id` alone is `id`: a module of neither classes nor functions, or a package of which no more counts
+        let own = |inner: &[Block], id: &str| match inner {
+            [own] => own.holds[0].trim_end_matches('$') == id.trim_end_matches('$'),
+            _ => inner.is_empty(),
+        };
+        while let Some(id) = Some(held.as_slice()).filter(|held| held.len() == 1 && !tests).and_then(|held| self.id(&held[0])) {
+            let inner = inside(&id);
+            if own(&inner, &id) && inner.first().is_none_or(|b| own(&inside(&b.holds[0]), &id)) {
                 break;
             }
             asked = if of.is_empty() { &self.g.root } else { bare(of) };
@@ -1674,8 +1702,8 @@ impl<'g> Hierarchy<'g> {
         let goes_by = |id: &str| id == name || id.ends_with(&ends);
         let code = self.g.own_code(true);
         let held: Vec<&Node> = code.values().copied().filter(|n| n.kind != NodeKind::Module && goes_by(&n.id)).collect();
-        // a sum written in place is a class the module does not define
-        let moves = held.iter().filter(|n| above(&n.id) == Some(&n.module)).map(|n| n.id.clone()).collect();
+        // the blocks of a module, by whatever name it has them (`app.GET /notes`): a sum written in place is a class no module defines
+        let moves = held.iter().filter(|n| self.tree.within(&n.id, &n.module) == [n.id.as_str()]).map(|n| n.id.clone()).collect();
         let moves = self.outermost_of(own_first(moves, |id| self.tree.is_test(code[id])));
         // a constant or an alias is no piece of the graph, which has it by what imports it, what sets it and what a function changes
         let imported =
@@ -1696,7 +1724,7 @@ impl<'g> Hierarchy<'g> {
             _ if !moves.is_empty() => Ok(moves),
             [] => Ok(vec![]),
             [one] => Err(format!("it is a {what} of the {holder} {one} and stays with it. Name {one}.")),
-            _ => Err(format!("it is a {what} of each of {}, and stays with its {holder}. Name the {holder}.", few(of, NAMES))),
+            _ => Err(format!("it is a {what} of each of {}, and stays with its {holder}. Name the {holder}.", spaced(&few(of, NAMES)))),
         }
     }
 

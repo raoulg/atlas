@@ -2070,15 +2070,22 @@ and `shop.web` are the outermost blocks. Asked for by its name it is one block, 
 of a part beside other parts is that part, and one that holds a single block is that block.
 
 A quotient to one block has no lines and says nothing of the program, so a place that holds one block alone, that is no test
-code, is passed through to the first place in it that holds several, and where none does to the last there is. So the outline of a
+code, is passed through to the first place in it that holds several, and where none does to the last there is. A part that holds one
+block is that block, on the way in too. So the outline of a
 script that is one module is of the functions in it.
+
+Test code is in an outline where a reader asks for it, or where what is asked for holds nothing else. An outline without it is that of the
+program as if its tests were not written: a package's own module that holds the tests of its modules and no more is a block with the tests
+and none without, and a module that keeps a table is one either way, also where a test is all that reads it. What is opened in a picture
+brings no test code to it, so a block that holds nothing else does not open there.
 
 Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
 no level of the program puts in one: a path out of the place into one package outside and back from another would close a
 cycle no code has. So the rest stands at the border: its lines are drawn, and it is in no layer and no cycle. It is named by
 the packages in it that have a line to a block or from one, which is again a quotient of the same uses: by those packages,
-with the blocks taken as one.
+with the blocks taken as one. The blocks have their names already and keep them, so each of these packages goes by the least of its name
+that tells it apart from the others and from what the blocks are called.
 
 Of more than fifteen blocks, which is no longer one look, the text keeps two numbers of each block (Interface of a block):
 how often the others use it, the sum over its interface, and its openness. The second alone does not tell a block in use from
@@ -2129,8 +2136,11 @@ leaves these in the module. The own module of a package that holds others is a b
 written in it, and a group that names it takes them along.
 
 *What is left.* A module without the functions and classes that groups took is what is left of it. It says without what, and where that
-is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. A block of which nothing
-is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it.
+is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. That is said of the
+module: closed on the block, opened of the place whose inside is shown, also where the way in passed through a group that holds the
+module alone. Its own code beside its functions and classes never held them, so inside the module that is without nothing. A block of
+which nothing is left is no block: no function or class stands in it, its module does nothing itself, no use starts or ends in it, and it
+holds no block that groups took nothing from.
 
 *Two maps.* The place says which level is drawn, the grouping what the levels are. Neither asks for the other, so they go in either
 order, and a group can be the place: opened, it shows what it holds, each as itself. A folder that is a block of the code is that
@@ -2138,7 +2148,8 @@ block. Any other is all that lies in it, and so is one of whose block nothing is
 inside it, and beside them what of its code stands in a group that does not.
 
 *What is the reader's and what is the code's.* The reader gives the names and what stands together. All that follows is a function of
-the code and the grouping: whoever asks, in whatever order the groups and what they hold are written, gets one outline. A group is
+the code and the grouping: whoever asks, in whatever order the groups and what they hold are written, gets one outline. A name is a
+name and no more: a group called as a block beside it is called changes what the two go by, and nothing that is said of either. A group is
 told from a block of the code wherever it is said, by what it holds, each thing named from where the group stands (`record` and
 `measure.metrics`, of a group in `hpo`). It has no purpose, since no author wrote one, and that is no gap in the code. No word of an
 outline judges a grouping. Groups that use one another round are a cycle, as blocks are, and whether a division is a good one is
@@ -2168,8 +2179,9 @@ constant, of a class that is caught or asked about, of a member of an enum, of a
 Such a use stays with the module when the function that has it is grouped elsewhere, so of that function the law does not hold
 (#526).
 **Where.** `Grouping` (`outline/grouping.rs`), as it is given; `Tree` (`outline/tree.rs`), where each block stands, the one place a
-grouping changes anything; `Hierarchy::grouped`. `atlas-code outline --groups` and `groups` of the MCP tool `outline`. The laws are in
-`engine/tests/grouping.rs`, the pair is `engine/tests/pairs/grouping`.
+grouping changes anything; `Hierarchy::grouped`. `atlas-code outline --groups`, `groups` of the MCP tool `outline`, and `Sight::groups`, of a
+view; in the page `regroup` (`viewer/plan.js`; An outline as a picture). The laws are in `engine/tests/grouping.rs`, those of the page
+in `engine/tests/outlines.rs`, the pair is `engine/tests/pairs/grouping`.
 
 ### Interface of a block
 **What.** The image of the lines into a block: which of its elements something outside it uses.
@@ -2311,8 +2323,10 @@ nothing else; without `beside` the names are a place, whose test code is left ou
 names: one whose code is gone, as it may be while a program is worked on, has no column until it is back.
 
 Where one of the blocks stands in another, each piece of the code stands in the innermost that names it (Outline): it is a block of its
-own, and the one around it is what it holds beside that, closed and opened, and the picture says without what. A module's own code is
-told from its classes and functions inside the module alone, and is the module where it is asked for with other blocks.
+own, and the one around it is what it holds beside that, closed and opened, and the picture says without what. A part is no more than the
+blocks it holds, so beside some of them it is the others: one block that is left is that block, and where none is left there is none. A
+module's own code is told from its classes and functions inside the module alone, and is the module where it is asked for with other
+blocks.
 
 A row of columns and an opened column are the order drawn along one line. What uses stands before what it uses: at its left in the
 row, above it in the column. The blocks of a cycle are one element of the order, so they stand next to one another, first the one that
@@ -2363,6 +2377,28 @@ function of the view and of the data (`drawnAs`): of a comparison it is the flow
 the outline. The view keeps what was asked, so the outline is back when the comparison is gone, and the page says why it draws the
 one for the other.
 
+*Groups.* The page cuts its outline by the program's tree, and a grouping is nodes put into that tree (Grouping). So all that is
+drawn of a block is drawn of a group by the same rules: its card, its frame, its row in the order, its column. The grouping is part of
+what is looked at, as the opened blocks are, so it is a member of the view, `groups`, in the form it is given in, and an empty one is
+none. A page reads a view from its address, with no engine to ask, so it has the tree too: one function for what a block stands in
+(`standsAt`), which a grouping changes, and one law that holds the page's outline under a grouping to the engine's.
+
+A group goes in a view by its id, `group:Runs`, which no code has, or by its name where no code has that for its id. So an address
+the page writes is read back as the picture it was written of, whatever a group is called.
+
+Of a group alone the picture says that it is one. Its card is in the colour of what a reader chooses, has the edges of two more
+cards behind it, and says what the group holds where a block has its purpose; its frame has that colour, and the words "a group"
+in its title. A line that ends at a group has no colour of a warning (Grouping). A block a group took something from says
+without what and where that is, on its card, and opened, under the title of the picture. A group that is not in the picture is
+named with the block it stands in, and going there opens what stands around it, as going to a symbol does.
+
+The flowchart's blocks are the code's own, so it draws none of a grouping, and the view keeps it. A group in focus is a place, and
+the flowchart of that place is of the code the group names, each block of it whole.
+
+A view outlives the code it was made of. A grouping whose code is gone for a part is drawn for the rest (Grouping). One that is
+refused is not drawn: the page says why, in the engine's words, and stays on the picture it has; where it has none, as when an
+address is opened or the code is read anew, that is the picture of the code's own tree, and the view goes on asking.
+
 *Choosing.* A person chooses the blocks to set beside one another in the picture or by their names. A name stands for the block that has
 it, a method's for the class it is written in; one that several blocks go by stands for none, and which they are is
 said. The choice is a mark on the picture, as a pin is, and no part of what the picture is a
@@ -2383,4 +2419,7 @@ block and no title and goes no way twice, a block stands in the grid exactly whe
 leaves every other frame its rows, their order and its lines. Of blocks beside one another: they stand so where the view says it, and
 never those of a folder; the same names without it have the same blocks and lines; the columns are the same in whatever order
 they are asked for, a column is as wide as a card and its lanes, the page stands on the first of them where the row is too wide to read whole, no line without a cycle runs up or to the left, and two lines share a
-way only from the block they leave or to the block they end in.
+way only from the block they leave or to the block they end in. Of groups (`regroup`, `Sight::groups`): for groupings drawn at random
+the page reads what the engine reads and refuses what it refuses, in its words, and at every place, closed and opened, its outline is
+the engine's; a view and its address have the groups; a group is marked, and no line that ends at one warns; and outside a block that
+holds all of a group's code the picture is what it was, the same boxes in the same places.

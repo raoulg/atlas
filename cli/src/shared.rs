@@ -5,7 +5,7 @@
 //! - `look.json`: a view an agent asks the page to go to, and a box or line it points at there,
 //!   taken by the page once;
 //! - `notes.json`: what the reader wrote on a box or a line, and whether an agent resolved it;
-//! - `serving.json`: where `atlas-code serve` serves the page, for a link to the place of a note;
+//! - `serving.json`: where `atlas-code serve` serves the page, for a link to the place of a note, and the folder it is the page of;
 //! - `vision.json`: what an agent has in view, the working tree with some files written otherwise,
 //!   drawn beside the working tree until the agent retracts it;
 //! - `annotations.json`: what an agent says of a box or a line (what a condition means, what a step
@@ -351,8 +351,14 @@ pub fn serving(repo: &Path) -> Option<String> {
     read(&file(repo, "serving.json"))?.get("url")?.as_str().map(str::to_string)
 }
 
+/// The folder that page is of, which may be the repository or a project in it: the ids of the page are those of its reading.
+pub fn served(repo: &Path) -> Option<PathBuf> {
+    read(&file(repo, "serving.json"))?.get("folder")?.as_str().map(PathBuf::from).filter(|folder| folder.is_dir())
+}
+
 pub fn set_serving(repo: &Path, url: &str) -> Result<()> {
-    write(&file(repo, "serving.json"), &serde_json::json!({ "url": url }))
+    let folder = atlas_engine::repo::Repo::real(repo);
+    write(&file(repo, "serving.json"), &serde_json::json!({ "url": url, "folder": folder }))
 }
 
 /// The address of a note's place: the page `atlas-code serve` serves at `url`, in the view the note was

@@ -112,7 +112,7 @@ fn a_block_is_for_what_its_first_sentence_says() {
     assert_eq!(counter.doc, "");
     let nested = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/pairs/outline/nested/clean");
     let project = top(&analyze_repo(&[nested], &Options::default()).expect("reads both parts"));
-    assert_eq!(block(&project, "shop").holds, ["jobs", "shop"], "the project holds more than its package");
+    assert_eq!(block(&project, "shop").holds, ["shop", "timers"], "the project holds more than its package");
     assert_eq!(block(&project, "shop").doc, "A shop: its orders, and the page that shows them.");
 }
 
@@ -735,6 +735,19 @@ fn graphs() -> &'static [(String, Graph)] {
     })
 }
 
+/// The program of `files`, each by its path and its text, read from a folder of its own.
+fn written(files: &[(&str, &str)]) -> Graph {
+    let root = std::env::temp_dir().join(format!("atlas-outline-{}", std::process::id()));
+    for (file, text) in files {
+        let file = root.join(file);
+        std::fs::create_dir_all(file.parent().expect("has a folder")).expect("makes the folder");
+        std::fs::write(file, text).expect("writes the file");
+    }
+    let g = analyze_repo(std::slice::from_ref(&root), &Options::default()).expect("reads the program");
+    let _ = std::fs::remove_dir_all(root);
+    g
+}
+
 /// The sets of blocks that say all of a program: its outermost level, the inside of each block of a level, and what each folder
 /// and file of it holds, with the rest around them; and of a module the blocks between it and what stands in it, its classes and all
 /// else as one.
@@ -807,19 +820,22 @@ fn a_set_of_blocks_cuts_the_program() {
                 blocks.of().is_empty() || part(n) == blocks.of() || format!("{}.", n.id).starts_with(&format!("{}.", blocks.of()))
             };
             let below = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
-            let bare = |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id);
+            let test = |n: &Node| !blocks.tests() && atlas_engine::test_code(n, |id| g.node(id));
+            let bare =
+                |n: &Node| below(&n.id) && n.touches.is_empty() && g.nodes.iter().all(|x| x.id == n.id || x.module != n.id || test(x));
             let ends = &ends[usize::from(blocks.tests())];
             // the own code of a module that says nothing: of a package's, and of one that stands in the set by what it holds
             let opened = |m: &str| ids.iter().any(|id| g.node(id).is_some_and(|d| d.kind != NodeKind::Module && d.module == m));
             let idle = |n: &Node| n.kind == NodeKind::Module && !says(n, ends) && (bare(n) || opened(&n.id));
-            let test = |n: &Node| !blocks.tests() && atlas_engine::test_code(n, |id| g.node(id));
             let asked = |n: &&Node| !n.library && n.kind != NodeKind::External && (n.kind == NodeKind::Module || says(n, ends));
             for n in g.nodes.iter().filter(asked).filter(|n| !test(n) && !idle(n)) {
                 if home(g, &blocks, &n.id).is_none() && (whole || inside(n)) {
                     broken.push(format!("{name}, inside `{}`: `{}` stands in none of {names:?}", blocks.of(), n.id));
                 }
             }
-            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)) {
+            // a level has the blocks of tests too, which an outline leaves out
+            let of_tests = |m: &Node| !whole && g.nodes.iter().any(|x| x.module == m.id && x.id != m.id && test(x));
+            for module in ids.iter().filter_map(|id| g.node(id.strip_suffix('$')?)).filter(|m| !of_tests(m)) {
                 own += usize::from(bare(module));
                 let code =
                     g.nodes.iter().filter(|n| home(g, &blocks, &n.id).is_some_and(|b| holds(&blocks, b, &format!("{}$", module.id))));
@@ -1286,11 +1302,22 @@ fn what_enters_a_block_is_what_the_rest_uses_inside_it() {
 }
 
 /// A place that holds one block alone, that is no test code, is passed through to the first place that holds several, and the
-/// answer says which was asked: it is what asking for that place gives. One block stands alone only where it holds none.
+/// answer says which was asked: it is what asking for that place gives. One block stands alone only where it holds none. Asked also of a
+/// package of which nothing but its own module is no test code, which opens into the functions of that module.
 #[test]
 fn a_place_of_one_block_is_that_block_opened() {
     let mut passed = 0;
-    for (name, g) in graphs() {
+    let test = "from pack.sums import total\n\n\ndef test_total() -> None:\n    assert total(1) == 3\n";
+    let own = written(&[
+        ("pyproject.toml", "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n"),
+        ("pack/__init__.py", ""),
+        ("pack/sums/__init__.py", "def price(x: int) -> int:\n    return 2 * x\n\n\ndef total(x: int) -> int:\n    return price(x) + 1\n"),
+        ("pack/sums/test_total.py", test),
+        ("pack/tests/__init__.py", ""),
+        ("pack/tests/test_more.py", test),
+    ]);
+    assert_eq!(names_of(&top(&own).blocks), ["total", "price"]);
+    for (name, g) in graphs().iter().chain([&("a package of its own module".to_string(), own)]) {
         let h = Hierarchy::of(g);
         for blocks in whole(g) {
             let opens = |b: &Block| h.inside(&b.holds[0]).is_ok_and(|inside| inside.blocks().len() > 1);
