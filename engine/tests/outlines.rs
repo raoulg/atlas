@@ -234,9 +234,14 @@ fn places(g: &Graph) -> Vec<(Value, Place)> {
     out
 }
 
-/// What is broken between the page's answer and the engine's, for one view.
+/// What is broken between the page's answer and the engine's, for one view. The rest of the program is a block of the frame of the place
+/// alone, so its packages go by the names they have there, whatever is open.
 fn broken(g: &Graph, o: &Opened, page: &Value) -> Option<String> {
-    let (blocks, lines, ..) = said(&o.place.outline(g, &o.closed(), &o.place.rest));
+    let (mut blocks, lines, ..) = said(&o.place.outline(g, &o.closed(), &o.place.rest));
+    let (closed, ..) = said(&o.place.outline(g, &o.place.blocks, &o.place.rest));
+    for (k, rest) in closed.as_object()?.iter().filter(|(_, b)| b["rest"] == json!(true)) {
+        blocks[k]["packages"] = rest["packages"].clone();
+    }
     if page["blocks"] != blocks {
         let (a, b) = (page["blocks"].as_object()?, blocks.as_object()?);
         let differs = a.keys().chain(b.keys()).find(|k| a.get(*k) != b.get(*k))?;
@@ -408,7 +413,7 @@ fn a_folder_and_the_name_of_its_code_have_one_outline() {
     let (mut asked, mut whose): (Vec<(&Graph, Vec<Value>)>, Vec<Vec<String>>) = (vec![], vec![]);
     for (_, g) in graphs() {
         let starts = Starts::of(g);
-        let modules = g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && !n.file.is_empty());
+        let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library && !n.file.is_empty());
         let modules: Vec<(&str, &str)> = modules.map(|n| (n.id.as_str(), n.file.as_str())).collect();
         let names: BTreeSet<&str> = modules.iter().flat_map(|(id, _)| id.match_indices('.').map(|(i, _)| &id[..i])).collect();
         let (mut views, mut of) = (vec![], vec![]);
@@ -496,7 +501,7 @@ fn astray(g: &Graph, view: &Value, page: &Value) -> Option<String> {
     let holds = |m: &&atlas_engine::Node| {
         !m.touches.is_empty() || g.edges.iter().any(|e| e.src == m.id && e.kind == atlas_engine::EdgeKind::Contains)
     };
-    let modules = g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library).filter(holds);
+    let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library).filter(holds);
     let first = g.parts.first().map_or("", |p| p.id.as_str());
     let within = |m: &atlas_engine::Node, id: &String| match id.strip_prefix("part:") {
         Some(part) => part == if m.part.is_empty() { first } else { m.part.as_str() },
@@ -601,7 +606,7 @@ fn blocks_in_one_line_stand_in_their_order() {
     held(&["line"]);
 }
 
-/// A name typed stands for the block that has it, a function's for the block it is written in, and the outline of what it stands for is
+/// A name typed stands for the block that has it, a method's for the block it is written in, and the outline of what it stands for is
 /// of that block.
 #[test]
 fn a_name_typed_stands_for_its_block() {
@@ -618,31 +623,38 @@ fn blocks_stand_beside_one_another_where_the_view_says_so() {
 
 /// The words on an outline say what its lines and its blocks say: the sentence on the order, how open a block is, the packages of
 /// the rest on each side, and the lines of a block in the panel. A block among few says what it is for or that no one wrote it,
-/// one among many its name alone.
+/// one among many its name alone; a function says its signature, as much of it as its card has room for, and what it gives first.
 #[test]
 fn an_outline_says_in_words_what_its_lines_say() {
-    held(&["order", "openness", "glance", "rest", "panel"]);
+    held(&["order", "openness", "glance", "rest", "panel", "signature"]);
 }
 
-/// What a piece stands in, as the page is handed it, is code: the classes around it, the module's own code, the module and the packages
-/// above it. A part is no frame: the page is told what each holds, since a part may go by the name of a package in it.
+/// What a piece stands in, as the page has it, is what the code says: the classes and functions it is written in or its module's own code,
+/// which in the module of a package stands around what is written there, the module and the packages above it. A part is none of these:
+/// the page is told what each holds, since a part may go by the name of a package in it.
 #[test]
 fn a_piece_stands_in_code() {
-    for (name, g) in graphs() {
-        let of = |id: &str| g.node(id).map(|n| (n.kind, n.module.clone()));
-        for piece in Cut::of(g).pieces {
-            let own = piece.frames.iter().position(|id| id.ends_with('$')).unwrap_or_else(|| panic!("{name}: {:?}", piece.frames));
-            let module = piece.frames[own].trim_end_matches('$');
-            let above: Vec<String> =
-                module.match_indices('.').map(|(i, _)| module[..i].to_string()).chain([module.to_string()]).rev().collect();
-            assert_eq!(piece.frames[own + 1..], above, "{name}");
+    let programs: Vec<Value> = graphs().iter().map(|(_, g)| json!({"data": page(g), "pieces": true})).collect();
+    let answers: Vec<Vec<Vec<String>>> = serde_json::from_value(node("outlines.mjs", &[], &programs)).expect("a list for each program");
+    let mut functions = 0;
+    for ((name, g), pieces) in graphs().iter().zip(answers) {
+        let package = |m: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{m}.")));
+        for frames in pieces {
+            let written: Vec<&atlas_engine::Node> =
+                frames.iter().map_while(|id| g.node(id)).take_while(|n| n.kind != NodeKind::Module).collect();
+            let module = written.first().map_or_else(|| frames[0].strip_suffix('$').expect("a module's own code"), |n| n.module.as_str());
             assert!(
-                piece.frames[..own].first().is_none_or(|id| of(id) == Some((NodeKind::Class, module.into()))),
-                "{name}: {:?}",
-                piece.frames
+                written.iter().all(|n| n.module == module && matches!(n.kind, NodeKind::Class | NodeKind::Function)),
+                "{name}: {written:?}"
             );
+            let own = (written.is_empty() || package(module)).then(|| format!("{module}$"));
+            let above: Vec<String> = module.match_indices('.').map(|(i, _)| module[..i].to_string()).chain([module.to_string()]).collect();
+            let is: Vec<String> = written.iter().map(|n| n.id.clone()).chain(own).chain(above.into_iter().rev()).collect();
+            assert_eq!(frames, is, "{name}");
+            functions += usize::from(written.first().is_some_and(|n| n.kind == NodeKind::Function));
         }
     }
+    assert!(functions > 500, "the finest cut has the functions: {functions}");
 }
 
 /// The outline of a place is of the whole program around it: whatever is asked for and opened, each end of each use stands in one
@@ -721,7 +733,7 @@ fn several_blocks_are_the_outline_the_engine_has_of_them() {
             }
         }
         let named = |id: &String| {
-            let class = g.node(id).is_some_and(|n| n.kind == atlas_engine::NodeKind::Class);
+            let class = g.node(id).is_some_and(|n| n.kind == NodeKind::Class);
             if class {
                 format!("cls:{id}")
             } else {
@@ -764,17 +776,27 @@ fn whole(g: &Graph, page: &Value, tests: bool) -> Option<String> {
         Some(own) => own == inner,
         None => inner.strip_prefix(id).is_some_and(|rest| rest.is_empty() || rest.starts_with('.')),
     };
-    // of a module opened into its classes the classes are blocks, and its own code is one more
-    let class = |id: &String| g.node(id).is_some_and(|n| n.kind == atlas_engine::NodeKind::Class);
-    for n in g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && (tests || !n.test)) {
-        let held = blocks.keys().flat_map(holds).filter(|id| !class(id) && stands(&n.id, id)).count();
-        let of_code = g.nodes.iter().any(|m| m.module == n.id && m.kind != atlas_engine::NodeKind::Module);
-        if held > 1 || (held == 0 && of_code) {
+    // of a module that is opened the classes and functions are blocks, each of them, and its own code is one more where it says something
+    let ids: BTreeSet<String> = blocks.keys().flat_map(holds).collect();
+    let written = |n: &&atlas_engine::Node| matches!(n.kind, NodeKind::Class | NodeKind::Function) && !n.library && n.module != n.id;
+    let outermost = |n: &&atlas_engine::Node| n.id.strip_prefix(&format!("{}.", n.module)).is_some_and(|name| !name.contains(['.', ':']));
+    let code = |n: &&atlas_engine::Node| tests || !atlas_engine::test_code(n, |id| g.node(id));
+    for n in g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library && (tests || !n.test)) {
+        let held = ids.iter().filter(|id| g.node(id).is_none_or(|n| n.kind == NodeKind::Module) && stands(&n.id, id)).count();
+        let theirs: Vec<&atlas_engine::Node> = g.nodes.iter().filter(|m| m.module == n.id).filter(written).filter(outermost).collect();
+        let opened = theirs.iter().filter(|m| ids.contains(&m.id)).count();
+        if held > 1 || (held == 0 && opened == 0 && !theirs.is_empty()) {
             return Some(format!("the module {} stands in {held} blocks", n.id));
+        }
+        if opened > 0 && opened != theirs.iter().copied().filter(code).count() {
+            return Some(format!("the module {} is opened into {opened} of {:?}", n.id, theirs.iter().map(|m| &m.id).collect::<Vec<_>>()));
         }
     }
     let test = |id: &String| {
-        let mut theirs = g.nodes.iter().filter(|n| n.kind == atlas_engine::NodeKind::Module && !n.library && stands(&n.id, id)).peekable();
+        if let Some(n) = g.node(id).filter(|n| n.kind != NodeKind::Module) {
+            return !code(&n);
+        }
+        let mut theirs = g.nodes.iter().filter(|n| n.kind == NodeKind::Module && !n.library && stands(&n.id, id)).peekable();
         theirs.peek().is_some() && theirs.all(|n| n.test)
     };
     if let Some(k) = blocks.keys().find(|k| !tests && holds(k).iter().all(test)) {

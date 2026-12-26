@@ -36,6 +36,14 @@ pub(crate) fn together(words: &str) -> String {
     words.replace(' ', &TOGETHER.to_string())
 }
 
+/// `a, b and c`.
+pub(crate) fn listed(names: &[String]) -> String {
+    match names {
+        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => names.concat(),
+    }
+}
+
 /// How a report looks: what each piece is wrapped in, and the width its lines wrap at.
 pub struct Look {
     pub ink: fn(Ink, &str) -> String,

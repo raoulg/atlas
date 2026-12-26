@@ -578,8 +578,8 @@ const partNamed = name => { const part = name.replace(/^part:/, ""); return UNIT
 const boxNamed = name => (name.endsWith("$") && !blocksOfCode(name).length ? name.slice(0, -1) : name);
 const blocksNamed = name => {
   if (/^(cls|fam):/.test(name)) return [name];
-  const part = partNamed(name);
-  return part === null ? blocksOfCode(boxNamed(name)) : topUnits(part);
+  const part = partNamed(name), of = part === null ? blocksOfCode(boxNamed(name)) : topUnits(part);
+  return of.length || byId.get(name)?.kind !== "function" ? of : [name];
 };
 // what the flowchart has in focus: the names as it reads them, those in a package that stands there for its own module left to it
 const focusNames = () => {
@@ -595,9 +595,16 @@ const partOfUnit = u => { const m = [...byId.values()].find(n => n.kind === "mod
 // the focus, as `~out` it takes data from it; opened, each side holds the packages of the rest (`~in:app.serve`)
 // (`focusBase`, `restSides`)
 const REST = "~rest";
-// what the reader puts in focus: a package by its name, a class or a base class by its block (`cls:`, `fam:`)
+// what the reader puts in focus: a package by its name, a class or a base class by its block (`cls:`, `fam:`), a function by its id
 const focusKey = step => (step.startsWith("unit:") ? step.slice(5) : step);
 const isRest = u => u.startsWith("~");
+// The name the box of a step of the overview has in focus: a block's own; a function's id; of a method the class it is of, where the
+// overview has no block of that class. None for a part, for the rest, and for a method of a class that has a block
+const focusedAs = step => {
+  if (/^(unit|cls|fam):/.test(step)) return isRest(focusKey(step)) ? null : focusKey(step);
+  const n = byId.get(step);
+  return n?.kind === "function" ? step : n?.cls && !MAP.frames.has(`n:cls:${n.cls}`) ? `cls:${n.cls}` : null;
+};
 // the focus last planned: the packages of its rest, those of them that share a type with it (the most first), and the
 // packages in it (`focusBase`)
 let FOCUS = {rest: [], around: [], steps: new Set(), above: new Map()};
@@ -3193,9 +3200,11 @@ const focusBase = () => {
     if (!focused.has(fid)) focused.set(fid, named.has(focusKey(fr.get(fid).step)) || isFocused(fr.get(fid).parent));
     return focused.get(fid);
   };
-  // a frame holds the focus when a package of the focus lies in it or is it
+  // a function is in focus in a block that is, or by itself, by the name its box has (`focusedAs`)
+  const alone = P => named.has(focusedAs(P.steps[0])), inFocus = P => !!P && (isFocused(P.parent) || alone(P));
+  // a frame holds the focus when a block or a function of the focus lies in it or is it
   const holding = new Set();
-  for (const fid of fr.keys()) if (isFocused(fid)) for (let f = fid; f; f = fr.get(f).parent) holding.add(f);
+  for (const fid of [...[...fr.keys()].filter(isFocused), ...[...F0.pills.values()].filter(alone).map(P => P.parent)]) for (let f = fid; f; f = fr.get(f).parent) holding.add(f);
   // a block of the rest: a package that holds no code in focus, or beside a class or base in focus a block of its package
   // that holds none; the rest's own are those that lie in no such block
   const apart = fid => !!fid && !holding.has(fid) && (!!unitAt(fid) || holding.has(fr.get(fid).parent));
@@ -3203,7 +3212,7 @@ const focusBase = () => {
   const restOf = fid => { let f = fid; while (f && !restTop(f)) f = fr.get(f).parent; return f; };
   // the block of `F₀`'s places a type's box is while its family is closed: its kind
   const rest = "n:unit:" + REST, kindIn = k => { const t = F0.places.get(k)?.type; return t ? "t:" + kindOf(t) : k; };
-  const mine = [...F0.pills.values()].filter(P => isFocused(P.parent));
+  const mine = [...F0.pills.values()].filter(inFocus);
   const kinds = new Set(mine.flatMap(P => [...P.D.keys(), ...P.C.keys()]).map(kindIn));
   const star = new Set([...F0.places.keys()].filter(k => kinds.has(kindIn(k))));
   // the libraries and the homes of the fiber: each with the types of it the fiber holds
@@ -3213,17 +3222,17 @@ const focusBase = () => {
   }
   const pills = new Map();
   for (const P of F0.pills.values()) {
-    if (isFocused(P.parent)) { pills.set(P.id, P); continue; }
+    if (inFocus(P)) { pills.set(P.id, isFocused(P.parent) ? P : {...P, parent: null}); continue; }
     const only = m => new Map([...m].filter(([k]) => star.has(k)));
     // a package of the rest never opens, so a function of it stands in its package, whatever class or base holds it there
     let parent = P.parent;
     while (parent && !apart(parent)) parent = fr.get(parent).parent;
     pills.set(P.id, {...P, parent, D: only(P.D), C: only(P.C), goes: only(P.goes), whole: only(P.whole)});
   }
-  const calls = F0.calls.filter(c => c.some(f => isFocused(F0.pills.get("n:" + f)?.parent)));
+  const calls = F0.calls.filter(c => c.some(f => inFocus(F0.pills.get("n:" + f))));
   // a function of the rest stands where it draws a line to the fiber or a call into it
   const called = new Set(calls.flat().map(f => "n:" + f));
-  for (const [id, P] of pills) if (!isFocused(P.parent) && !P.D.size && !P.C.size && !called.has(id)) pills.delete(id);
+  for (const [id, P] of pills) if (!inFocus(P) && !P.D.size && !P.C.size && !called.has(id)) pills.delete(id);
   const frames = new Map(), tops = [];
   for (const [fid, f] of fr) {
     if (isFocused(fid)) frames.set(fid, isFocused(f.parent) ? f : {...f, parent: null});
@@ -3233,16 +3242,21 @@ const focusBase = () => {
   // the packages of the rest that share a type with the focus, each with the kinds of the types it shares, whatever is folded
   const shares = new Map();
   for (const P of pills.values()) {
-    if (isFocused(P.parent)) continue;
+    if (inFocus(P)) continue;
     const u = focusKey(fr.get(restOf(P.parent))?.step || ""), ts = [...P.D.keys(), ...P.C.keys()].filter(k => places.get(k)?.type).map(kindIn);
     if (!shares.has(u)) shares.set(u, new Set());
     ts.forEach(t => shares.get(u).add(t));
   }
+  // the blocks around each block and each function; around a class that has no block, those that hold all its functions
+  const above = new Map(), ups = fid => (fid ? [focusKey(fr.get(fid).step), ...ups(fr.get(fid).parent)] : []);
+  const stands = (key, fid) => above.set(key, above.has(key) ? above.get(key).filter(u => ups(fid).includes(u)) : ups(fid));
+  for (const P of F0.pills.values()) stands(focusedAs(P.steps[0]), P.parent);
+  for (const f of fr.values()) stands(focusKey(f.step), f.parent);
   if (!SIDE) FOCUS = {
     rest: tops,
     around: [...shares].filter(([, s]) => s.size).map(([u, s]) => ({u, n: s.size})).sort((a, b) => b.n - a.n || a.u.localeCompare(b.u)),
     steps: new Set([...frames.values()].filter(f => isFocused(f.id)).map(f => f.step)),
-    above: new Map([...fr].map(([fid, f]) => { const up = []; for (let a = f.parent; a; a = fr.get(a).parent) up.push(focusKey(fr.get(a).step)); return [focusKey(f.step), up]; })),
+    above,
   };
   if (tops.length) frames.set(rest, {id: rest, step: "unit:" + REST, parent: null, hue: null, title: stepName("unit:" + REST)});
   return {...F0, places, pills, frames, calls};
@@ -3605,8 +3619,8 @@ const united = () => {
 // ---- the outline: what the blocks of a place use of one another ----
 // The quotient of the uses by a set of blocks (docs/reference/mathematics.md, "Outline"), taken here from the finest cut the
 // engine hands the page (`outline::cut::Cut`), so that opening a block asks no one; `engine/tests/outlines.rs` holds it to the
-// engine's own answer. A block is an id of the hierarchy (a package, a module, `pkg$` for a package's own module, a class) or a
-// part; two readings drawn as one have no cut, since what their outline is is not derived
+// engine's own answer. A block is an id of the hierarchy (a package, a module, `x$` for a module's own code, a class, a function) or
+// a part; two readings drawn as one have no cut, since what their outline is is not derived
 const CUT = D.outline || null;
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 // the names of the blocks `ids` beside one another, each the least that tells it apart, as `Blocks::new` gives them: the fewest of
@@ -3623,7 +3637,9 @@ const namedApart = ids => {
 const lastName = id => { const last = id.replace(/\$$/, "").split(".").pop().split("::").pop(); return id.endsWith("$") ? `${last} itself` : last; };
 const idStandsIn = (inner, id) => inner.startsWith(id) && (inner.length === id.length || inner[id.length] === "." || inner[id.length] === "$");
 // a block by the name the flowchart gives its box, so that a note on a package is on it in both views
-const blockStepOf = id => (id.startsWith("part:") ? id : (byId.get(id)?.kind === "class" ? "cls:" : "unit:") + id);
+const blockStepOf = id => (id.startsWith("part:") ? id : ({class: "cls:", function: ""}[byId.get(id)?.kind] ?? "unit:") + id);
+// the function a block is, where it is one
+const functionOf = b => { const n = byId.get(b.id); return n?.kind === "function" ? n : null; };
 const outlineOpen = id => { const [open, k] = openSet(id); return open.has(k); };
 const codeOf = id => CUT.parts[id] || [id];
 // What is drawn is a function of the view and the data: the outline where the view asks for it and the page has the cut of one
@@ -3672,6 +3688,17 @@ const takeView = o => {
 };
 // the view as it is drawn: what an agent is told is on the page, and what a note is written on
 const drawnData = () => { const {outline, beside, ...o} = viewData(); return drawnAs() === "outline" ? {outline, ...(beside ? {beside} : {}), ...o} : o; };
+// What a block, or a piece of the code, stands in by its id, itself first where it is a block, as the engine has it (`Tree::written`):
+// the classes and functions it is written in, the own code of a package's module or that of the module where it is written in none, the
+// module and the packages around it. `blockAround`: the first of these that is a block
+const idsAbove = id => (id ? [id, ...idsAbove(id.slice(0, Math.max(0, id.lastIndexOf("."), id.lastIndexOf("::"))))] : []);
+const PACKAGES = new Set(modules.flatMap(m => idsAbove(m.id).slice(1)));
+const standsAt = id => {
+  const n = byId.get(id), code = n && n.kind !== "module", m = code ? n.module : id.replace(/\$$/, ""), own = m + "$";
+  const within = code ? idsAbove(id).filter(k => k !== m && idStandsIn(k, m) && ["class", "function"].includes(byId.get(k)?.kind)) : [];
+  return [...within, ...(id === own || (code && (!within.length || PACKAGES.has(m))) ? [own] : []), ...idsAbove(m)];
+};
+const blockAround = id => standsAt(id).find(k => CUT.known.has(k)) ?? null;
 // every block that stands in the block `id`, at any depth
 const withinOutline = id => {
   const held = new Set(), walk = u => { for (const k of CUT.inside[u] || []) if (k !== id && !held.has(k)) { held.add(k); walk(k); } };
@@ -3693,9 +3720,9 @@ const outlineLevel = (ids, tests, apart = [], through = []) => {
   return (held.length === 1 && !alone && !through.includes(held[0]) && insideOf(held[0], tests, apart, [...through, held[0]])) || {blocks: held, tests: all, through};
 };
 // whether the block `k` stands in the block `b` and is not it
-const standsWithin = (k, b) => k !== b && (withinOutline(b).has(k) || codeOf(b).some(h => idStandsIn(k, h)));
+const standsWithin = (k, b) => k !== b && codeOf(b).some(h => standsAt(k).includes(h));
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
-// is the block's own code alone, as in a module without classes
+// is the block's own code alone
 const insideOf = (id, tests, apart = [], through = [id]) => {
   const beside = apart.filter(b => standsWithin(b, id));
   const level = CUT.inside[id] && outlineLevel(CUT.inside[id].filter(k => !beside.some(b => k === b || standsWithin(k, b))), tests, apart, through);
@@ -3707,40 +3734,42 @@ const blocksIn = id => (CUT.inside[id] || []).filter(k => k !== id);
 const outlineTops = () => CUT.top.flatMap(id => (CUT.parts[id] ? blocksIn(id) : [id]));
 // the rest of the program around `ids`: the coarsest blocks none of them stands in and that stand in none of them
 const outsideOf = (ids, tests) => {
-  const code = ids.flatMap(codeOf), out = [];
-  const untouched = u => !code.some(id => idStandsIn(id, u)), inside = u => code.some(id => idStandsIn(u, id));
-  const walk = id => { const of = codeOf(id); if (of.every(inside)) return; if (of.every(untouched)) out.push(...of); else blocksIn(id).forEach(walk); };
+  const code = new Set(ids.flatMap(codeOf)), around = new Set([...code].flatMap(standsAt)), out = [];
+  const untouched = u => !around.has(u), inside = u => standsAt(u).some(k => code.has(k));
+  const walk = id => {
+    const of = codeOf(id);
+    if (of.every(inside)) return;
+    if (of.every(untouched)) { out.push(...of); return; }
+    // the own code of a package's module, beside the classes and functions in it
+    if (CUT.inside[id]?.includes(id)) out.push(id);
+    blocksIn(id).forEach(walk);
+  };
   CUT.top.forEach(walk);
   return out.filter(u => !CUT.bare.has(u) && (tests || !CUT.tests.has(u)));
 };
-// A block as it is asked for from outside what holds it: a module's own code (`shop.orders$`) is told from its classes inside the
-// module alone, and is the module beside other blocks. `askedAs`: the name it is put in focus by
-const blockFrom = id => { const module = id.replace(/\$$/, ""); return CUT.inside[module]?.some(k => k !== id && byId.get(k)?.kind === "class") ? module : id; };
+// A block as it is asked for from outside what holds it: a module's own code (`shop.orders$`) is told from its classes and functions
+// inside the module alone, and is the module beside other blocks. `askedAs`: the name it is put in focus by
+const blockFrom = id => { const module = id.replace(/\$$/, ""); return CUT.inside[module]?.some(k => ["class", "function"].includes(byId.get(k)?.kind)) ? module : id; };
 const askedAs = id => { const b = blockFrom(id); return byId.get(b)?.kind === "class" ? "cls:" + b : b; };
-// the names a package, a module or a class can be typed by, each with its block
+// the names a package, a module, a class or a function can be typed by, each with its block
 const blockNames = () => [...CUT.known].filter(id => !id.endsWith("$") && !CUT.bare.has(id)).map(id => ({name: id.startsWith("part:") ? id.slice(5) : short(id), id}));
-// The blocks a typed name can stand for, each with the whole name it goes by: a block by its id, else by its name in the program, and
-// a function or a method by either, whose block is the one it is written in; else those that go by it last, the blocks before the
-// functions. Test code gives way to the program's, as in the text (`Hierarchy::find`). One is what the name stands for, and of
-// several the name says none
+// The blocks a typed name can stand for, each with the whole name it goes by: a block by its id, else by its name in the program,
+// else by the last of it; and by each of these a function after the other blocks, and a method, whose block is the one it is written
+// in. Test code gives way to the program's, as in the text (`Hierarchy::find`). One is what the name stands for, and of several the
+// name says none
 const blocksCalled = text => {
-  const names = blockNames(), code = OWN.filter(n => n.kind !== "external" && n.kind !== "module" && n.kind !== "class").map(n => ({name: short(n.id), id: n.id, last: n.name, n}));
-  const written = ({n}) => {
-    let id = n.cls || n.module;
-    if (CUT.known.has(id + "$")) return blockFrom(id + "$");
-    while (id && !CUT.known.has(id)) id = id.slice(0, Math.max(0, id.lastIndexOf(".")));
-    return id || null;
-  };
-  const ways = [names.filter(b => b.id === text), names.filter(b => b.name === text), code.filter(f => f.id === text), code.filter(f => f.name === text), names.filter(b => lastName(b.id) === text || b.id.endsWith("." + text)), code.filter(f => f.last === text || f.id.endsWith("." + text))];
-  const found = (ways.find(way => way.length) || []).map(b => ({name: b.name, id: b.n ? written(b) : blockFrom(b.id)})).filter(b => b.id), own = found.filter(b => !CUT.tests.has(b.id));
+  const names = blockNames().map(b => ({...b, last: lastName(b.id)})), code = OWN.filter(n => n.kind === "method" || n.kind === "composition").map(n => ({name: short(n.id), id: n.id, last: n.name, in: blockAround(n.id)}));
+  const [functions, blocks] = [true, false].map(is => names.filter(b => (byId.get(b.id)?.kind === "function") === is)), ways = [b => b.id === text, b => b.name === text, b => b.last === text || b.id.endsWith("." + text)];
+  const found = (ways.flatMap(goes => [blocks.filter(goes), [...functions, ...code].filter(goes)]).find(way => way.length) || []).map(b => ({name: b.name, id: blockFrom(b.in || b.id)})), own = found.filter(b => !CUT.tests.has(b.id));
   return [...new Map((own.length ? own : found).map(b => [b.id, b])).values()];
 };
 // The block a name in focus stands for, one for each name: a package the picture passes through (`shop`) is the block of those that
 // stand in it, or the part they are all of. None where the program has no block of that name
 const blockAsked = name => {
-  const part = `part:${partNamed(name)}`;
+  const part = `part:${partNamed(name)}`, id = name.replace(/^cls:/, "");
   if (CUT.parts[part]) return part;
-  const of = /^(cls|fam):/.test(name) ? [name.slice(4)] : blocksOfCode(name, outlineTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
+  // a module's own code that is no block is the module
+  const own = [id, id.replace(/\$$/, "")].find(b => CUT.known.has(b)), of = own ? [own] : blocksOfCode(id, outlineTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
   return (of.length > 1 ? Object.keys(CUT.inside).find(all) : of.find(b => CUT.known.has(b))) ?? null;
 };
 // The blocks in focus, by whatever names; those that hold one thing are one, as a part and the one block that is all of it
@@ -3852,7 +3881,7 @@ const outlineOf = () => {
     });
   };
   const home = homes([...blocks.keys()]), lines = linesBy(home), add = (m, k, n) => m.set(k, (m.get(k) || 0) + n);
-  for (const b of all) Object.assign(b, {doc: CUT.docs[b.id] || "", runs: new Set(), functions: 0, entries: [], touches: new Map()});
+  for (const b of all) Object.assign(b, {doc: CUT.docs[b.id] || byId.get(b.id?.replace(/\$$/, ""))?.doc || "", runs: new Set(), functions: 0, entries: [], touches: new Map()});
   CUT.pieces.forEach((p, i) => {
     const b = blocks.get(home[i]);
     if (!b) return;
@@ -3917,15 +3946,15 @@ const linesOf = (lines, key) => {
   const at = end => lines.filter(l => l[end] === key).sort((x, y) => y.uses - x.uses || byText(x.from, y.from) || byText(x.to, y.to));
   return {uses: at("from"), usedBy: at("to")};
 };
-// the box of an outline that a module or a class stands in: its block, else the smallest opened one around it; none in the rest
+// the box of an outline that a piece of the code stands in: its block, else the smallest opened one around it; none in the rest
 const outlineHome = ({blocks, frames}, id) => {
-  const boxes = [...[...blocks.values()].filter(b => !b.rest).flatMap(b => b.holds.map(h => [b.key, h])), ...[...frames.values()].filter(F => F.key).flatMap(F => codeOf(F.id).map(h => [F.key, h]))];
-  const around = boxes.filter(([, h]) => idStandsIn(id, h) || h === `${id}$`);
-  return around.reduce((a, b) => (!a || b[1].length > a[1].length ? b : a), null)?.[0] ?? null;
+  const boxes = new Map([...[...frames.values()].filter(F => F.key).flatMap(F => codeOf(F.id).map(h => [h, F.key])), ...[...blocks.values()].filter(b => !b.rest).flatMap(b => b.holds.map(h => [h, b.key]))]);
+  return standsAt(byId.get(id)?.kind === "module" ? `${id}$` : id).map(k => boxes.get(k)).find(Boolean) ?? null;
 };
 if (CUT) {
   CUT.tests = new Set(CUT.tests); CUT.bare = new Set(CUT.bare);
   CUT.known = new Set([...CUT.top, ...Object.keys(CUT.inside), ...Object.values(CUT.inside).flat()]);
+  for (const p of CUT.pieces) p.frames = standsAt(p.id);
 }
 
 // ---- the outline as a picture: what each block says of itself, and the graph the layout places ----
@@ -3960,16 +3989,32 @@ const times = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 const timesUsed = b => b.interface.reduce((n, name) => n + name.uses, 0);
 // How much of a block the others use, as its card says it: the count of its functions, and the bar it fills, `CARD.bar` long. A
 // block of which one function is used shows that it is. A block of types or constants is used and runs nothing for the others, so
-// it says how often it is used, and has no bar: an empty one stands on a block that Atlas follows no use of
+// it says how often it is used, and has no bar: an empty one stands on a block that Atlas follows no use of. So does a function, of which
+// the others run all or nothing
 const openSaid = b => {
   const {used, of} = b.open, uses = timesUsed(b);
-  if (!used && uses) return {text: times(uses, "use"), bar: null};
+  if (functionOf(b) || (!used && uses)) return {text: times(uses, "use"), bar: null};
   return of ? {text: `${used} / ${of}`, bar: used && Math.max(4, CARD.bar * used / of)} : null;
 };
 // the same in full, where the pointer is on it and in the panel
 const usedSaid = b => {
   const {used, of} = b.open, uses = timesUsed(b);
-  return [uses ? `used ${times(uses, "time")}` : "Atlas follows no use of it", of ? `${used} of ${times(of, "function")} used from outside` : "it holds no functions"].join(" · ");
+  return [uses ? `used ${times(uses, "time")}` : "Atlas follows no use of it", ...(functionOf(b) ? [] : [of ? `${used} of ${times(of, "function")} used from outside` : "it holds no functions"])].join(" · ");
+};
+// The arrow of a function as its signature writes it: each thing it takes, and what it gives, with the signs of its language.
+// `signatureSaid`, on one line; `signed`, in at most two lines of a card, with as many parameters as leave room for what it gives
+const signatureOf = n => {
+  const said = p => (p.rest ? "…" : "") + p.name + (p.type ? ": " + p.type : ""), plain = t => t.replace(/\s+/g, " "), typed = langOf(n) === "typescript";
+  return {takes: (n.params || []).map(p => plain(said(p))), close: typed && n.returns ? "):" : ")", gives: n.returns ? (typed ? "" : "-> ") + plain(n.returns.written) : ""};
+};
+const signatureSaid = n => { const {takes, close, gives} = signatureOf(n); return `(${takes.join(", ")}${close} ${gives}`.trim(); };
+const signed = (n, width, size) => {
+  const {takes, close, gives} = signatureOf(n);
+  for (let k = takes.length; ; k--) {
+    const shown = [...takes.slice(0, k), ...(k < takes.length ? [`+ ${takes.length - k}`] : [])], words = shown.length ? shown.map((t, i) => (i ? "" : "(") + t + (i < shown.length - 1 ? "," : close)) : ["(" + close];
+    const lines = packed([...words, ...(gives ? [gives] : [])], " ", width, Infinity, size, () => "");
+    if (!k || (lines.length < 3 && lines.every(t => size(t) <= width))) return lines.slice(0, 2).map(t => cutTo(t, width, size));
+  }
 };
 // the places of one kind a block touches, in the words of its card: the one the code names by that name, a value of the program's
 // own by its last; more than one by their kind and how many
@@ -3979,7 +4024,8 @@ const placeSaid = ({kind, places}) => {
   return modules.some(m => idStandsIn(named, m.id)) ? lastName(named) : named;
 };
 const NO_PURPOSE = "no purpose written";
-// what a closed block says: on one line its name and how much of it is used from outside; what it is for; the names it offers; and
+// what a closed block says: on one line its name and how much of it is used from outside; what it is for; the names it offers, or of a
+// function its signature; and
 // on one line what the world starts in it and the places it touches, those that find no room by the sign of their kind alone. Each
 // row with its place in the box. `size` is the width of a text in a role of the type; of a block among many (`few` is false) the
 // card is its name. A card is as wide as its title asks for, within bounds, or `wide`
@@ -3994,11 +4040,10 @@ const cardOf = (b, title, few, size, wide = 0) => {
   if (few) {
     const purpose = b.doc ? packed(b.doc.split(/\s+/).map(fits("doc", 14)), " ", inner, 2, t => size("doc", t), () => "…") : [NO_PURPOSE];
     for (const text of purpose) row("doc", 17, {text: text.replace(/[\s,;:([]+…$/, "…"), gap: !b.doc});
-    if (b.interface.length) {
-      y += 3;
-      const words = b.interface.map(n => fits("name", size("name", more(b.interface.length)))(n.name));
-      for (const text of packed(words, " · ", inner, 1, t => size("name", t), more)) row("name", 17, {text, all: b.interface.map(n => `${n.name} ${n.uses}`)});
-    }
+    const fn = functionOf(b), offers = b.interface.map(n => fits("name", size("name", more(b.interface.length)))(n.name));
+    const names = fn ? signed(fn, inner, t => size("name", t)) : packed(offers, " · ", inner, 1, t => size("name", t), more);
+    if (names.length) y += 3;
+    for (const text of names) row("name", 17, {text, all: fn ? [signatureSaid(fn)] : b.interface.map(n => `${n.name} ${n.uses}`)});
     const starts = b.entries.filter(e => e.kind !== "export");
     const chips = [...(starts.length ? [{glyph: "cmd", role: "doc", text: starts.map(startsSaid).join(" · ")}] : []), ...b.touches.map(t => ({glyph: t.glyph, role: "chip", text: placeSaid(t), places: t.places}))];
     if (chips.length) {
@@ -4057,8 +4102,8 @@ const orderSaid = O => {
   return [linked(place) ? "" : NO_USE.columns, said && order ? `${said}; else ${order}` : said || order].filter(Boolean).join("; ");
 };
 // Which blocks are shown without all they hold, since some of it is asked for as a block of its own: `metrics` where its class
-// `Repeats` stands beside it
-const withoutSaid = O => O.place.blocks.flatMap(b => {
+// `Repeats` stands beside it. The own code of the module that is opened never held what is written beside it
+const withoutSaid = O => O.place.blocks.filter(b => !O.place.through.includes(b)).flatMap(b => {
   const apart = O.place.blocks.filter(k => standsWithin(k, b)), names = O.frames.get("").names, out = apart.filter(k => !apart.some(a => standsWithin(k, a))).map(k => names.get(k)), one = out.length === 1;
   const listed = out.length > 2 ? `${out.slice(0, 2).join(", ")} and ${out.length - 2} more` : out.join(" and ");
   return out.length ? [`${names.get(b)} is shown without ${listed}, which ${O.place.beside ? `${one ? "stands" : "stand"} beside it` : one ? "is a block of its own" : "are blocks of their own"}`] : [];
@@ -4247,7 +4292,7 @@ const frameLaid = async (O, key, size, lay, room) => {
   };
   // the layout is the page's, which keeps it and hands it out again for the same graph: what stands beside it is put in a copy
   const laid = root.children.length ? await lay(root) : {children: [], edges: [], width: 0, height: 0}, children = [...laid.children];
-  let {width: w, height: h} = laid;
+  let {width: w, height: h} = laid, down = 0;
   // the grid: each column as wide as its widest block, each row as high as its highest
   if (grid) {
     const cells = [];
@@ -4266,6 +4311,10 @@ const frameLaid = async (O, key, size, lay, room) => {
       h = Math.max(h, y + pad);
       y += gap.side;
     }
+    // the rest reaches below the grid too: beside rows less high than that it stands further down, and what runs to it runs on
+    const at = children.findIndex(c => c.id === "rest:below"), below = children[at];
+    down = below ? Math.max(0, y - gap.side + gap.row - below.y) : 0;
+    if (down) { children[at] = {...below, y: below.y + down}; h = Math.max(h, below.y + down + below.height); }
   }
   for (const c of children) {
     pos.set(c.id, {x: c.x, y: c.y, w: c.width, h: c.height});
@@ -4273,7 +4322,10 @@ const frameLaid = async (O, key, size, lay, room) => {
   }
   // a link of a cycle comes to both its ends from below, so at its second end it is laid out from the block down
   const legs = new Map(laid.edges.map(e => [e.id, sharp(e.sections.flatMap(s => [s.startPoint, ...(s.bendPoints || []), s.endPoint]))]));
-  for (const L of F.lines) { const id = lineId(L); runs.set(id, L.round ? turned(legs.get(id), legs.get(`${id}<`), !links.get(id).text.length) : legs.get(id)); }
+  for (const L of F.lines) {
+    const id = lineId(L), leg = legs.get(id);
+    runs.set(id, L.round ? turned(leg, legs.get(`${id}<`), !links.get(id).text.length) : L.to === REST ? [...leg.slice(0, -1), {...leg.at(-1), y: leg.at(-1).y + down}] : leg);
+  }
   if (key) {
     const title = size("title", titleOf(O, F)) + 8;
     pos.set(`title:${key}`, {x: pad, y: 0, w: title, h: FRAME.title});

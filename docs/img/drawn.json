@@ -1251,11 +1251,11 @@
   "nodes": [
    [
     "unit:sunspots.cli",
-    "cliAtlas follows no use of it \u00b7 0 of 1 function used from outside0 / 1The command line: a run names the source and thefiles, and hands them down.1 command"
+    "\u25b8cliAtlas follows no use of it \u00b7 0 of 1 function used from outside0 / 1The command line: a run names the source and thefiles, and hands them down.1 command"
    ],
    [
     "unit:sunspots.download",
-    "downloadused 3 times \u00b7 1 of 1 function used from outside1 / 1A file from the web, kept as it came: SILSO's, at `RAW`unless the caller names another.RAW \u00b7 downloadRAW 2\ndownload 1Web\nWeb(www.sidc.be)Web 2File(data/raw/sunspots.csv)data/raw/sunspots.csv"
+    "\u25b8downloadused 3 times \u00b7 1 of 1 function used from outside1 / 1A file from the web, kept as it came: SILSO's, at `RAW`unless the caller names another.RAW \u00b7 downloadRAW 2\ndownload 1Web\nWeb(www.sidc.be)Web 2File(data/raw/sunspots.csv)data/raw/sunspots.csv"
    ],
    [
     "unit:sunspots.plot",
@@ -1263,7 +1263,7 @@
    ],
    [
     "unit:sunspots.series",
-    "seriesused 2 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 1\nsmooth 1File(data/raw/sunspots.csv)data/raw/sunspots.csv"
+    "\u25b8seriesused 2 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 1\nsmooth 1File(data/raw/sunspots.csv)data/raw/sunspots.csv"
    ],
    [
     "unit:sunspots.settings",
@@ -1313,7 +1313,7 @@
    ],
    [
     "unit:sunspots.cli",
-    "cliAtlas follows no use of it \u00b7 0 of 1 function used from outside0 / 1The command line: a run names the source and thefiles, and hands them down.1 command"
+    "\u25b8cliAtlas follows no use of it \u00b7 0 of 1 function used from outside0 / 1The command line: a run names the source and thefiles, and hands them down.1 command"
    ],
    [
     "unit:sunspots.plot",
@@ -1324,12 +1324,8 @@
     "\u25be plot"
    ],
    [
-    "unit:sunspots.plot$",
-    "plot itselfFigures of a sunspot series: each kind of plot draws afigure, and every plot saves one."
-   ],
-   [
     "unit:sunspots.series",
-    "seriesused 2 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 1\nsmooth 1File(data/raw/sunspots.csv)data/raw/sunspots.csv"
+    "\u25b8seriesused 2 times \u00b7 2 of 2 functions used from outside2 / 2The monthly mean sunspot number as a frame indexedby month.load \u00b7 smoothload 1\nsmooth 1File(data/raw/sunspots.csv)data/raw/sunspots.csv"
    ]
   ],
   "edges": [

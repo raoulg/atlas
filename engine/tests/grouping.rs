@@ -56,20 +56,20 @@ fn manifest(language: &str) -> Files {
     files.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect()
 }
 
-/// A package whose own module holds a class and functions that use one another, beside a module that uses them and is used.
+/// A package whose own module holds a class, functions that use one another and a constant, beside a module that uses them and is used.
 fn own_module(language: &str) -> Graph {
     let (own, beside) = match language {
         "python" => (
-            "class Till:\n    def add(self, x: int) -> int:\n        return price(x)\n\n\ndef price(x: int) -> int:\n    return 2 * x\n\n\ndef total(x: int) -> int:\n    from pack.stock import count\n\n    return Till().add(x) + price(x) + count(x)\n",
-            "from pack import Till, price\n\n\ndef count(x: int) -> int:\n    return price(x)\n\n\ndef sold(x: int) -> int:\n    return Till().add(x)\n",
+            "RATE = 2\n\n\nclass Till:\n    def add(self, x: int) -> int:\n        return price(x)\n\n\ndef price(x: int) -> int:\n    return 2 * x\n\n\ndef total(x: int) -> int:\n    from pack.stock import count\n\n    return Till().add(x) + price(x) + count(x)\n",
+            "from pack import RATE, Till, price\n\n\ndef count(x: int) -> int:\n    return RATE * price(x)\n\n\ndef sold(x: int) -> int:\n    return Till().add(x)\n",
         ),
         "rust" => (
-            "pub mod stock;\n\npub struct Till;\n\nimpl Till {\n    pub fn add(&self, x: i32) -> i32 {\n        price(x)\n    }\n}\n\npub fn price(x: i32) -> i32 {\n    2 * x\n}\n\npub fn total(x: i32) -> i32 {\n    Till.add(x) + price(x) + stock::count(x)\n}\n",
-            "use crate::{price, Till};\n\npub fn count(x: i32) -> i32 {\n    price(x)\n}\n\npub fn sold(till: &Till, x: i32) -> i32 {\n    till.add(x)\n}\n",
+            "pub mod stock;\n\npub const RATE: i32 = 2;\n\npub struct Till;\n\nimpl Till {\n    pub fn add(&self, x: i32) -> i32 {\n        price(x)\n    }\n}\n\npub fn price(x: i32) -> i32 {\n    2 * x\n}\n\npub fn total(x: i32) -> i32 {\n    Till.add(x) + price(x) + stock::count(x)\n}\n",
+            "use crate::{price, Till, RATE};\n\npub fn count(x: i32) -> i32 {\n    RATE * price(x)\n}\n\npub fn sold(till: &Till, x: i32) -> i32 {\n    till.add(x)\n}\n",
         ),
         _ => (
-            "import { count } from \"./stock.js\";\n\nexport class Till {\n  add(x: number): number {\n    return price(x);\n  }\n}\n\nexport function price(x: number): number {\n  return 2 * x;\n}\n\nexport function total(x: number): number {\n  return new Till().add(x) + price(x) + count(x);\n}\n",
-            "import { price, Till } from \"./index.js\";\n\nexport function count(x: number): number {\n  return price(x);\n}\n\nexport function sold(x: number): number {\n  return new Till().add(x);\n}\n",
+            "import { count } from \"./stock.js\";\n\nexport const RATE = 2;\n\nexport class Till {\n  add(x: number): number {\n    return price(x);\n  }\n}\n\nexport function price(x: number): number {\n  return 2 * x;\n}\n\nexport function total(x: number): number {\n  return new Till().add(x) + price(x) + count(x);\n}\n",
+            "import { price, RATE, Till } from \"./index.js\";\n\nexport function count(x: number): number {\n  return RATE * price(x);\n}\n\nexport function sold(x: number): number {\n  return new Till().add(x);\n}\n",
         ),
     };
     let (at, to) = match language {
@@ -159,8 +159,8 @@ struct Code<'g> {
     sets: BTreeMap<String, BTreeSet<&'g str>>,
 }
 
-/// A module's own code, where the module holds no others: it stands beside the classes and holds no blocks.
-fn beside_classes(g: &Graph, id: &str) -> bool {
+/// A module's own code, where the module holds no others: it stands beside the classes and functions and holds no blocks.
+fn beside_definitions(g: &Graph, id: &str) -> bool {
     let holds_modules = |own: &str| g.nodes.iter().any(|n| n.kind == NodeKind::Module && n.id.starts_with(&format!("{own}.")));
     id.strip_suffix('$').is_some_and(|own| !holds_modules(own))
 }
@@ -193,7 +193,7 @@ impl<'g> Code<'g> {
             let mut ids: Vec<String> = at.match_indices('.').map(|(i, _)| at[..i].to_string()).chain([at.to_string()]).collect();
             ids.push(format!("part:{}", part_of(n)));
             ids.extend(around.map(|c| c.id.clone()));
-            if !beside_classes(g, &format!("{at}$")) || around.is_none_or(|c| c.kind != NodeKind::Class) {
+            if !beside_definitions(g, &format!("{at}$")) || around.is_none() {
                 ids.push(format!("{at}$"));
             }
             for id in ids {
@@ -267,7 +267,7 @@ impl<'g> Grouped<'g> {
         }
         let around = self.holder(group);
         let above: Vec<String> = self.code.above(&self.names(group)).into_iter().map(str::to_string).collect();
-        let mut at = above.into_iter().find(|id| !beside_classes(self.code.g, id));
+        let mut at = above.into_iter().find(|id| !beside_definitions(self.code.g, id));
         let place = loop {
             let Some(here) = at else { break around };
             let up = self.up_to(&here);
@@ -334,12 +334,14 @@ impl<'g> Grouped<'g> {
     }
 }
 
-/// What a group can name of a program: what an outline shows somewhere, and the functions.
+/// What a group can name of a program: what an outline shows somewhere, the inside of a module included.
 fn nameable(g: &Graph) -> Vec<String> {
     let several = g.parts.len() > 1;
-    let shown: HashSet<String> = Hierarchy::of(g).levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
+    let h = Hierarchy::of(g);
+    let shown: HashSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
+    let inside = |own: &str| h.inside(own).is_ok_and(|inside| inside.blocks().iter().any(|b| b.holds == [format!("{own}$")]));
     let named = |id: &String| match id.strip_suffix('$') {
-        Some(_) => shown.contains(id) || beside_classes(g, id),
+        Some(own) => shown.contains(id) || beside_definitions(g, id) && inside(own),
         None => !id.starts_with("part:") || several,
     };
     Code::of(g).sets.into_keys().filter(named).collect()
@@ -581,7 +583,7 @@ fn a_block_opened_shows_what_stands_in_it() {
         let h = grouped(g, grouping);
         let apart = Grouped::of(g, grouping);
         let ids: BTreeSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
-        for id in ids.into_iter().filter(|id| !beside_classes(g, id)) {
+        for id in ids.into_iter().filter(|id| !beside_definitions(g, id)) {
             let Ok(blocks) = h.inside(&id) else { continue };
             let Some(rest) = blocks.rest() else { continue };
             for n in g.own_code(blocks.tests()).values().filter(|n| does(n)) {
@@ -719,10 +721,7 @@ fn an_opened_group_shows_its_blocks_as_they_are() {
     let draw = (any::<Index>(), prop::collection::vec(any::<Index>(), 2..6));
     let asked = runner.run(&draw, |(program, names)| {
         let (name, g) = program.get(graphs());
-        // without a grouping a function is no block of an outline, and a module's own code no block without the classes beside it
-        let whole = |id: &String| !beside_classes(g, id) && g.node(id).is_none_or(|n| n.kind != NodeKind::Function);
-        let ids: Vec<String> = nameable(g).into_iter().filter(whole).collect();
-        let code = Code::of(g);
+        let (ids, code) = (nameable(g), Code::of(g));
         let mut holds: Vec<&String> = vec![];
         for id in names.iter().map(|i| i.get(&ids)) {
             // blocks that stand beside one another
@@ -863,10 +862,9 @@ fn a_group_and_what_it_took_are_told() {
                 }
                 let code = if b.group { apart.names(&id) } else { vec![id.as_str()] };
                 let was_in = |x: &str| code.iter().any(|h| apart.code.above(&[x]).contains(h));
-                // of a package's module opened, its own code never held its classes
+                // of a package's module opened, its own code never held what is written beside it
                 let opened = id.ends_with('$') && blocks.of() == id;
-                let class = |x: &str| opened && g.node(x).is_some_and(|n| n.kind == NodeKind::Class);
-                let gone: BTreeSet<&str> = named.iter().copied().filter(|x| was_in(x) && !class(x) && !apart.up(x).contains(&id)).collect();
+                let gone: BTreeSet<&str> = named.iter().copied().filter(|x| was_in(x) && !opened && !apart.up(x).contains(&id)).collect();
                 let told: BTreeSet<&str> = b.without.iter().map(|t| t.id.as_str()).collect();
                 if gone != told {
                     return wrong(format!("is without {gone:?}"));
@@ -888,9 +886,7 @@ fn a_group_and_what_it_took_are_told() {
                 }
                 let stands = |n: &&Node| apart.home(&blocks, &n.id) == Some(&b.name);
                 let used = o.lines.iter().any(|l| l.from == b.name || l.to == b.name);
-                // a module's own code is a block beside its classes, whether or not it holds a function
-                let beside = code.iter().any(|h| beside_classes(g, h)) || opened;
-                if !used && !beside && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n)) {
+                if !used && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n)) {
                     return wrong("has nothing left in it".into());
                 }
             }
@@ -1107,7 +1103,7 @@ fn a_name_is_understood_where_it_is_of_one_block() {
         for (name, id) in [
             ("tariff", "post.tariff"),
             ("tariff.table", "post.tariff.table"),
-            ("reader itself", "post.parcels.reader$"),
+            ("counter itself", "post.desk.counter$"),
             ("Tariff", "post.tariff.table.Tariff"),
             ("surcharge", "post.tariff.table.surcharge"),
         ] {
@@ -1212,6 +1208,43 @@ fn a_name_means_the_outermost_of_its_blocks() {
     let h = Hierarchy::of(&g);
     assert_eq!(h.inside("study"), h.inside("pack.study"));
     assert!(h.inside("page").expect_err("two blocks").contains("pack.shop.page"));
+    // what a package writes in its own module is a name of the package, and stands further out than what a module of it writes
+    for language in ["python", "rust", "typescript"] {
+        let g = twice(language);
+        let h = grouped(&g, &one("Runs", &["Config"]));
+        let level = h.levels().into_iter().find(|l| l.of() == "Runs").expect("the group has a level");
+        assert_eq!(level.blocks().iter().flat_map(|b| b.holds.clone()).collect::<Vec<_>>(), ["pack.Config"], "{language}");
+        // of two that stand as far out none is meant, and it is said that they are two
+        let why = Hierarchy::grouped(&g, &one("Runs", &["load"])).err().expect("two functions go by the name");
+        assert!(
+            ["`load`", "Runs", "2 of them", "pack.web.load", "pack.shop.load"].iter().all(|word| why.contains(word)),
+            "{language}: {why}"
+        );
+        assert!(!why.contains("No block"), "{language}: {why}");
+    }
+}
+
+/// A package that writes a class in its own module, with two modules that each write a class of that name and a function of one other.
+fn twice(language: &str) -> Graph {
+    let (own, module, at): (&str, &str, [&str; 3]) = match language {
+        "python" => (
+            "class Config:\n    def told(self) -> int:\n        return 1\n",
+            "class Config:\n    def told(self) -> int:\n        return 2\n\n\ndef load() -> Config:\n    return Config()\n",
+            ["pack/__init__.py", "pack/web.py", "pack/shop.py"],
+        ),
+        "rust" => (
+            "pub mod shop;\npub mod web;\n\npub struct Config;\n\nimpl Config {\n    pub fn told(&self) -> i32 {\n        1\n    }\n}\n",
+            "pub struct Config;\n\nimpl Config {\n    pub fn told(&self) -> i32 {\n        2\n    }\n}\n\npub fn load() -> Config {\n    Config\n}\n",
+            ["src/lib.rs", "src/web.rs", "src/shop.rs"],
+        ),
+        _ => (
+            "export class Config {\n  told(): number {\n    return 1;\n  }\n}\n",
+            "export class Config {\n  told(): number {\n    return 2;\n  }\n}\n\nexport function load(): Config {\n  return new Config();\n}\n",
+            ["src/index.ts", "src/web.ts", "src/shop.ts"],
+        ),
+    };
+    let files = at.map(|file| (file.to_string(), if file == at[0] { own } else { module }.to_string()));
+    written(&manifest(language).into_iter().chain(files).collect())
 }
 
 // ---------- a proposal, and the code that carries it out ----------

@@ -1402,10 +1402,15 @@ line of a touch carries the formula of who makes its path whole, so the fiber ca
 plan too, the hierarchy below a module taken of the fiber after it, and both ways give one plan.
 
 A focus, the overview with a set `U` of its blocks singled out (shift-click), is a fiber of `F₀`, not a
-construction of its own. A block of `F₀` is a package, a class or a base class with the classes that keep
-its promise: whatever `F₀` draws as one box can be in focus, and the rule below reads the same for each
-("package" stands for the block). Beside a class in focus, the other blocks of its
-package are blocks of the rest.
+construction of its own. A block of `F₀` is a package, a class, a base class with the classes that keep
+its promise, or a function: whatever `F₀` draws as one box can be in focus, and the rule below reads the same for each
+("package" stands for the block). Beside a class or a function in focus, the other blocks of its package that hold functions are
+blocks of the rest; a function in none of them is a box of its own there, beside the focus, since it has nothing to open.
+
+A class with a block names that block, and a method that stands outside it is a function beside the focus as any other: one that
+another module writes, and one that the class only declares, which runs no body. A class that `F₀` draws no block of names its
+functions, each a box of `F₀`: a class of one function is that function (Currying), and one whose functions stand one by one in
+the modules that write them is those.
 
 A focus is the set `U`, whatever names it was given by, so shift-click asks the set (`putInFocus`). A block inside `U` is
 in focus already, one of several blocks of `U` or a block below one of them, and naming it can only mean it alone: the
@@ -2030,16 +2035,20 @@ outline both read.
 **What.** The quotient of a relation by a partition: a block uses another where a piece of the one uses a piece of the
 other, and the weight of that line is the number of uses it stands for.
 **In Atlas.** An outline is the quotient of *uses* by a set of blocks. A block is a name and what it holds, given by the
-ids of the hierarchy (a part, a package, a package's own code, a module, a class); a piece of the code stands in the
+ids of the hierarchy (a part, a package, a module, a module's own code, a class, a function); a piece of the code stands in the
 innermost of these that a block names. The outline asks nothing about where the blocks come from: a level of the
 hierarchy is one set of blocks, and a level of a grouping someone gives is another (Grouping). The blocks are the values of one map, so no
 two go by one name and no piece stands in two: `web` beside `shop.web`, each by the fewest of its last names that tell
 it apart. A part and a package in it may share an id, so the hierarchy's id of a part is `part:shop`, beside `shop`, the
 package. Quotients compose: the outline of a coarser set of blocks is the outline of a finer one taken by the map
 between the two, its lines, its names and the functions others run all images of the finer ones. A use inside one block
-is no line. The blocks of a program are its parts beside one another, the top level of a part, what stands in a package,
-and in a module its classes beside the module's own code. A variant of a sum stands in its sum, and a method in the module
-that writes it.
+is no line.
+
+The program is a tree, and an outline is of a level of it: its parts beside one another, the top level of a part, what stands in a
+package, and what stands in a module, which is its classes, its functions, and what is left of it, the module's own code. Below
+these is no level: a class is the arrow it carries (Currying), so its methods stand with it, as the variants of a sum do with the
+sum, and what is written inside a function stands with that function. A method written in another module than its class stands in
+the module that writes it, and is of that module's own code.
 
 For the outline of a package to be the quotient of the outline inside it, the blocks inside must cover every end of
 every use in the package: a use with an end in none of them would be on the line of the closed package and on no line of
@@ -2050,12 +2059,19 @@ uses, its names and what the package is for. An own module that only hands names
 starts or ends (Uses), so it is no block, and nothing is lost by opening its package. The flowchart is a quotient of the
 code and not of the uses, so it draws no box for a module without code (`flow::units`).
 
+A module opens by the same rule. Its own code (`table itself`) is a block beside its classes and functions where it holds
+something: a use starts or ends in it (a constant others import, an import that is the only trace of a use), it does something as
+it runs (a call at its top, a place it touches), or it writes a method of another module's class. Where it holds none of these it
+is no block, and no use is lost. A module of neither classes nor functions is its own code: two names for one piece, which is one
+block, the module.
+
 A package the picture passes through is a block of no level, since what stands in it is a level itself: `shop`, where `shop.orders`
 and `shop.web` are the outermost blocks. Asked for by its name it is one block, as every name is: of what stands in it. One that is all
 of a part beside other parts is that part, and one that holds a single block is that block.
 
 A quotient to one block has no lines and says nothing of the program, so a place that holds one block alone, that is no test
-code, is passed through to the first place in it that holds several.
+code, is passed through to the first place in it that holds several, and where none does to the last there is. So the outline of a
+script that is one module is of the functions in it.
 
 Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which
@@ -2102,18 +2118,19 @@ than it left it, and it ends at the program. No grouping runs in circles, whatev
 *What a group can name.* An id the outline gives: a part, a package, a package's or a module's own code, a module, a class or a
 function. A piece stands in the innermost of these that a group names, as it stands in the innermost id that a block names. A
 function is the smallest of them. A method stays with its class, since a class is the arrow it carries (Currying), and a variant
-with its sum. A constant stays with its module. The finest cut of an outline holds a function as a piece of its own exactly where a
-group names it: quotients compose, so to cut finer changes no line of a coarser set, nor the use the line is told by. A name an
+with its sum. A constant stays with its module. A name an
 outline prints says as much as an id: of several blocks of one name the one that stands furthest out is meant, where there is one.
+How far out one stands is how many names its id has. A function stands in its module and the module in its package, and a
+package's own module is the package: what that writes (`shop.Config`) is a name of the package, as its modules are, and stands
+further out than what one of these writes (`shop.web.Config`).
 
-The own code of a module, `x$`, is told from its classes inside the module alone (An outline as a picture). So a group that names it
-leaves the classes in the module. The own module of a package that holds others is a block of the package's level with all that is
-written in it, and a group that names it takes the classes along.
+The own code of a module, `x$`, stands in the module beside its classes and functions (Outline). So a group that names it
+leaves these in the module. The own module of a package that holds others is a block of the package's level with all that is
+written in it, and a group that names it takes them along.
 
 *What is left.* A module without the functions and classes that groups took is what is left of it. It says without what, and where that
 is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. A block of which nothing
-is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it. A module's own
-code stands beside its classes also where no function is left in it, as the code has it for a module of classes alone.
+is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it.
 
 *Two maps.* The place says which level is drawn, the grouping what the levels are. Neither asks for the other, so they go in either
 order, and a group can be the place: opened, it shows what it holds, each as itself. A folder that is a block of the code is that
@@ -2167,7 +2184,9 @@ a block offers the rest of the program what it offers closed, each name by the o
 The names stand in one order, for whoever reads them, as text or in the picture: by how often they are used; among those used
 equally often, by how much a use of them says, what is called, built or extended first, then a type that is taken, given or
 held, then what only an import names (`cells` before `BLUE`); and then by name. A link is told by the use that says most in
-the same sense.
+the same sense. Of uses that say as much it is the first, by the modules and the classes they stand in, a module's functions with
+its own code, and then as the code has them: what a function is called says nothing of it, so the finer cut changes nothing the
+coarser one says.
 
 The *openness* of a block is how much of it the interface lets through: of the functions the block holds, those another
 block runs, by a call or by building a class, which runs the initializer that fills in the value, the class's own or a
@@ -2177,6 +2196,9 @@ of the uses. Openness counts functions and nothing else, so that both numbers co
 taken or held is in the interface and opens no function. A function the world runs (a command, a route, a name a package
 exports) is an entry; entries are counted apart and never added, since an entry nothing in the program calls is neither used
 by another block nor unused.
+
+A block that is one function offers itself, and of one function the others run all or nothing. Both are said by how often it is
+used, so what is left to say of it is its arrow: what goes in and what comes out (Signatures say the arrow).
 
 What a block touches of the world is what its own code does there. Where that code is handed the place (`read_shelf(path)`),
 the callers that name it are the program's: a file only a test names is a place of the test, and the block touches the disk as
@@ -2230,7 +2252,7 @@ program one looks, the relation what one asks of it, and neither decides the oth
 **In Atlas.** The flowchart draws the first, the outline the second (Uses, Outline), so the outline is a view beside the
 flowchart and not a zoom of it. Both are asked of one place, a part or a focus with what is open in it, so going from the one
 to the other keeps the place and changes the question. The view says which it is by one member, `outline`; a view without it is a
-flowchart. The rest is all of the program that stands in none of the blocks, so that no end of a use is lost: around a class it has
+flowchart. The rest is all of the program that stands in none of the blocks, so that no end of a use is lost: around a class or a function it has
 what else its module holds.
 
 *One place, two sets of blocks.* The blocks cover what the relation needs: the flowchart's the code, the outline's every end of
@@ -2238,7 +2260,8 @@ every use. So the own module of a package that holds no code is a block of the o
 of the flowchart. Each reads the name of a package as those of its own blocks that stand in it, and the folder of the package as
 its name. A place goes over by its name, which the view keeps whichever of the two is drawn. The flowchart reads the name as the
 smallest set of its blocks that holds it: a package's own module without a box is the package around it, which also stands for its
-blocks beside it in the focus, and every other name is itself. The way back needs no inverse, since the name was kept: the outline
+blocks beside it in the focus, a class of one function is that function (Currying), and every other name is itself. The outline reads a name of no block alike: the own code
+of a module (`orders$`), where nothing of it is left beside the classes and functions, is the module. The way back needs no inverse, since the name was kept: the outline
 is of the same block. Going over loses the block from sight and never from the view, and the flowchart says in its title what it
 draws.
 
@@ -2289,7 +2312,7 @@ names: one whose code is gone, as it may be while a program is worked on, has no
 
 Where one of the blocks stands in another, each piece of the code stands in the innermost that names it (Outline): it is a block of its
 own, and the one around it is what it holds beside that, closed and opened, and the picture says without what. A module's own code is
-told from its classes inside the module alone, and is the module where it is asked for with other blocks.
+told from its classes and functions inside the module alone, and is the module where it is asked for with other blocks.
 
 A row of columns and an opened column are the order drawn along one line. What uses stands before what it uses: at its left in the
 row, above it in the column. The blocks of a cycle are one element of the order, so they stand next to one another, first the one that
@@ -2310,7 +2333,9 @@ the blocks of its own frame, which stays what it is whatever is open. Weights ad
 
 *How much.* A block says how much of it the others use (Interface of a block): of its functions so many, and a bar as full. A block
 whose types or constants are used, and none of its functions, says how often instead and has no bar, since an empty bar would read
-as a block nobody uses. So a bar is empty exactly where Atlas follows no use of the block. A purpose the code does not write is said
+as a block nobody uses. So a bar is empty exactly where Atlas follows no use of the block. A block that is one function has no bar
+either, which could only be full or empty: it says how often it is used, and its signature where other blocks name what they offer
+(Interface of a block). A purpose the code does not write is said
 to be missing: a gap in the code is a finding, and is drawn.
 
 *Where the page stands.* An outline is one look, so the page shows the whole of it, as long as the names on the blocks can be read.
@@ -2339,7 +2364,7 @@ the outline. The view keeps what was asked, so the outline is back when the comp
 one for the other.
 
 *Choosing.* A person chooses the blocks to set beside one another in the picture or by their names. A name stands for the block that has
-it, a function's or a method's for the block it is written in; one that several blocks go by stands for none, and which they are is
+it, a method's for the class it is written in; one that several blocks go by stands for none, and which they are is
 said. The choice is a mark on the picture, as a pin is, and no part of what the picture is a
 function of; what is asked for with it, the blocks in focus beside one another, is.
 
@@ -2347,7 +2372,7 @@ function of; what is asked for with it, the blocks in focus beside one another, 
 each frame holds and by what is closed; `standsFor`, the lines a line stands for, and `linesAt`, those of a block; `outlineLaid`, which lays each frame out by
 itself: in rows (`frameLaid`), or blocks beside one another (`Sight::beside`, `saysBeside`) as columns (`columnsLaid`), each opened one a list (`listLaid`), in the order `inLine`
 gives; `Sight::outline`; `story::Starts`; `folder.rs`, what of a program a folder holds. Held by `engine/tests/outlines.rs`: the page's answer is `Outline::of` for every program under the pairs and under
-`plans`, at the program, each part and each package, with the test code and without, for every set of open blocks reached by
+`plans`, at the program, each part, each package and each module, with the test code and without, for every set of open blocks reached by
 opening one after another; a name in focus is one block, a package passed through and a
 part among them; the lines of a frame are those it has with everything in it closed, and the lines a line stands for add up to
 it; closing a block closes what is open in it and nothing else, in whatever order they were opened; a folder

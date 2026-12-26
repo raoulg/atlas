@@ -31,6 +31,7 @@ Read it from top to bottom:
   everything rests on at the bottom. Point at a line for the names it uses; click it for the use that says most of it, with its code.
 - **The bar says how much of a block the others see**: `2 / 4` on `plot` says that 2 of its 4 functions are run from outside. What
   is left is what you can leave closed. A block of types or constants has no bar and says how often it is used, as `settings` does.
+  So does a function, in an opened module, with its signature where another block has the names it offers.
 - **The coloured signs are the places it touches**, by name where the code names one, by their kind and how many where there are
   more: `download` reads the web and writes to the disk.
 - **A dashed bar is the rest of the program**, when you look at one folder or one block: it is above the blocks as far as it uses
@@ -40,8 +41,8 @@ Read it from top to bottom:
   title names the blocks. `atlas-code check` asks about the same cycle (`layers`).
 - **A block without a line has no order**: Atlas follows no use of it, and such blocks stand in a grid. There may be a use all the
   same, one that Atlas does not read.
-- **Click a block** to open it: its own blocks stand in its frame, down to the classes of a module, and outside it everything stays
-  as it was. A line still runs to the frame, not into it: point at the line, at a block or at the title of a frame to see which of the
+- **Click a block** to open it: its own blocks stand in its frame, down to the classes and functions of a module, and outside it everything stays
+  as it was. What a module writes beside those, a constant or a call at its top, is `orders itself` there too. A line still runs to the frame, not into it: point at the line, at a block or at the title of a frame to see which of the
   blocks inside use which. Where all of it would be too small to read, the page stands on the block you opened; **fit** shows the whole.
   Click the title of a frame to close it. **Shift-click** a block to go to its flowchart.
 - **More than 15 blocks** are no longer one look. Such a level shows the names and the order; point at a block for the rest of it.
@@ -54,12 +55,12 @@ To read a few parts of a program together, as you open files side by side, choos
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../img/beside-dark.png">
-  <img src="../img/beside-light.png" alt="Three modules of the sunspots program as columns: cli at the left of plot and series, which it uses; plot is opened into a list of its classes and its own code, and a strip below names what of the rest they use">
+  <img src="../img/beside-light.png" alt="Three modules of the sunspots program as columns: cli at the left of plot and series, which it uses; plot is opened into a list of its two classes, and a strip below names what of the rest they use">
 </picture>
 
 - **Choose a block** by the mark at its corner, or with ⌘-click (ctrl-click on Windows and Linux). They may stand at any level: a
-  package, a module, a class. What you chose stands in a bar, also when you go on opening and closing. **+ one more, by name** adds one
-  by its name, typed or picked from the list: a function or a method gives the block it stands in, and a name that several blocks have says which they are. **none**,
+  package, a module, a class, a function. What you chose stands in a bar, also when you go on opening and closing. **+ one more, by name** adds one
+  by its name, typed or picked from the list: a method gives the class it stands in, and a name that several blocks have says which they are. **none**,
   or Esc, lets go of them all.
 - **beside one another** makes each a column. What uses stands at the left of what it uses. Blocks that use one another round stand next
   to one another with a line each way, the thinnest link in vermilion. The rest of the program is a strip above them as far as it uses
@@ -158,7 +159,7 @@ Read it from left to right:
   package in it to let it go, and one of the rest to add it. Click the rest to open it into
   the packages that hand the focus data or take data from it, and click one of those to add
   it to the focus. The state bar names the packages around the focus, the most exchanged
-  first, to add with one click.
+  first, to add with one click. A class or a function goes in focus and out of it the same way.
 - **A folder has its place in the flowchart**: in focus on its packages, or, where it is one part of a
   repository of several (a `backend` beside a `frontend`), that part alone. The Flowchart tab goes there from the
   folder's outline.
@@ -303,7 +304,7 @@ not to say that there is none: Python projects beside one another in a repositor
 import of the one by the other is no line. Where a program is one package beside its tests, the outline
 opens that package and says so.
 
-An outline ends with the way on: `--of <name, id or folder>` opens a block, down to the classes of
+An outline ends with the way on: `--of <name, id or folder>` opens a block, down to the classes and functions of
 one module, and it names the block that holds the most (a part that shares its name with a package
 in it is `part:<name>`). More than 15 blocks are no longer one look, so of those the text says the
 order, the cycles, and of each block a line: how often the others use it, how many of its functions they
