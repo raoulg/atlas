@@ -101,6 +101,7 @@ const laysOut = async ({name, data, views}) => {
       if (of(P) !== of(closed)) faults.push(`${P.said}: with a group in ${b.id} the picture around it is another`);
     }
     // a place of which a group elsewhere has all is a picture without blocks, and has a size
+    M.takeView({outline: true, part: view.part, focus: view.focus});
     const all = b => (M.CUT.inside[b.id] || []).filter(k => k !== b.id), full = view.groups ? null : wide.find(b => all(b).length), away = full && [...closed.O.blocks.values()].find(b => b.id && b !== full && !b.rest && !b.id.startsWith(full.id));
     if (away) {
       const P = await draw({focus: [full.id], groups: [{name: "Runs", holds: [...all(full), away.id]}]}, []);
