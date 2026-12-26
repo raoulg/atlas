@@ -8,7 +8,7 @@ use std::rc::Rc;
 use serde::Serialize;
 
 use super::grouping::{Group, Grouping, Held};
-use super::listed;
+use crate::look::listed;
 use crate::model::{self, Graph, Node, NodeKind};
 
 // ---------- the ids of blocks ----------

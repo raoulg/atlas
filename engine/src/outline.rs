@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::flow::{self, Units};
 use crate::folder::Folders;
-use crate::look::{together, Ink, Look};
+use crate::look::{listed, together, Ink, Look};
 use crate::model::{self, EdgeKind, EntryKind, Graph, Node, NodeKind, Reliance, Shared};
 
 pub mod cut;
@@ -1052,14 +1052,6 @@ fn word(name: &str) -> String {
         name.to_string()
     } else {
         format!("'{}'", name.replace('\'', r"'\''"))
-    }
-}
-
-/// `a, b and c`.
-fn listed(names: &[String]) -> String {
-    match names {
-        [rest @ .., last] if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => names.concat(),
     }
 }
 
