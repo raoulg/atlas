@@ -1524,7 +1524,11 @@ fn stepped(laws: &[&str]) {
     let answer = steps();
     let taken = |kind: &str| answer["taken"][kind].as_u64();
     assert!(["one", "into", "out", "apart", "called", "dropped"].iter().all(|kind| taken(kind) > Some(100)), "steps: {}", answer["taken"]);
-    assert!(["back", "ground", "beside", "never"].iter().all(|kind| taken(kind) > Some(10)), "steps further out: {}", answer["taken"]);
+    assert!(
+        ["back", "ground", "beside", "never", "there"].iter().all(|kind| taken(kind) > Some(10)),
+        "steps further out: {}",
+        answer["taken"]
+    );
     let faults: Vec<&str> =
         laws.iter().filter_map(|law| answer["faults"][law].as_array()).flatten().map(|why| why.as_str().expect("a sentence")).collect();
     let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");

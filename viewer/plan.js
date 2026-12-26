@@ -4282,9 +4282,9 @@ const groupStep = (make, out = false) => {
   } catch (e) { if (!e.refused) throw e; return {why: e.refused}; }
 };
 const sameSaid = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-// what the picture is of, and what it passes through on the way there, the last of these the one its blocks stand in; a part that holds one
-// block is told as that, and is around it
-const pictureOf = () => { const {asked, through} = outlinePlace(); return [...(asked || []), ...through.map(id => Object.keys(CUT.parts).find(part => itself(part) === id) ?? id)]; };
+// what the picture is of, and what it passes through on the way there, the last of these the one its blocks stand in. The one block of a part
+// stands for that part, where no level of the code has it and the view does not ask for it
+const pictureOf = () => { const {asked, through} = outlinePlace(); return [...(asked || []), ...through.map(id => (LEVELS.has(id) || asked?.includes(id) ? id : Object.keys(CUT.parts).find(part => itself(part) === id) ?? id))]; };
 // Where a group stands (docs/reference/mathematics.md, "Grouping", further out), as far as the picture tells it. `placeIn`: what the first of
 // `way`, a thing and what it stands in, stands in there: a group, a block that a level or a group has, what the picture itself is of, or
 // none (null). `standsOutside`: `groups` with the group `id` outside `block`, or outside none. `placesFor`: the places it can have, from the

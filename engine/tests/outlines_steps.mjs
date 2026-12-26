@@ -50,6 +50,8 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (ids.every(id => CUT.known.has(id))) offered(M, ids, at, below(3) === 0);
       const code = one(blocks.filter(id => !isGroup(id)));
       if (code && !M.droppedOutside([code], O).why) say("further", `${at}: the ground takes ${code}, which is no group`);
+      // what stands on the ground is on it already
+      if (kind === "ground" && !step.why && !frameOf(M, O, to)) say("further", `${at}: it stood in ${ground}, which the ground is, and is put in ${step.at}`);
       if (step.why) { refused(M, {kind, ids: kind === "dropped" ? others : ids, to, on, text, step, frame: kind === "ground" && frameOf(M, O, to)}, at); continue; }
       const was = {at: stands(), place: new Map(groups.map(id => [id, placeIn(M.wayUp(id))])), ways: new Map(CUT.pieces.map(p => [p.id, wayUp(p.id)])), way: new Map([...blocks, ...groups, ground].filter(Boolean).map(id => [id, wayUp(id)])), by: M.holdersIn(M.groupsByIds(V.groups)), code: new Map(groups.map(id => [id, M.codeNamed(id)])), asked: [...V.focus].map(M.blockAsked)};
       if (kind === "dropped") gesture(M, others, on, step, at);
@@ -196,6 +198,21 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     taken.never = (taken.never || 0) + 1;
     if (steps.some(step => step.why !== why)) say("refused", `${name}: ${a} into a group outside ${never} is none, since ${steps.map(step => step.why)}, and not since ${why}`);
     M.takeView({outline: true, groups: null});
+  }
+  // The ground is what the blocks of the picture stand in, whatever that is of, also a package the program passes through that is asked for by
+  // its name: a group of one of its blocks that stands there is on it already
+  M.takeView({outline: true, groups: null});
+  for (const block of [...new Set(CUT.pieces.flatMap(p => M.codeWay(p.id).slice(1)))].filter(id => !id.startsWith("part:")).slice(0, 12)) {
+    const place = {outline: true, focus: [M.askedAs(block)]};
+    M.takeView({...place, groups: null});
+    const [held] = M.outlinePlace().blocks.filter(id => id !== block);
+    if (!held) continue;
+    M.takeView({...place, groups: [{name: "Runs", holds: [held]}]});
+    const O = M.outlineOf();
+    if (M.placed(V.groups).refused || frameOf(M, O, "group:Runs") !== "" || O.place.asked?.length > 1 || O.place.blocks.includes(O.place.asked?.[0])) continue;
+    taken.there = (taken.there || 0) + 1;
+    const step = M.droppedOutside(["group:Runs"], O);
+    if (!step.why) say("further", `${name} ${JSON.stringify(view())}: Runs stands on the ground, and dropped there it is put in ${step.at}`);
   }
   // A group of the first two blocks in a block that is opened: taken out by its button, dropped on the ground around that block, or written so
   // by hand, it stands beside the block; and by the button back, or dropped on the block, it stands in it as it did
