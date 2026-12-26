@@ -153,8 +153,9 @@ impl TyDb {
     /// module in, and give those that are read otherwise for it. A file that finds a name there, or leads to one that does, is read
     /// with the search path it has without them, and after all its places, the libraries among them, the folders those names are
     /// in. Files share one such path, with all of those folders. Where that answers an import with another file than it names, a
-    /// file is read with its own of them, and then with those after the folders above it, which ty asks last. Where each such path
-    /// has another file for a name, it is read without them.
+    /// file is read with its own of them, and then with those after the folders above it: ty asks what is above a file after the
+    /// whole path, so a `utils` that stands there and in a place too is found there with that path alone. Where each such path has
+    /// another file for a name, it is read without them.
     pub(super) fn put(
         &mut self,
         paths: &mut Paths,
@@ -280,7 +281,8 @@ impl Paths {
         self.files.iter().flat_map(|f| f.puts.iter().map(|at| (f.path.clone(), *at))).collect()
     }
 
-    /// Whether a library has the module `name`, a dotted name: one that holds all of its first part, or a portion of that.
+    /// Whether a library has the module `name`, a dotted name: one that holds all of its first part, or a portion of that, as of
+    /// `google.cloud` where no library has a `google/__init__.py`, so that a place with a `google` too is not asked for it.
     fn library(&self, name: &str) -> bool {
         let portion = || self.elsewhere.iter().map(|p| p.join(name.replace('.', "/")));
         let is_there = |p: PathBuf| p.is_dir() || SOURCES.iter().any(|e| p.with_extension(e).is_file());
