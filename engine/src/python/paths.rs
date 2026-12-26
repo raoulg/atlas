@@ -867,8 +867,9 @@ impl<'a> Eval<'a> {
         None
     }
 
-    /// The values of what a name or attribute is defined as. In a run of the program a name that the branches of an `if` bind has the
-    /// value of each, and one that is bound again is not said: which of its values it has there hangs on what runs before.
+    /// The values of what a name or attribute is defined as. In a run of the program a name that the branches of an `if` bind, or a
+    /// `try` and what it does with a failure, has the value of each, and one that is bound again is not said: which of its values it
+    /// has there hangs on what runs before.
     fn defined(&self, at: At, e: TsNode, depth: u32) -> Option<Vec<Built>> {
         let Target::Here { file, at: offset } = self.def(at.m, e)? else { return None };
         let bound = if self.run.is_some() { bindings(self.by_file.get(&file)?, offset)? } else { vec![offset] };
@@ -1286,8 +1287,8 @@ fn captured<'t>(e: TsNode<'t>, name: &str, src: &[u8]) -> Option<TsNode<'t>> {
     None
 }
 
-/// Where the function or module that binds the name written at `offset` in `m` binds it: there, and in each other branch of an `if`;
-/// none where it does so again in another way, after it or before it.
+/// Where the function or module that binds the name written at `offset` in `m` binds it: there, and in each other branch of an `if` or
+/// each other `except` of a `try`; none where it does so again in another way, after it or before it.
 fn bindings(m: &Module, offset: usize) -> Option<Vec<usize>> {
     const BINDS: &[&str] = &["assignment", "augmented_assignment", "for_statement"];
     let root = m.tree.root_node();
@@ -1297,8 +1298,14 @@ fn bindings(m: &Module, offset: usize) -> Option<Vec<usize>> {
     let is_same = |n: &TsNode| text(*n, &m.src) == text(own, &m.src) && is_bound(n);
     let bound: Vec<usize> =
         walk(enclosing_def(own).unwrap_or(root), &["identifier"]).iter().filter(|n| is_same(n)).map(|n| n.start_byte()).collect();
-    // of two bindings the smallest piece of code with both is an `if` where they stand in branches of it
-    let is_apart = |a: usize, b: usize| root.descendant_for_byte_range(a, b).is_some_and(|both| both.kind() == "if_statement");
+    // of two bindings the smallest piece of code with both is an `if` where they stand in branches of it, and a `try` where the second
+    // stands in what it does with a failure
+    let is_apart = |a: usize, b: usize| {
+        root.descendant_for_byte_range(a, b).is_some_and(|both| match both.kind() {
+            "try_statement" => named_children(both).iter().any(|c| c.kind() == "except_clause" && c.byte_range().contains(&b)),
+            kind => kind == "if_statement",
+        })
+    };
     bound.windows(2).all(|pair| is_apart(pair[0], pair[1])).then_some(bound)
 }
 
