@@ -7,7 +7,7 @@ import fs from "node:fs";
 import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2), {ATLAS_SAMPLE_SEED: seed = 1, ATLAS_SAMPLE_N: times = 1} = process.env;
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, takeView, viewData, saysBeside, outlineOf, openOutline, wayUp, codeWay, codeNamed, blockAsked, idsOf, placed, isGroup, holdersIn, groupsByIds, asOneGroup, intoGroup, outOfGroups, takenApart, calledNow, droppedOn, droppedOutside, backIn, placeIn, placesFor, groupOffers, followStep, STEPS, keepStep, turnStep, viewWith, boxOwn, boxShowing, stepSaid};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {V, CUT, takeView, viewData, saysBeside, outlinePlace, outlineOf, openOutline, wayUp, codeWay, codeNamed, blockAsked, idsOf, placed, isGroup, holdersIn, groupsByIds, asOneGroup, intoGroup, outOfGroups, takenApart, calledNow, droppedOn, droppedOutside, backIn, placeIn, placesFor, groupOffers, followStep, STEPS, keepStep, turnStep, viewWith, boxOwn, boxShowing, stepSaid};";
 const faults = {}, taken = {}, given = [];
 const say = (law, why) => (faults[law] ||= []).push(why);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -41,6 +41,8 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (kind === "ground" && ground === to) continue;
       const step = {one: () => M.asOneGroup(ids), into: () => M.intoGroup(ids, to), out: () => M.outOfGroups(ids), apart: () => M.takenApart(to), called: () => M.calledNow(to, text), dropped: () => M.droppedOn(ids, on), back: () => M.backIn(to), ground: () => M.droppedOutside(ids, O)}[kind]();
       offered(M, ids, at);
+      const code = one(blocks.filter(id => !isGroup(id)));
+      if (code && !M.droppedOutside([code], O).why) say("further", `${at}: the ground takes ${code}, which is no group`);
       if (step.why) { refused(M, {kind, ids: kind === "dropped" ? others : ids, to, on, text, step, frame: kind === "ground" && frameOf(M, O, to)}, at); continue; }
       const was = {at: stands(), place: new Map(groups.map(id => [id, placeIn(M.wayUp(id))])), ways: new Map(CUT.pieces.map(p => [p.id, wayUp(p.id)])), way: new Map([...blocks, ...groups, ground].filter(Boolean).map(id => [id, wayUp(id)])), by: M.holdersIn(M.groupsByIds(V.groups)), code: new Map(groups.map(id => [id, M.codeNamed(id)])), asked: [...V.focus].map(M.blockAsked)};
       if (kind === "dropped") gesture(M, others, on, step, at);
@@ -53,11 +55,17 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (why && known.length) say("grouping", `${at}: what it gives is refused: ${why}`);
       for (const id of known) if (!same(M.idsOf(id), [id])) say("grouping", `${at}: it names \`${id}\`, which is of ${M.idsOf(id)}`);
       if (V.groups && !why) groupings.push(V.groups);
+      const none = (function empty(held) { return held.flatMap(h => (typeof h === "string" ? [] : h.holds.length ? empty(h.holds) : [h.name])); })(V.groups || []);
+      if (none.length) say("grouping", `${at}: ${none} holds nothing`);
       moves(M, {kind: kind === "ground" ? "dropped" : kind, ids: kind === "dropped" ? others : ids, to, on: kind === "ground" ? ground : on, step, was}, stands(), at);
       if (ids.length === 1 && isGroup(ids[0]) && ["out", "back", "ground"].includes(kind)) further(M, {kind, id: ids[0], was}, at);
       const names = new Set(M.holdersIn(V.groups || []).keys()), dead = [...V.focus, ...V.open.units].filter(id => isGroup(id) && !names.has(id));
       if (dead.length) say("seen", `${at}: the view has ${dead}, which is no group of it`);
       if (step.to && was.asked.length > 1 && was.asked.some(id => step.moved.includes(id)) && !V.focus.has(step.to)) say("seen", `${at}: ${was.asked} were in focus, and now ${[...V.focus]}`);
+      // what was in the picture of a group that is gone is in the picture still
+      const gone = was.asked.filter(id => isGroup(id) && !names.has(id) && id !== step.called?.[0]), asked = [...V.focus].map(M.blockAsked);
+      const idle = new Set(CUT.pieces.filter(p => p.idle).map(p => p.id)), lost = [...was.at].find(([piece, before]) => !idle.has(piece) && before.some(id => gone.includes(id)) && !wayUp(piece).some(up => asked.includes(up)));
+      if (lost) say("seen", `${at}: \`${lost[0]}\` was in the picture of ${gone}, which is now one of ${asked}`);
       const now = M.outlineOf(), said = M.stepSaid(now, step), away = ids => ids.filter(id => !M.boxOwn(now, id)), last = id => id.replace(/^(group|part):/, "").replace(/\$$/, "").split(/[.]|::/).pop();
       // what the picture shows neither by itself nor by the group it went into, the words name, or count
       const told = away(step.now).length ? away(step.moved) : [];
@@ -69,14 +77,32 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
     // taken back one by one the views are those there were, and taken again they are those that came
     for (const [from, to, order] of [["taken", "undone", [...seen].reverse()], ["undone", "taken", seen]]) {
       for (const [i, there] of order.entries()) {
-        if (i) { const step = M.turnStep(from, to); if (!step) { say("back", `${name}: no step is left of ${order.length - 1}`); break; } M.takeView(M.viewWith(M.viewData(), step)); }
+        if (i) { const step = M.turnStep(from, to); if (!step) { say("back", `${name}: no step is left of ${order.length - 1}`); break; } M.takeView(M.viewWith(M.viewData(), step)); if (!M.placed(V.groups).refused && step.now.some(id => isGroup(id) && !M.holdersIn(V.groups || []).has(id))) say("seen", `${name}: ${to}, a step is about ${step.now}, which is not all there`); }
         if (!same(view(), there)) say("back", `${name}: step ${i} ${to} gives ${JSON.stringify(view())} for ${JSON.stringify(there)}`);
       }
       if (M.turnStep(from, to)) say("back", `${name}: there are more steps than were taken`);
     }
+    // a new step after one that was taken back leaves none to take again
+    if (seen.length > 1) {
+      M.takeView(M.viewWith(M.viewData(), M.turnStep("taken", "undone")));
+      const step = M.asOneGroup([M.outlinePlace().blocks[0]]);
+      if (!step.why) { M.keepStep(() => M.followStep(step), step); if (M.turnStep("undone", "taken")) say("back", `${name}: after a new step there is one to take again`); }
+    }
   }
   // A group of the first two blocks in a block that is opened: taken out by its button, dropped on the ground around that block, or written so
   // by hand, it stands beside the block; and by the button back, or dropped on the block, it stands in it as it did
+  // A look of an agent is a step where it changes the groups: taken back, the page is where it was, or stays where the reader went since
+  M.takeView({outline: true, groups: null});
+  Object.assign(M.STEPS, {taken: [], undone: []});
+  const [first] = M.outlinePlace().blocks, looks = [{outline: true, part: "one", groups: [{name: "Mine", holds: [first]}]}, {outline: true, part: "another", tests: true}];
+  M.takeView(looks[0]);
+  M.keepStep(() => M.takeView({...looks[0], tests: true}));
+  if (M.STEPS.taken.length) say("back", `${name}: a look with the same groups is a step`);
+  M.takeView(looks[0]);
+  M.keepStep(() => M.takeView(looks[1]));
+  const looked = M.turnStep("taken", "undone"), backTo = (since, part) => { M.takeView({...looks[1], ...since}); M.takeView(M.viewWith(M.viewData(), looked)); if (!same([V.part, M.viewData().groups], [part, looks[0].groups])) say("back", `${name}: a look taken back gives ${JSON.stringify(M.viewData())}`); };
+  backTo({}, "one");
+  backTo({part: "a third"}, "a third");
   M.takeView({outline: true});
   for (const [block, held] of Object.entries(CUT.inside).filter(([id, held]) => id !== `part:${data.root}` && held.filter(k => k !== id).length > 1).slice(0, 6)) {
     const two = held.filter(k => k !== block).slice(0, 2), id = "group:Runs", start = {outline: true, groups: [{name: "Runs", holds: two}]};

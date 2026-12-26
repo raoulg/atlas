@@ -4256,13 +4256,15 @@ const liftOut = (groups, ids) => {
 const giveTo = (groups, to, more) => (to ? groups.map(h => (typeof h === "string" ? h : {...h, holds: heldId(h) === to ? [...h.holds, ...more] : giveTo(h.holds, to, more)})) : [...groups, ...more]);
 // without the groups that hold nothing
 const withoutEmpty = groups => groups.flatMap(h => { if (typeof h === "string") return [h]; const holds = withoutEmpty(h.holds); return holds.length ? [{...h, holds}] : []; });
-// The step `make` makes of the groups as they are; none where it changes nothing, or where what comes of it would be refused
+// The step `make` makes of the groups as they are, without the groups that hold nothing after it; none where it changes nothing, or where what
+// comes of it would be refused
 const groupStep = make => {
   try {
     const before = groupsByIds(V.groups), {groups, ...about} = make(before), left = withoutEmpty(groups);
     if (sameSaid(groups, before)) throw {refused: "nothing changes by it"};
     if (about.to) { const {refused} = placed(left); if (refused) throw {refused}; }
-    return {groups: left.length ? left : null, ...about};
+    const has = holdersIn(left), there = ids => ids.filter(id => !isGroup(id) || has.has(id));
+    return {groups: left.length ? left : null, ...about, moved: there(about.moved), now: there(about.now)};
   } catch (e) { if (!e.refused) throw e; return {why: e.refused}; }
 };
 const sameSaid = (a, b) => JSON.stringify(a) === JSON.stringify(b);
