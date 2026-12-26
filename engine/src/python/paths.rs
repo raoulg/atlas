@@ -122,6 +122,11 @@ impl<'a> Eval<'a> {
         }
     }
 
+    /// The folder the path `b` is in; in the run it is read for, of the path whole, where the folder the program runs in has one too.
+    fn above(&self, b: &Built) -> Built {
+        parent(&self.whole(b))
+    }
+
     /// The module's file, by its path in the project, and in a run of the program by its path on disk.
     fn file(&self, m: &Module) -> String {
         let file = m.path.strip_prefix(self.root).unwrap_or(&m.path);
@@ -467,7 +472,7 @@ impl<'a> Eval<'a> {
                 };
                 let name = text(attr, src);
                 if self.path_attribute(at.m, e, name) == Some(PathAttribute::Parent) {
-                    return self.of(at, obj, depth + 1).iter().map(parent).collect();
+                    return self.of(at, obj, depth + 1).iter().map(|b| self.above(b)).collect();
                 }
                 match name {
                     // the path a listing's element is at: `entry.path` of `os.scandir(d)`'s `entry`
@@ -504,7 +509,7 @@ impl<'a> Eval<'a> {
                 let n = e.child_by_field_name("subscript").and_then(|s| text(s, src).parse::<usize>().ok());
                 match (parents.and_then(|v| v.child_by_field_name("object")), n) {
                     (Some(obj), Some(n)) => {
-                        self.of(at, obj, depth + 1).iter().map(|b| (0..=n).fold(b.clone(), |b, _| parent(&b))).collect()
+                        self.of(at, obj, depth + 1).iter().map(|b| (0..=n).fold(b.clone(), |b, _| self.above(&b))).collect()
                     }
                     // `d[k]` for each `k` of `d` is one of the values `d` holds; a key looked up at
                     // run time is not decided by the code
@@ -1073,7 +1078,7 @@ impl<'a> Eval<'a> {
             let handed = || positional.first().map_or_else(receiver, |a| self.of(at, *a, depth + 1));
             return match kind {
                 PathFn::Here => vec![self.whole(&vec![])],
-                _ => handed().iter().map(|b| parent(&self.whole(b))).collect(),
+                _ => handed().iter().map(|b| self.above(b)).collect(),
             };
         }
         // a library's path function, where ty finds the call goes into that library
@@ -1093,13 +1098,13 @@ impl<'a> Eval<'a> {
         if let Some(kind) = self.path_method(at.m, f, last) {
             return match kind {
                 PathMethod::Join => cross(&receiver(), &joined(&positional), "/"),
-                PathMethod::Parent => receiver().iter().map(parent).collect(),
+                PathMethod::Parent => receiver().iter().map(|b| self.above(b)).collect(),
                 PathMethod::Same => receiver(),
                 PathMethod::Extension => {
                     let suffix = positional.first().map(|a| unquote(text(*a, src))).unwrap_or_default();
                     receiver().iter().map(|b| crate::paths::with_suffix(b, &lit(&suffix))).collect()
                 }
-                PathMethod::Sibling => cross(&receiver().iter().map(parent).collect::<Vec<_>>(), &joined(&positional), "/"),
+                PathMethod::Sibling => cross(&receiver().iter().map(|b| self.above(b)).collect::<Vec<_>>(), &joined(&positional), "/"),
                 PathMethod::Within => crate::paths::within_each(&receiver(), &joined(&positional)),
             };
         }

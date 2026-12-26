@@ -1911,6 +1911,39 @@ def main() -> None:
         assert_eq!(found(&hides, "shop.cart"), BTreeSet::from(["tools".to_string()]));
     }
 
+    /// A folder is counted from where the file runs, however deep that is and however the way up is written: each folder on the way,
+    /// and the root, has one of the same name with the same module in it.
+    #[test]
+    fn the_way_up_is_counted_from_where_a_file_runs() {
+        for up in 1..=3 {
+            // the folders from the root to the file, of which `lessons` holds the folder that is meant
+            let on_the_way: Vec<String> = ["lessons", "a", "b", "c"][..=up]
+                .iter()
+                .scan(String::new(), |at, d| {
+                    *at += &format!("{}{d}", if at.is_empty() { "" } else { "/" });
+                    Some(at.clone())
+                })
+                .collect();
+            let here = on_the_way.last().unwrap();
+            for (kind, name) in [(Kind::Notebook, "book.ipynb"), (Kind::Script, "run.py")] {
+                // a script's folder is counted from its file, but for one of the root
+                let ways = ways(kind, up, "tools")
+                    .into_iter()
+                    .filter(|(above, d)| kind.is_notebook() || (above.to_string() + d).contains("__file__"));
+                for (above, d) in ways {
+                    let line = format!("import os\nimport sys\nfrom pathlib import Path\n{above}\nsys.path.append({d})\n");
+                    let run = [line.as_str(), &Takes::From.import("check"), &Takes::From.uses("check")];
+                    let text = if kind.is_notebook() { notebook(&run) } else { run.concat() };
+                    let mut files = vec![manifest(&[]), file(&format!("{here}/{name}"), &text), file("tools/check.py", &code("check"))];
+                    files.extend(on_the_way.iter().map(|at| file(&format!("{at}/tools/check.py"), &code("check"))));
+                    let id = format!("{}.{}", here.replace('/', "."), name.split('.').next().unwrap());
+                    let found = [(); 2].map(|_| BTreeSet::from(["lessons.tools".to_string()]));
+                    assert_eq!(called(&uses(&read(&files)), &id, "check"), found, "{here}/{name}: {above}{d}");
+                }
+            }
+        }
+    }
+
     /// A folder the code does not say is no place: one whose name is bound again, by whatever statement and wherever, one that hangs
     /// on what the program is handed, and one of more than a value keeps. The names stay open.
     #[test]
