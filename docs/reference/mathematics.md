@@ -2436,10 +2436,10 @@ out is none, as a block of which nothing is left is none.
 What changes nothing is no step: a block is not put in the group that holds it. Nor is one put in a group that stands in it, since the
 group, which stands around what it holds, would come to stand around the block, and the step would have moved the group. Dropped on a
 block of the code, two blocks are one group with the name of the block that was there, in the group that one stands in, since it is the
-other that moved. Where the code has the block in the one it is dropped on, no group need say so: it stands there by being named in none,
-and a group by standing outside nothing that is in it. The ground of the picture is what its blocks stand in, so a group that is dragged
-there is out of the block it stood in. Which places there are to go to is what the picture tells apart: a package it passes through is no
-place in it.
+other that moved. Where the block comes to stand in the one it is dropped on by being named in no group, no group need say so, and of a
+group where it stands outside nothing that is in that one. The code has it there then, and no other group has what it is written in. The
+ground of the picture is what its blocks stand in, so a group that is dragged there is out of the block it stood in. Which places there
+are to go to is what the picture tells apart: a package it passes through is no place in it.
 
 *In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and
 else as near to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and

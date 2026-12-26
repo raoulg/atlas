@@ -4356,22 +4356,25 @@ const calledNow = (id, text) => groupStep(groups => {
   if (now !== id && holdersIn(groups).has(now)) throw {refused: `${name} is taken by another group`};
   return {groups: call(groups), moved: [], was: [id], now: [now], called: [id, now]};
 });
-// The blocks `blocks` dropped on the block `to`: into it where it is a group; where the code has them in it, in the group it stands in and in no
-// other, and of a group in the block itself; and else in one group with it. `to` is none for the outermost level
+// the blocks `ids` in no group but the one the block `to` stands in, and a group in `to` itself, where it can stand there. `to` is none for the
+// outermost level
+const released = (ids, to) => groupStep(groups => {
+  const by = holdersIn(groups), up = to && groupAround([to]), moved = ids.filter(id => isGroup(id) || by.get(id));
+  return {groups: standIn(releasedFrom(groups, moved.filter(id => by.get(id) !== up || !isGroup(id)), () => up), moved, to), moved, was: ids, now: to ? [to] : ids};
+});
+// The blocks `blocks` dropped on the block `to`: into it where it is a group; released, where they stand in it by that; and else in one group
+// with it
 const droppedOn = (blocks, to) => {
   const ids = blocks.filter(id => id !== to);
   if (isGroup(to) || !ids.length) return intoGroup(ids, to);
-  if (to && !ids.every(id => codeNamed(id).every(code => codeWay(code).slice(1).includes(to)))) return asOneGroup([to, ...ids], to);
-  return groupStep(groups => {
-    const by = holdersIn(groups), up = to && groupAround([to]), moved = ids.filter(id => isGroup(id) || by.get(id));
-    return {groups: standIn(releasedFrom(groups, moved.filter(id => by.get(id) !== up || !isGroup(id)), () => up), moved, to), moved, was: ids, now: to ? [to] : ids};
-  });
+  const step = released(ids, to), {moved} = placed(step.why ? V.groups : step.groups);
+  return ids.every(id => wayOf(id, moved).slice(1).includes(to)) ? step : asOneGroup([to, ...ids], to);
 };
-// The same of the ground of the picture `O`, which is what its blocks stand in: a group is taken out there of the block it is dragged from. Code
+// Dropped on the ground of the picture `O`, which is what its blocks stand in: a group is taken out there of the block it is dragged from. Code
 // is not, nor is anything where the picture is of several blocks or of one that does not open, which have no ground
 const droppedOutside = (ids, O) => {
   const {asked, blocks} = O.place, at = pictureOf().at(-1) ?? null;
-  return ids.every(isGroup) && !(asked?.length > 1) && !blocks.includes(at) ? droppedOn(ids, at) : {why: "the ground takes groups alone"};
+  return ids.every(isGroup) && !(asked?.length > 1) && !blocks.includes(at) ? (isGroup(at) ? intoGroup : released)(ids, at) : {why: "the ground takes groups alone"};
 };
 // what letting go of `ids` on `to`, or on the ground (null), does, in words, `name` the name of `to` in the picture
 const dropSaid = (ids, to, step, name) => {

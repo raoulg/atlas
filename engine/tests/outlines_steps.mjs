@@ -57,7 +57,8 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
       if (V.groups && !why) groupings.push(V.groups);
       const none = (function empty(held) { return held.flatMap(h => (typeof h === "string" ? [] : h.holds.length ? empty(h.holds) : [h.name])); })(V.groups || []);
       if (none.length) say("grouping", `${at}: ${none} holds nothing`);
-      moves(M, {kind: kind === "ground" ? "dropped" : kind, ids: kind === "dropped" ? others : ids, to, on: kind === "ground" ? ground : on, step, was}, stands(), at);
+      if (kind === "ground" && step.to && step.to !== ground) say("further", `${at}: dropped on the ground it is in ${step.to}`);
+      moves(M, {kind: kind === "ground" ? "dropped" : kind, ground: kind === "ground", ids: kind === "dropped" ? others : ids, to, on: kind === "ground" ? ground : on, step, was}, stands(), at);
       if (ids.length === 1 && isGroup(ids[0]) && ["out", "back", "ground"].includes(kind)) further(M, {kind, id: ids[0], was}, at);
       const names = new Set(M.holdersIn(V.groups || []).keys()), dead = [...V.focus, ...V.open.units].filter(id => isGroup(id) && !names.has(id));
       if (dead.length) say("seen", `${at}: the view has ${dead}, which is no group of it`);
@@ -154,8 +155,8 @@ process.stdout.write(JSON.stringify({faults, taken, given}));
 // What is dropped on a group stands where its button puts it; and on a block of the code that has not got it, where the button for one group
 // puts both, by the name of that block, once what is dropped from elsewhere is in the group that block stands in
 function gesture(M, ids, on, step, at) {
-  const {isGroup, wayUp, codeWay, codeNamed} = M, from = M.viewData(), up = wayUp(on).slice(1).find(isGroup), blocks = [on, ...ids];
-  if (!isGroup(on) && ids.every(id => codeNamed(id).every(code => codeWay(code).slice(1).includes(on)))) return;
+  const {isGroup, wayUp} = M, from = M.viewData(), up = wayUp(on).slice(1).find(isGroup), blocks = [on, ...ids];
+  if (!isGroup(on) && !step.to) return;
   const pieces = M.CUT.pieces.map(p => p.id).filter(id => wayUp(id).some(k => blocks.includes(k))), stood = groups => { M.takeView({...from, groups}); return pieces.map(id => wayUp(id).filter(isGroup)); };
   const by = stood(step.groups);
   M.takeView(from);
@@ -199,10 +200,10 @@ function offered(M, ids, at) {
 }
 // A step is none for a reason: what is to take a block stands in it, a name is another's or that of the rest, or all is as it asks
 function refused(M, {kind, ids, to, on, text, step, frame}, at) {
-  const {wayUp, isGroup, codeWay, codeNamed, placeIn} = M, by = M.holdersIn(M.groupsByIds(M.V.groups)), goal = kind === "into" ? to : on, name = text.trim().split(/\s+/).join(" ");
+  const {wayUp, isGroup, placeIn} = M, by = M.holdersIn(M.groupsByIds(M.V.groups)), goal = kind === "into" ? to : on, name = text.trim().split(/\s+/).join(" ");
   // a group of nothing the program has stands in no block, and goes with those it is written in
   const around = ids.some(id => wayUp(goal).includes(id)) || (!!by.get(goal) && wayUp(goal).length === 1), up = wayUp(goal).slice(1).find(isGroup);
-  const there = id => by.get(id) === goal || (!isGroup(goal) && (by.get(id) ?? up) === up && codeNamed(id).every(code => codeWay(code).includes(goal)));
+  const there = id => by.get(id) === goal || (!isGroup(goal) && (by.get(id) ?? up) === up && wayUp(id).slice(1).includes(goal));
   // without the word that it stands further out it stands where it does
   const alone = () => { const now = M.viewData(), bare = held => held.map(h => (typeof h === "string" ? h : {name: h.name, holds: bare(h.holds), ...(h.outside && h.name !== to.slice(6) ? {outside: h.outside} : {})})); M.takeView({...now, groups: bare(now.groups)}); const at = placeIn(wayUp(to)); M.takeView(now); return at === placeIn(wayUp(to)); };
   // a group stays where it is where no word that it stands outside a block has it in another place
@@ -213,12 +214,17 @@ function refused(M, {kind, ids, to, on, text, step, frame}, at) {
 }
 // What each step does to the groups a piece of the code stands in: a piece in a block that moves is in those of it that move with the block,
 // and then in those the block comes to stand in; and any other stands where it stood
-function moves(M, {kind, ids, to, on, step, was}, now, at) {
+function moves(M, {kind, ground, ids, to, on, step, was}, now, at) {
   const {isGroup, wayUp, codeWay} = M, groups = way => way.filter(isGroup), made = step.now[0];
   // the groups around a block as it stood: of a group those it is written in, which one that holds nothing is too
   const above = id => (!id ? [] : isGroup(id) ? (function up(g) { const by = was.by.get(g); return by ? [by, ...up(by)] : []; })(id) : groups(was.way.get(id).slice(1)));
   const around = above(ids[0]).filter(up => ids.every(id => above(id).includes(up))), home = id => { const up = codeWay(id)[1]; return up ? groups(wayUp(up)) : []; };
-  const at_home = kind === "dropped" && !isGroup(on) && (on === null || ids.every(id => (was.code.get(id) || [id]).every(code => codeWay(code).slice(1).includes(on))));
+  // dropped on a block of the code they stand in it, where they do so by the code, as far as no group has what they are written in; and else
+  // in one group with it. Where a group stands that is dropped on the ground, `further` says
+  const at_home = kind === "dropped" && !isGroup(on) && !step.to, astray = at_home && !ground && ids.find(id => !wayUp(id).slice(1).includes(on));
+  if (astray) return say("moves", `${at}: \`${astray}\` stands in ${wayUp(astray)}`);
+  const by_itself = id => { const way = codeWay(id), i = way.indexOf(on); return !isGroup(id) && i > 0 && !way.slice(1, i).some(k => was.by.has(k) && !ids.includes(k)); };
+  if (kind === "dropped" && !isGroup(on) && step.to && ids.every(by_itself)) return say("moves", `${at}: ${ids} would stand in it by the code, and ${step.to} is made`);
   // no longer in the group that holds it: where the code has it, as far as that stands in the group `up`; and a group in a block that moves
   // goes with that
   const out = (moved, upOf) => id => {
