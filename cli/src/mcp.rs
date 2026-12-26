@@ -13,6 +13,7 @@ use atlas_engine::changes::{self, Changes};
 use atlas_engine::look::Look;
 use atlas_engine::outline::grouping::Grouping;
 use atlas_engine::outline::Outline;
+use atlas_engine::places::worktree_top;
 use atlas_engine::principles::Principle;
 use atlas_engine::repo::Repo;
 use atlas_engine::revelation::Stand;
@@ -437,9 +438,11 @@ fn call(name: &str, args: &Value, opts: &Options) -> Option<Result<String, Strin
             if view.is_none() && at.is_none() {
                 return Err("`look` takes a `view` (`{\"route\": …, \"open\": {…}}`), a box or line to point `at`, or both.".into());
             }
-            // groups are asked of the code before the page is, so that what is no grouping is refused here and the page keeps its picture
+            // groups are asked of the code before the page is, so that what is no grouping is refused here and the page keeps its picture; of
+            // the whole repository, wherever in it the agent runs
             if view.as_ref().is_some_and(|view| !view.groups.is_empty()) {
-                page::takes(&Asked::of(text("path"), opts)?.graph(opts)?, view.as_ref())?;
+                let repo = Repo::real(&here(text("path")));
+                page::takes(&Asked::of(worktree_top(&repo).to_str(), opts)?.graph(opts)?, view.as_ref())?;
             }
             crate::shared::look(&here(text("path")), &crate::shared::Look { view, at })
                 .map(|_| "The page of `atlas-code serve` goes there when it next asks, within a second while it is open.".to_string())

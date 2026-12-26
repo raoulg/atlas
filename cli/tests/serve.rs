@@ -228,7 +228,8 @@ fn the_page_and_the_agent_share_one_view() {
 
 /// An agent brings a grouping to the page and reads back the one that stands there: the page is handed the groups as they are given, and
 /// what it shows goes back to the agent with them, in the form `look` takes, and into the page a reader keeps. One that is no grouping of
-/// the code is refused in the words the outline refuses it in, and the page is asked to look nowhere.
+/// the code is refused in the words the outline refuses it in, and the page is asked to look nowhere. The code is that of the repository
+/// that is served, wherever in it the agent runs.
 #[test]
 fn a_grouping_goes_to_the_page_and_back() {
     let repo = repository("groups");
@@ -261,6 +262,13 @@ fn a_grouping_goes_to_the_page_and_back() {
         assert!(!why.is_empty() && said.contains(&why), "`look` says {said}, the outline {why}");
         assert!(looked().0.contains("204"), "the page stays where it is");
     }
+    // from a folder of it with a manifest of its own, a group of code that lies elsewhere
+    std::fs::create_dir_all(repo.join("tools/draw")).unwrap();
+    std::fs::write(repo.join("tools/pyproject.toml"), "[project]\nname = \"tools\"\nversion = \"0.1.0\"\n").unwrap();
+    std::fs::write(repo.join("tools/draw/__init__.py"), "def line(n: int) -> int:\n    return n\n").unwrap();
+    let there = json!({"outline": true, "groups": [{"name": "Runs", "holds": ["spots.draw"]}]});
+    let said = tool(&repo.join("tools"), "look", json!({"view": there}));
+    assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap_or_default()["view"], there, "{said}");
     // a view with an empty grouping is the one without
     tool(&repo, "look", json!({"view": {"outline": true, "groups": []}}));
     assert_eq!(serde_json::from_str::<Value>(&looked().1).unwrap()["view"], json!({"outline": true}));
