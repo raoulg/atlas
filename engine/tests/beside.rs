@@ -1952,6 +1952,8 @@ def main() -> None:
             ("import requests", "requests.get(URL)"),
             ("import requests as r", "print(r.__file__, r.__version__); r.get(URL)"),
             ("import requests", "requests.get(URL); print([requests.size for requests in []])"),
+            // to set a name on it is to take nothing from it
+            ("import requests", "requests.load = None; requests.get(URL)"),
         ] {
             let reads = |line: &str| {
                 let uses = uses.replace("URL", "\"https://example.org/a\"").replace("; ", "\n    ");
@@ -1961,6 +1963,15 @@ def main() -> None:
             };
             assert_eq!([reads(&append("tools")), reads("import sys\n")], [1, 1], "{takes}; {uses}");
         }
+        // a package that has not what an import takes of it is not what is meant: a type is the library's, as it is without the line
+        let typed = |line: &str| {
+            let run = format!("{line}from more import Kind\n\n\ndef take(x: Kind) -> None:\n    pass\n");
+            let files = [manifest(&[]), file("tools/more/__init__.py", ""), file("one/run.py", &run)];
+            said(&read(&files)).into_iter().filter(|s| s.starts_with("one.run")).collect::<BTreeSet<_>>()
+        };
+        let with = typed(&append("tools"));
+        assert!(with.iter().any(|s| s.ends_with(" ext:more.Kind")), "{with:#?}");
+        assert_eq!(with, typed("import sys\n"));
         // a stub is no code: the module it stands for may have more
         let stub = "from kinds import Kind\n\n\ndef load() -> Kind: ...\n";
         let run = append("tools") + "from made import load, save\n\n\ndef go() -> int:\n    save()\n    return load().by()\n";
@@ -2099,7 +2110,7 @@ def main() -> None:
     #[test]
     fn the_way_up_is_the_one_python_has() {
         // how many steps up from the folder the notebook runs in the folder of the tools lies
-        const WAYS: [(&str, usize); 29] = [
+        const WAYS: [(&str, usize); 31] = [
             ("str(Path('.').parent / 'tools')", 0),
             ("str(Path('..').parent / 'tools')", 0),
             ("str(Path('../').parent / 'tools')", 0),
@@ -2124,6 +2135,8 @@ def main() -> None:
             ("str(Path().resolve().parent / 'tools')", 1),
             ("str(Path('..').resolve().parent / 'tools')", 2),
             ("str(Path('.').absolute().parent / 'tools')", 1),
+            ("str(Path('..').absolute() / 'tools')", 1),
+            ("str(Path('..').absolute().parent / 'tools')", 0),
             ("os.path.dirname(os.path.abspath('')) + '/tools'", 1),
             ("os.path.dirname(os.path.realpath('.')) + '/tools'", 1),
             ("str(Path(os.path.abspath('..')).parent / 'tools')", 2),

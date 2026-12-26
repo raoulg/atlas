@@ -113,13 +113,14 @@ impl<'a> Eval<'a> {
         (folders, read.missed.into_inner())
     }
 
-    /// The path `b` whole, in the run it is read for: from the folder the program runs in where it is relative, and without its
-    /// `.` and `..`.
+    /// The path `b` in the run it is read for, from the folder the program runs in where it is relative.
+    fn absolute(&self, b: &Built) -> Built {
+        self.run.filter(|_| said(b)).map_or_else(|| b.clone(), |run| lit(&path_str(&run.at.join(render(b)))))
+    }
+
+    /// The path `b` whole, in the run it is read for: absolute, and without its `.` and `..`.
     fn whole(&self, b: &Built) -> Built {
-        match self.run.filter(|_| said(b)) {
-            Some(run) => lit(&path_str(&path_clean::clean(run.at.join(render(b))))),
-            None => b.clone(),
-        }
+        self.run.filter(|_| said(b)).map_or_else(|| b.clone(), |_| lit(&path_str(&path_clean::clean(render(&self.absolute(b))))))
     }
 
     /// The folder the path `b` is in; in a run the one Python has, by how the path is written: of `.` and of `..` it is `.`, and of a
@@ -1083,6 +1084,7 @@ impl<'a> Eval<'a> {
             return match kind {
                 PathFn::Here => vec![self.whole(&vec![])],
                 PathFn::Same => handed().iter().map(|b| self.whole(b)).collect(),
+                PathFn::Join => handed().iter().map(|b| self.absolute(b)).collect(),
                 // `dirname` is of text: what stands after the last `/` goes, also where that is nothing
                 _ => handed().iter().map(|b| self.above(&[b.clone(), lit("x")].concat())).collect(),
             };

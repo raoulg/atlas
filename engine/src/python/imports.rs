@@ -117,7 +117,7 @@ struct Used {
 impl<'a> Visitor<'a> for Used {
     fn visit_expr(&mut self, e: &'a ast::Expr) {
         if let ast::Expr::Attribute(a) = e {
-            let of = self.names.of(&a.value).filter(|_| !PYTHON_MODULE_NAMES.contains(&a.attr.as_str()));
+            let of = self.names.of(&a.value).filter(|_| a.ctx.is_load() && !PYTHON_MODULE_NAMES.contains(&a.attr.as_str()));
             self.found.extend(of.map(|of| Import { level: 0, name: format!("{of}.{}", a.attr), of }));
         }
         visitor::walk_expr(self, e);

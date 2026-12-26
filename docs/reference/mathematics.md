@@ -1956,26 +1956,28 @@ run, but it says a good deal of it.
      formula). In that set a name that several places hold leads to each of their files.
    - *A file that has what is taken.* A place answers for a first name where none of the file's imports by it fails there for
      certain, and something the file takes is there; else another is meant, a library that may not be installed. An import fails
-     where its module is there, is code and no package, and has not the name: Python stops at `from transformers import GPT2Model`
-     where the folder has a `transformers.py` without one. A module that is not there tells nothing, since it may be compiled or
-     made (`shop._version`), and neither does a name that a package has not. What the file uses of a module it imports whole, `b`
-     of `shop.b`, is taken from it as an import takes it, and tells only where it is there: where it is not, `shop` may mean
-     something else where it stands. So a folder `transformers` of which the file uses nothing but what the folder has not does
-     not answer. What every module has (`__file__`, `__name__`) tells nothing of which it is. A module has a name where its code
-     defines, assigns or imports it at its own level, or a function of it says it is `global`, and it may have any with a star
-     import, a `__getattr__` or `globals()`. A module that itself imports the name it would answer to (`numpy.py` with `import
-     numpy`) is not what is meant, by another file or by itself; the modules of a package may ask for the package. What this gives
-     up is a library of which the file uses a name that a module of the project with the library's name has too.
+     where its module is there, is code and no package, and has not the name, also where a `try` stands ready for that: Python
+     stops at `from transformers import GPT2Model` where the folder has a `transformers.py` without one. A module that is not
+     there tells nothing, since it may be compiled or made (`shop._version`), and neither does a name that a package has not. What
+     the file uses of a module it imports whole, `b` of `shop.b`, is taken from it as an import takes it, and tells only where it
+     is there: where it is not, `shop` may mean something else where it stands. So a folder `transformers` of which the file uses
+     nothing but what the folder has not does not answer. What every module has (`__file__`, `__name__`) tells nothing of which it
+     is. A module has a name where its code defines, assigns or imports it at its own level, or a function of it says it is
+     `global`, and it may have any with a star import, a `__getattr__` or `globals()`. A module that itself imports the name it
+     would answer to (`numpy.py` with `import numpy`) is not what is meant, by another file or by itself; the modules of a package
+     may ask for the package. What this gives up is a library of which the file uses a name that a module of the project with the
+     library's name has too.
    - *Two files, no answer.* A program has one package by a name, so all that a file asks for by one first name is asked of one
      place. Where more than one of the places holds a file by those names, the code does not say which without its order. They
      stay open: no answer is better than the wrong file. So a second line can leave open what the first brings.
    - *The folder* is a path the code builds, read as every path is (`python/paths.rs`). A value that may be several folders gives
      them all, and each is a place: so may a name that the branches of an `if` bind, or the body of a `try` and its `except`. A
      relative one is counted from the file's own folder and from the project's root, whichever has it. The folder above a path is
-     the one Python has, by how the path is written: of `.` and of `..` it is `.`, and only `cwd`, `resolve`, `abspath` and the like
-     make a path whole. One built of what the code does not say (an environment variable, an argument, a name that is bound again)
-     is no place, nor is one outside the project, nor any of a value that may be more than Atlas keeps of one. Every way to write
-     that a folder goes on the list says one thing (`knowledge::PYTHON_PATH_ADDS`).
+     the one Python has, by how the path is written: of `.` and of `..` it is `.`, and only `cwd`, `resolve`, `abspath` and the
+     like make a path whole, where `absolute` leaves its `..` in. One built of what the code does not say (an environment
+     variable, an argument, a name that is bound again) is no place, nor is one outside the project, nor any of a value that may
+     be more than Atlas keeps of one. Every way to write that a folder goes on the list says one thing
+     (`knowledge::PYTHON_PATH_ADDS`).
 
    With `insert(0, d)` Python asks `d` before the file's own folder. Where both hold the name, Atlas has the file's own: which
    one a run finds hangs on the order in which the program runs.

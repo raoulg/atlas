@@ -2386,12 +2386,13 @@ pub const PYTHON_PATH_FUNCTIONS: &[(&str, &str, PathFn)] = &[
 ];
 
 /// What Python's path functions and methods make of a path where the folder the program runs in is known, by the library module ty
-/// finds the call goes into (or one above it) and their name. `PathFn::Same` is the path whole, from that folder on.
+/// finds the call goes into (or one above it) and their name. `PathFn::Same` is the path whole, from that folder on and without its
+/// `.` and `..`, and `PathFn::Join` the path as it is written, from that folder on.
 pub const PYTHON_RUN_PATHS: &[(&str, &str, PathFn)] = &[
     ("pathlib", "cwd", PathFn::Here),
     ("os", "getcwd", PathFn::Here),
     ("pathlib", "resolve", PathFn::Same),
-    ("pathlib", "absolute", PathFn::Same),
+    ("pathlib", "absolute", PathFn::Join),
     ("posixpath", "abspath", PathFn::Same),
     ("posixpath", "realpath", PathFn::Same),
     ("posixpath", "dirname", PathFn::Parent),
