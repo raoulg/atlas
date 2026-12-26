@@ -551,6 +551,7 @@ const READS: [Reads; 3] = [
             ("@~named(~LIMIT)\ndef f(x: int) -> int:\n    return x\n", &["LIMIT", "named"]),
             ("class f:\n    top = ~LIMIT\n", &["LIMIT"]),
             ("class f(~Shape):\n    def more(self) -> int:\n        return ~LIMIT\n", &["LIMIT", "Shape"]),
+            ("def f(LIMIT: int = ~LIMIT) -> int:\n    return LIMIT\n", &["LIMIT"]),
             // a method sees past its class
             ("class f:\n    LIMIT = 0\n\n    def many(self, x: int) -> bool:\n        return x > ~LIMIT\n", &["LIMIT"]),
         ],
@@ -568,6 +569,8 @@ const READS: [Reads; 3] = [
             "def f(x: object) -> object:\n    match x:\n        case [LIMIT]:\n            return LIMIT\n    return x\n",
             "def f(x: int) -> int:\n    def key(y: int) -> int:\n        return y\n\n    return max([x], key=key)\n",
             "def f(x: object) -> object:\n    return dict(LIMIT=x.LIMIT)\n",
+            "from typing import Literal\n\n\ndef f(by: Literal[\"key\", \"row\"]) -> int:\n    return 1\n",
+            "from typing import Literal\n\n\ndef f(by: \"Literal['key', 'row']\") -> int:\n    return 1\n",
         ],
         constant: &[
             "def f(x: int) -> bool:\n    return x > ~LIMIT\n\n\ndef g(x: int) -> str:\n    return f\"{x + ~LIMIT} of {~LIMIT}\"\n",
@@ -583,13 +586,14 @@ const READS: [Reads; 3] = [
         by_module: ("use crate::base;\n\n", "base::"),
         around: &[
             ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
-            ("src/lib.rs", "pub mod base;\npub mod work;\n"),
         ],
         base: "pub const LIMIT: i32 = 3;\npub static SAID: &str = \"in\";\npub type Money = i32;\n\npub trait Told {\n    fn told(&self) -> i32 {\n        1\n    }\n}\n\npub struct Shape {\n    pub side: i32,\n}\n\npub enum Role {\n    Admin,\n    Guest,\n}\n\npub fn key(x: i32) -> i32 {\n    -x\n}\n",
         forms: &[
             ("pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n", &["LIMIT"]),
             ("pub fn f(x: i32) -> String {\n    format!(\"{} of {}\", x, ~LIMIT)\n}\n", &["LIMIT"]),
             ("pub fn f(x: i32) {\n    assert!(x < ~LIMIT);\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) -> i32 {\n    let base = ~LIMIT;\n    x * base\n}\n", &["LIMIT"]),
+            ("mod told {\n    pub fn f(x: i32) -> i32 {\n        x * super::~LIMIT\n    }\n}\n", &["LIMIT"]),
             ("pub fn f() -> String {\n    ~SAID.to_string()\n}\n", &["SAID"]),
             ("pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().filter(|x| *x < ~LIMIT).collect()\n}\n", &["LIMIT"]),
             ("pub fn f(x: i32) -> bool {\n    match x {\n        ~LIMIT => true,\n        _ => false,\n    }\n}\n", &["LIMIT"]),
@@ -625,6 +629,8 @@ const READS: [Reads; 3] = [
             "pub fn f(x: Option<i32>) -> i32 {\n    let Some(key) = x else { return 0 };\n    key\n}\n",
             "pub fn f(x: i32) -> String {\n    let key = x;\n    format!(\"{key} and {}\", key)\n}\n",
             "pub fn f<Money>(x: Money) -> Money {\n    x\n}\n",
+            "pub fn f(x: i32) -> i32 {\n    const LIMIT: i32 = 1;\n\n    x * LIMIT\n}\n",
+            "pub fn test() {}\n\n#[test]\nfn f() {\n    assert!(true);\n}\n",
             "pub struct f {\n    pub key: i32,\n}\n\nimpl f {\n    pub fn more(&self) -> i32 {\n        self.key\n    }\n}\n",
         ],
         constant: &[
@@ -635,7 +641,7 @@ const READS: [Reads; 3] = [
     },
     Reads {
         language: "typescript",
-        file: "src/{}.ts",
+        file: "src/{}.tsx",
         by_name: "import { {} } from \"./base.js\";\n\n",
         by_module: ("import * as base from \"./base.js\";\n\n", "base."),
         around: &[("package.json", "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n")],
@@ -661,12 +667,16 @@ const READS: [Reads; 3] = [
             ("export function f(x: unknown): object {\n  return [new ~Shape(1), x instanceof ~Shape];\n}\n", &["Shape"]),
             ("export type f = ~Shape | ~Bad;\n", &["Bad", "Shape"]),
             ("export class f {\n  readonly top = ~LIMIT;\n}\n", &["LIMIT"]),
+            ("export function f(x: number): number {\n  return ~key(x);\n}\n\nexport default ~key;\n", &["key"]),
         ],
         hidden: &[
             "export function f(LIMIT: number): number {\n  return LIMIT;\n}\n",
             "export function f(x: number): number {\n  const LIMIT = x;\n  return LIMIT;\n}\n",
             "export function f(xs: number[]): number {\n  for (const LIMIT of xs) return LIMIT;\n  return 0;\n}\n",
             "export function f(xs: number[]): number[] {\n  return xs.map((LIMIT) => LIMIT + 1);\n}\n",
+            "export function f(xs: number[]): number[] {\n  return xs.map(LIMIT => LIMIT + 1);\n}\n",
+            "export function f(x: number): number {\n  if (x > 1) {\n    var LIMIT = x;\n  }\n  return LIMIT;\n}\n",
+            "export function div(x: number): number {\n  return x / 2;\n}\n\nexport function f(x: number) {\n  return <div>{x}</div>;\n}\n",
             "export function f(LIMIT: number): (x: number) => number {\n  return (x) => x + LIMIT;\n}\n",
             "export function f({ LIMIT }: { LIMIT: number }): number {\n  return LIMIT;\n}\n",
             "export function f(x: { LIMIT: number }): number {\n  const { LIMIT } = x;\n  return LIMIT;\n}\n",
@@ -702,9 +712,22 @@ impl Reads {
             Stands::ByName => (base.to_string(), format!("{}{plain}", self.by_name.replace("{}", &names.join(", ")))),
             Stands::ByModule => (base.to_string(), format!("{}{}", self.by_module.0, code.replace('~', self.by_module.1))),
         };
-        let mut files: Vec<(String, String)> = self.around.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect();
-        files.extend([("base", base), ("work", work)].map(|(name, text)| (self.file.replace("{}", name), text)));
-        written(&files.iter().map(|(file, text)| (file.as_str(), text.as_str())).collect::<Vec<_>>())
+        self.beside(&[("base", base), ("work", work)].map(|(name, text)| (self.file.replace("{}", name), text)))
+    }
+
+    /// The program of the modules `files`, each by its path and its text, in the package `pack`.
+    fn beside(&self, files: &[(String, String)]) -> Graph {
+        let modules: String = files
+            .iter()
+            .filter_map(|(file, _)| file.strip_prefix("src/")?.strip_suffix(".rs"))
+            .map(|m| format!("pub mod {m};\n"))
+            .collect();
+        let around = self
+            .around
+            .iter()
+            .map(|(file, text)| (*file, *text))
+            .chain(Some(("src/lib.rs", modules.as_str())).filter(|_| !modules.is_empty()));
+        written(&around.chain(files.iter().map(|(file, text)| (file.as_str(), text.as_str()))).collect::<Vec<_>>())
     }
 }
 
@@ -713,7 +736,7 @@ impl Reads {
 fn used_of_base(g: &Graph, name: &str) -> Vec<String> {
     let of = |id: &str| id.strip_prefix("pack.base.").or(id.strip_prefix("pack.work.")).and_then(|own| own.split('.').next()) == Some(name);
     let own = |id: &str| id.strip_prefix("pack.base.").map(|own| own.split('.').next().unwrap_or_default().to_string());
-    let uses = g.dependences(false).into_iter().filter(|u| of(u.src) && (u.dst == "pack.base" || own(u.dst).is_some_and(|to| to != name)));
+    let uses = g.dependences(true).into_iter().filter(|u| of(u.src) && (u.dst == "pack.base" || own(u.dst).is_some_and(|to| to != name)));
     let mut used: Vec<String> =
         uses.map(|u| u.via.filter(|_| u.dst == "pack.base").map(str::to_string).or(own(u.dst)).unwrap_or_default()).collect();
     used.sort();
@@ -762,18 +785,98 @@ fn an_attribute_is_read_by_what_it_stands_on() {
     assert_eq!(uses, [("app.f", EdgeKind::Reads, "marks.traced")]);
 }
 
-/// A name that a `use` in a body brings is meant in that body alone: the module beside it goes by a constant of its own of that name.
+/// What an import in a body gives a name is meant in that body, and the innermost first: the body beside it takes the name from another
+/// module, the module around it writes one of its own or takes one, and a parameter of the function around it has it.
 #[test]
 fn a_use_in_a_body_names_for_that_body() {
-    let work = "const LIMIT: i32 = 1;\n\npub fn f(x: i32) -> i32 {\n    use crate::base::LIMIT;\n\n    x * LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    x * LIMIT\n}\n";
-    let graph = written(&[
-        ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\n"),
-        ("src/lib.rs", "pub mod base;\npub mod work;\n"),
-        ("src/base.rs", READS[1].base),
-        ("src/work.rs", work),
-    ]);
-    let uses: Vec<_> = graph.dependences(false).into_iter().map(|u| (u.src, u.dst, u.via)).collect();
-    assert_eq!(uses, [("pack.work.f", "pack.base", Some("LIMIT")), ("pack.work.g", "pack.work", Some("LIMIT"))]);
+    let work = [
+        "def f(x):\n    from pack.near import LIMIT\n\n    return x * LIMIT\n\n\ndef g(x):\n    from pack.far import LIMIT\n\n    return x * LIMIT\n\n\ndef h(x):\n    return x * LIMIT\n\n\ndef i(LIMIT):\n    def more():\n        from pack.near import LIMIT\n\n        return LIMIT\n\n    return more() * LIMIT\n",
+        "pub fn f(x: i32) -> i32 {\n    use crate::near::LIMIT;\n\n    x * LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    use crate::far::LIMIT;\n\n    x * LIMIT\n}\n\npub fn h(x: i32) -> i32 {\n    x * LIMIT\n}\n\npub fn i(LIMIT: i32) -> i32 {\n    let more = {\n        use crate::near::LIMIT;\n\n        LIMIT\n    };\n    more * LIMIT\n}\n",
+        "export async function f(x: number) {\n  const { LIMIT } = await import(\"./near.js\");\n  return x * LIMIT;\n}\n\nexport async function g(x: number) {\n  const { LIMIT } = await import(\"./far.js\");\n  return x * LIMIT;\n}\n\nexport function h(x: number) {\n  return x * LIMIT;\n}\n\nexport function i(LIMIT: number) {\n  const more = async () => {\n    const { LIMIT } = await import(\"./near.js\");\n    return LIMIT;\n  };\n  return [more, LIMIT];\n}\n",
+    ];
+    let constant = ["LIMIT = 3\n", "pub const LIMIT: i32 = 3;\n", "export const LIMIT = 3;\n"];
+    for ((reads, work), constant) in READS.iter().zip(work).zip(constant) {
+        let taken = reads.by_name.replace("{}", "LIMIT");
+        for (own, home) in [(constant, "pack.work"), (taken.trim_end(), "pack.base")] {
+            let written = |name: &str, text: String| (reads.file.replace("{}", name), text);
+            let mut files = vec![written("work", format!("{own}\n\n\n{work}"))];
+            files.extend(["base", "near", "far"].map(|name| written(name, constant.to_string())));
+            let g = reads.beside(&files);
+            let mut uses: Vec<_> = g.dependences(false).into_iter().map(|u| (u.src, u.dst, u.via)).collect();
+            uses.sort();
+            let of = [("pack.work.f", "pack.near"), ("pack.work.g", "pack.far"), ("pack.work.h", home), ("pack.work.i", "pack.near")];
+            assert_eq!(uses, of.map(|(by, of)| (by, of, Some("LIMIT"))), "{}, {own}", reads.language);
+        }
+    }
+}
+
+/// What a module binds by a name is what the name means there, also where a piece of the program has the path of the module and that name:
+/// a module below the package, or a function a module of tests writes in place. A name bound to a library's is none of the program's.
+#[test]
+fn a_name_is_what_its_module_binds_before_a_piece_of_that_path() {
+    let (python, rust, typescript) = (&READS[0], &READS[1], &READS[2]);
+    let titled = "import { expect, test } from \"vitest\";\n\ntest(\"test\", () => {\n  expect(1).toBe(1);\n});\n\ntest(\"other\", () => {\n  expect([test]).toBe(2);\n});\n";
+    let cases: [(&Reads, &[(&str, &str)], &[(&str, &str, Option<&str>)]); 4] = [
+        (
+            python,
+            &[
+                ("pack/base.py", "LIMIT = 3\n"),
+                ("pack/work/__init__.py", "from pack import base\n\n\ndef f(x):\n    return x * base.LIMIT\n"),
+                ("pack/work/base.py", "LIMIT = 2\n"),
+            ],
+            &[("pack.work.f", "pack.base", Some("LIMIT"))],
+        ),
+        (
+            rust,
+            &[
+                ("src/base.rs", "pub const LIMIT: i32 = 3;\n"),
+                ("src/work.rs", "use crate::base;\n\npub fn f(x: i32) -> i32 {\n    x * base::LIMIT\n}\n\n#[cfg(test)]\nmod tests {\n    fn base() -> i32 {\n        1\n    }\n}\n"),
+            ],
+            &[("pack.work.f", "pack.base", Some("LIMIT"))],
+        ),
+        (
+            rust,
+            &[
+                ("src/base.rs", ""),
+                ("src/work.rs", "use std::task::ready;\n\npub fn f(x: std::task::Poll<i32>) -> std::task::Poll<i32> {\n    let y = ready!(x);\n    std::task::Poll::Ready(y)\n}\n\n#[cfg(test)]\nmod tests {\n    fn ready() -> i32 {\n        1\n    }\n}\n"),
+            ],
+            &[],
+        ),
+        (typescript, &[("src/work.test.ts", titled)], &[]),
+    ];
+    for (reads, files, said) in cases {
+        let g = reads.beside(&files.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect::<Vec<_>>());
+        let uses: Vec<_> = g.dependences(true).into_iter().map(|u| (u.src, u.dst, u.via)).collect();
+        assert_eq!(uses, said, "{}: {files:?}", reads.language);
+    }
+}
+
+/// The name a TypeScript module exports something under is one others take it by, and none of its own: its code goes by what it writes. And
+/// `export * as ns` gives others the module by that name, and none of the names in it.
+#[test]
+fn a_name_exported_under_is_asked_from_outside() {
+    let g = READS[2].beside(
+        &[
+            ("src/base.ts", "export const LIMIT = 3;\nexport const side = 1;\n"),
+            ("src/work.ts", "const LIMIT = 2;\nconst most = 9;\n\nexport { most as LIMIT };\n\nexport function f(x: number) {\n  return x * LIMIT;\n}\n"),
+            ("src/index.ts", "export * as sizes from \"./base.js\";\nexport * from \"./work.js\";\n"),
+            (
+                "src/desk.ts",
+                "import * as all from \"./index.js\";\nimport { LIMIT, sizes } from \"./index.js\";\n\nexport function g(x: number) {\n  return x * LIMIT;\n}\n\nexport function h(x: number) {\n  return x * all.LIMIT;\n}\n\nexport function i(x: number) {\n  return x * all.sizes.LIMIT * sizes.side;\n}\n",
+            ),
+        ]
+        .map(|(file, text)| (file.to_string(), text.to_string())),
+    );
+    let mut uses: Vec<_> = g.dependences(false).into_iter().map(|u| (u.src, u.dst, u.via.unwrap_or_default())).collect();
+    uses.sort();
+    let said = [
+        ("pack.desk.g", "pack.work", "most"),
+        ("pack.desk.h", "pack.work", "most"),
+        ("pack.desk.i", "pack.base", "LIMIT"),
+        ("pack.desk.i", "pack.base", "side"),
+        ("pack.work.f", "pack.work", "LIMIT"),
+    ];
+    assert_eq!(uses, said);
 }
 
 /// A body that reads a module as a value uses that module where it uses nothing written in it; where it does, it names the module on the
