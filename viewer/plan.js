@@ -4243,7 +4243,7 @@ const wayUp = id => wayOf(id, GROUPS.moved);
 const heldId = h => (typeof h === "string" ? h : GROUP + h.name);
 const groupsByIds = given => {
   const idOf = name => { try { const ids = idsOf(name); return ids.length === 1 ? ids[0] : name; } catch (e) { if (!e.refused) throw e; return name; } };
-  const read = g => ({...g, holds: [...new Set(g.holds.map(h => (typeof h === "string" ? idOf(h) : read(h))))]});
+  const read = ({outside, ...g}) => ({...g, holds: [...new Set(g.holds.map(h => (typeof h === "string" ? idOf(h) : read(h))))], ...(outside ? {outside: idOf(outside)} : {})});
   return given ? readGroups(given).map(read) : [];
 };
 // what holds each thing the groups `groups` name, by its id: a group, or none for a group in none; the outer ones first
@@ -4266,6 +4266,25 @@ const groupStep = make => {
   } catch (e) { if (!e.refused) throw e; return {why: e.refused}; }
 };
 const sameSaid = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// what the picture is of, and what it passes through on the way there, the last of these the one its blocks stand in; a part that holds one
+// block is told as that, and is around it
+const pictureOf = () => { const {asked, through} = outlinePlace(); return [...(asked || []), ...through.map(id => Object.keys(CUT.parts).find(part => itself(part) === id) ?? id)]; };
+// Where a group stands (docs/reference/mathematics.md, "Grouping", further out), as far as the picture tells it. `placeIn`: what the first of
+// `way`, a thing and what it stands in, stands in there: a group, a block that a level or a group has, what the picture itself is of, or
+// none (null). `standsOutside`: `groups` with the group `id` outside `block`, or outside none. `placesFor`: the places it can have, from the
+// smallest block around what it holds out, each with the block it is outside of there; which of them it has, the `next` one around that, and
+// the one in it that it goes `back` to. `standingIn`: `groups` with it in the place `to`, where it can have that, and `standIn` with those of
+// `ids` that are groups
+const LEVELS = new Set(CODE ? [...CODE.top, ...Object.values(CODE.inside).flat()] : []);
+const placeIn = (way, moved = GROUPS.moved, picture = pictureOf()) => way.slice(1).find(up => isGroup(up) || LEVELS.has(up) || moved.has(up) || picture.includes(up)) ?? null;
+const standsOutside = (groups, id, block) => groups.map(h => { if (typeof h === "string") return h; const {outside, ...g} = h, out = heldId(h) === id ? block : outside; return {...g, holds: standsOutside(h.holds, id, block), ...(out ? {outside: out} : {})}; });
+const placesFor = (groups, id) => {
+  const {holds, outside} = placed(withoutEmpty(groups)), row = [null, ...rowAround(id, holds)], picture = pictureOf(), around = (p, q) => q.at !== null && p.at !== q.at && (p.at === null || q.way.includes(p.at, q.way.indexOf(q.at)));
+  const places = row.map(out => { const {moved} = placed(withoutEmpty(standsOutside(groups, id, out))), way = wayOf(id, moved); return {out, way, at: placeIn(way, moved, picture)}; }), at = Math.max(0, row.indexOf(outside.get(id))), now = places[at];
+  return {places, now, next: places.slice(at + 1).find(p => around(p, now)), back: places.slice(0, at).findLast(p => around(now, p))};
+};
+const standingIn = (groups, id, to) => { const {places, now} = placesFor(groups, id), there = now.at !== to && places.find(p => p.at === to); return there ? standsOutside(groups, id, there.out) : groups; };
+const standIn = (groups, ids, to) => ids.filter(isGroup).reduce((held, id) => standingIn(held, id, to), groups);
 // a name for a new group that no other has: `group 1`, or that of the block `of`
 const nameFor = (groups, of) => {
   const taken = holdersIn(groups), as = n => (of ? lastName(of.replace(/\$$/, "")) + (n > 1 ? ` ${n}` : "") : `group ${n}`);
@@ -4284,13 +4303,13 @@ const withInner = (ids, by) => [...ids, ...[...by.keys()].filter(id => !ids.incl
 const asOneGroup = (ids, on = null) => groupStep(groups => {
   const all = withInner(ids, holdersIn(groups)), {rest, found} = liftOut(groups, all), name = nameFor(groups, on);
   if (on) canTake(on, ids.slice(1), rest);
-  return {groups: giveTo(rest, groupAround(on ? [on] : ids), [{name, holds: all.map(id => found.get(id) ?? id)}]), to: GROUP + name, moved: ids, was: ids, now: [GROUP + name]};
+  return {groups: standIn(giveTo(rest, groupAround(on ? [on] : ids), [{name, holds: all.map(id => found.get(id) ?? id)}]), ids, GROUP + name), to: GROUP + name, moved: ids, was: ids, now: [GROUP + name]};
 });
-// the blocks `ids` in the group `to`
+// the blocks `ids` in the group `to`, each in the group itself
 const intoGroup = (ids, to) => groupStep(groups => {
-  const by = holdersIn(groups), moved = ids.filter(id => by.get(id) !== to), all = withInner(moved, by), {rest, found} = liftOut(groups, all);
-  canTake(to, moved, rest);
-  return {groups: giveTo(rest, to, all.map(id => found.get(id) ?? id)), to, moved, was: ids, now: [to]};
+  const by = holdersIn(groups), come = ids.filter(id => by.get(id) !== to), all = withInner(come, by), {rest, found} = liftOut(groups, all);
+  canTake(to, come, rest);
+  return {groups: standIn(giveTo(rest, to, all.map(id => found.get(id) ?? id)), ids, to), to, moved: ids, was: ids, now: [to]};
 });
 // `groups` with each of `ids` no longer in the group that holds it, but in the one `upOf` says, or in none. Code that stands there by where
 // it is written is named no more, and a group that goes with a block goes where that stands then
@@ -4308,10 +4327,18 @@ const releasedFrom = (groups, ids, upOf) => {
 };
 // what holds the group that holds `id`
 const beyond = groups => { const by = holdersIn(groups); return id => by.get(by.get(id)) ?? null; };
-// those of the blocks `ids` that a group holds, out of it
+// The blocks `ids` out of what they stand in: code out of the group that names it, and a group out of the group it is written in, or, where
+// it stands in a block of the code, in the next place out. Those that nothing of the kind is around stay as they are
 const outOfGroups = ids => groupStep(groups => {
-  const by = holdersIn(groups), moved = ids.filter(id => by.get(id));
-  return {groups: releasedFrom(groups, moved, beyond(groups)), moved, was: moved, now: moved, of: [...new Set(moved.map(id => by.get(id)))]};
+  const by = holdersIn(groups), next = id => placesFor(groups, id).next;
+  const leaves = new Map(ids.map(id => [id, isGroup(id) ? placeIn(wayUp(id)) : by.get(id)]).filter(([id, up]) => up && (up === by.get(id) || next(id)))), moved = [...leaves.keys()], held = moved.filter(id => leaves.get(id) === by.get(id));
+  const further = (groups, id) => standsOutside(groups, id, next(id).out);
+  return {groups: moved.filter(id => !held.includes(id)).reduce(further, releasedFrom(groups, held, beyond(groups))), moved, was: moved, now: moved, of: [...new Set(leaves.values())]};
+});
+// the group `id` back in the block it was taken out of last
+const backIn = id => groupStep(groups => {
+  const {back} = placesFor(groups, id);
+  return {groups: back ? standingIn(groups, id, back.at) : groups, moved: [id], was: [id], now: [id], of: [back?.at]};
 });
 // The group `id` taken apart: all it holds out of it. Of a grouping that is refused nothing stands anywhere, and the group goes with what it holds
 const takenApart = id => groupStep(groups => {
@@ -4326,24 +4353,36 @@ const calledNow = (id, text) => groupStep(groups => {
   return {groups: call(groups), moved: [], was: [id], now: [now], called: [id, now]};
 });
 // The blocks `blocks` dropped on the block `to`: into it where it is a group; where the code has them in it, in the group it stands in and in no
-// other; and else in one group with it
+// other, and of a group in the block itself; and else in one group with it. `to` is none for the outermost level
 const droppedOn = (blocks, to) => {
   const ids = blocks.filter(id => id !== to);
   if (isGroup(to) || !ids.length) return intoGroup(ids, to);
-  if (!ids.every(id => codeNamed(id).every(code => codeWay(code).slice(1).includes(to)))) return asOneGroup([to, ...ids], to);
+  if (to && !ids.every(id => codeNamed(id).every(code => codeWay(code).slice(1).includes(to)))) return asOneGroup([to, ...ids], to);
   return groupStep(groups => {
-    const by = holdersIn(groups), up = groupAround([to]), moved = ids.filter(id => (isGroup(id) ? by.get(id) !== up : by.get(id)));
-    return {groups: releasedFrom(groups, moved, () => up), moved, was: ids, now: [to]};
+    const by = holdersIn(groups), up = to && groupAround([to]), moved = ids.filter(id => isGroup(id) || by.get(id));
+    return {groups: standIn(releasedFrom(groups, moved.filter(id => by.get(id) !== up || !isGroup(id)), () => up), moved, to), moved, was: ids, now: to ? [to] : ids};
   });
+};
+// The same of the ground of the picture `O`, which is what its blocks stand in: a group is taken out there of the block it is dragged from. Code
+// is not, nor is anything where the picture is of several blocks or of one that does not open, which have no ground
+const droppedOutside = (ids, O) => {
+  const {asked, blocks} = O.place, at = pictureOf().at(-1) ?? null;
+  return ids.every(isGroup) && !(asked?.length > 1) && !blocks.includes(at) ? droppedOn(ids, at) : {why: "the ground takes groups alone"};
+};
+// what letting go of `ids` on `to`, or on the ground (null), does, in words, `name` the name of `to` in the picture
+const dropSaid = (ids, to, step, name) => {
+  const left = placeIn(wayUp(ids[0])), out = left && left !== to && (!to || wayUp(left).includes(to));
+  return (ids.length > 1 ? `${ids.length} blocks ` : "") + (out ? `out of ${lastName(left)}` : step.to ? `${isGroup(to) ? "into" : "one group with"} ${name}` : `back in ${name}`);
 };
 // what can be done with the blocks `ids` that a reader chose, each step with its words
 const groupOffers = ids => {
   const into = to => { const name = groupName(to), step = intoGroup(ids.filter(id => id !== to), to); return {say: `into ${name}`, title: `what else is chosen stands in ${name}`, step}; };
-  const out = outOfGroups(ids), from = (out.of || []).map(groupName);
+  const out = outOfGroups(ids), from = (out.of || []).map(lastName), back = ids.length === 1 && isGroup(ids[0]) ? backIn(ids[0]) : {why: "it is no group"};
   return [
     {say: "as one group", title: "these blocks under one name, as a block of the picture", step: asOneGroup(ids), names: true},
     ...(ids.length > 1 ? ids.filter(isGroup).map(into) : []),
-    {say: `out of ${allOf(from)}`, title: `they stand in ${from.length > 1 ? "these groups" : "this group"} no longer`, step: out},
+    {say: `out of ${allOf(from)}`, title: `they stand in ${from.length > 1 ? "these" : "it"} no longer, and in what is around ${from.length > 1 ? "them" : "it"}`, step: out},
+    {say: `back in ${lastName(back.of?.[0] ?? "")}`, title: "it stands there again", step: back},
   ].filter(offer => !offer.step.why);
 };
 // Takes the step `step` on the view. What is looked at stays in the picture: of several blocks in focus those that go into a group are there by
@@ -4387,13 +4426,15 @@ const turnStep = (from, to) => {
   if (step) STEPS[to].push({...step, from: step.gave, gave: step.from, was: step.now, now: step.was, called: swap(step.called), stood: swap(step.stood)});
   return step ? STEPS[to].at(-1) : null;
 };
+// where a thing stands that stands in `at`, in words, `said` giving the name of a block
+const inSaid = (at, said = lastName) => (!at ? "beside the parts" : at.startsWith("part:") && !PART_AROUND.size ? "at the top" : `in ${said(at)}`);
 // the box of the picture `O` that shows `id`: its own, else that of the block it stands in
 const boxOwn = (O, id) => [...O.frames.values(), ...O.blocks.values()].find(b => b.id === id)?.key ?? null;
 const boxShowing = (O, ids, of = id => boxOwn(O, id) ?? outlineHome(O, id)) => ids.map(of).find(Boolean) ?? null;
 // what a step did that the picture `O` does not show: where what it moved stands now
 const stepSaid = (O, {moved, now}) => {
   if (now.every(id => boxOwn(O, id))) return "";
-  const by = new Map(), where = id => { const [, at, up] = wayUp(id); return at ? `in ${lastName(at)}${isGroup(at) && up ? `, in ${lastName(up)}` : ""}` : "beside the parts"; };
+  const by = new Map(), where = id => { const [, at, up] = wayUp(id); return inSaid(at) + (isGroup(at) && up && inSaid(up) !== "at the top" ? `, ${inSaid(up)}` : ""); };
   for (const id of moved.filter(id => !boxOwn(O, id))) under(by, where(id), lastName(id));
   return [...by].map(([at, names], i) => `${fewOf(names)} ${i ? "" : "now "}${names.length > 1 ? "stand" : "stands"} ${at}`).join("; ");
 };

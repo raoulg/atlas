@@ -1472,8 +1472,9 @@ fn steps() -> &'static Value {
 
 fn stepped(laws: &[&str]) {
     let answer = steps();
-    let kinds = ["one", "into", "out", "apart", "called", "dropped"];
-    assert!(kinds.iter().all(|kind| answer["taken"][kind].as_u64() > Some(100)), "steps taken: {}", answer["taken"]);
+    let taken = |kind: &str| answer["taken"][kind].as_u64();
+    assert!(["one", "into", "out", "apart", "called", "dropped"].iter().all(|kind| taken(kind) > Some(100)), "steps: {}", answer["taken"]);
+    assert!(["back", "ground", "beside"].iter().all(|kind| taken(kind) > Some(10)), "steps further out: {}", answer["taken"]);
     let faults: Vec<&str> =
         laws.iter().filter_map(|law| answer["faults"][law].as_array()).flatten().map(|why| why.as_str().expect("a sentence")).collect();
     let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
@@ -1492,6 +1493,13 @@ fn a_step_taken_back_gives_the_view_there_was() {
 #[test]
 fn a_step_moves_what_it_says_and_nothing_else() {
     stepped(&["moves", "refused"]);
+}
+
+/// A group that is taken out of a block stands in what is around that, by its button, dropped on the ground there or written so by hand, and
+/// back in it stands where it did (mathematics.md, "Grouping", further out).
+#[test]
+fn a_group_is_taken_out_of_the_block_it_stands_in() {
+    stepped(&["further"]);
 }
 
 /// What a gesture makes its button makes, and what the bar offers is what can be done with the blocks that are chosen.

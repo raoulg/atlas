@@ -2420,12 +2420,12 @@ module's own code beside its classes is that code in a group, and the module in 
 *Steps.* To move a piece is to name it in another group (Grouping), so whatever a person does with groups in the picture is a change of
 which group names what. A step is a function of the grouping and of what is asked, and what it gives is a grouping, or why it is none. So a
 gesture, the button for it and the grouping written by hand agree, since they are one function and its value. There are four: blocks go into a group, a new
-one or one there is; they come out of the group that holds them; a group is taken apart, which is all it holds coming out; and a group is
-called otherwise. What a step names it names by its id, which is of one block, so that it says the same when the code is read again.
+one or one there is; they come out of the group that holds them, and a group out of the block it stands in too, one place further out
+(Grouping), and back; a group is taken apart, which is all it holds coming out; and a group is called otherwise. What a step names it names by its id, which is of one block, so that it says the same when the code is read again.
 
 A block goes as it stands in the picture. What groups took from it stays where it is, and a group that stands in it goes along: a group
-stands in another only where it is written in it, so it is written where the block goes. Two blocks of which one holds the other are two
-blocks of the group, as they are where they stand beside one another.
+stands in another only where it is written in it, so it is written where the block goes. What goes into a group stands in the group itself: two blocks of which one holds the other are two
+blocks of it, as they are where they stand beside one another.
 
 Outside a block that a group stands in nothing changes by the group (Grouping). So a new group is written in the innermost group
 that all its blocks stand in, and what comes out of a group stands in what holds that group: where the code has it, as far as that stands
@@ -2435,7 +2435,9 @@ came out is none, as a block of which nothing is left is none.
 What changes nothing is no step: a block is not put in the group that holds it. Nor is one put in a group that stands in it, since the group,
 which stands around what it holds, would come to stand around the block, and the step would have moved the group. Dropped on a block of the code, two blocks
 are one group with the name of the block that was there, in the group that one stands in, since it is the other that moved. Where the code
-has the block in the one it is dropped on, no group need say so: it stands there by being named in none.
+has the block in the one it is dropped on, no group need say so: it stands there by being named in none, and a group by standing outside
+nothing that is in it. The ground of the picture is what its blocks stand in, so a group that is dragged there is out of the block it stood in. Which places
+there are to go to is what the picture tells apart: a package it passes through is no place in it.
 
 *In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and else as near
 to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and a group that is gone is in focus by what

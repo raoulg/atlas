@@ -424,6 +424,7 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .ghost .pick{display:none}
 .ghost > .ftitle{fill:var(--ink)}
 .drop > rect.bg{stroke:var(--focus);stroke-width:4}
+#canvas.drop{box-shadow:inset 0 0 0 4px var(--focus)}
 #crumbs .group.drop{outline:3px solid var(--focus)}
 main.dragging,main.dragging #canvas{cursor:grabbing}
 /* the name of a group, typed on its title */
@@ -504,7 +505,7 @@ main.dragging,main.dragging #canvas{cursor:grabbing}
       <dt><kbd>shift</kbd>-click a package, a class or a function</dt><dd>inside the focus: narrow to it; the whole focus: let go of it; outside it: add it (Flowchart)</dd>
       <dt><kbd>shift</kbd>-click a block</dt><dd>its flowchart: the same place, asked what flows (Outline)</dd>
       <dt><kbd>⌘</kbd> or <kbd>ctrl</kbd>-click a block</dt><dd>choose it, as its mark does, to set it beside others or in a group, or let go of it (Outline)</dd>
-      <dt>drag a block to a group, or to a block</dt><dd>into that group; with another block it makes one of the two (Outline)</dd>
+      <dt>drag a block to a group, or to a block</dt><dd>into that group; with another block it makes one of the two; a group on the ground around it goes out of the block it stands in (Outline)</dd>
       <dt><kbd>⌘</kbd> or <kbd>ctrl</kbd>-Z · with <kbd>shift</kbd></dt><dd>take back the last step with your groups, and take it again (Outline)</dd>
       <dt><kbd>tab</kbd>, then the arrows</dt><dd>go from block to block; <kbd>space</kbd> or <kbd>enter</kbd> chooses one (Outline)</dd>
       <dt>double-click a box</dt><dd>pin its lines; a second box adds its own. In the Type lattice: light its values in the Flowchart</dd>
@@ -2393,7 +2394,8 @@ function nameField(id, keyed = false, drawn = null) {
 }
 // ---------- a block of the outline dragged to another ----------
 // A press of the mouse on a block, or on the title of an opened one, that moves takes the block along; on empty ground it moves the picture.
-// Where it is let go of on a block that takes it, that is the step `droppedOn`; anywhere else, and with Esc, nothing changes. A block that is one of
+// Where it is let go of on a block that takes it, that is the step `droppedOn`, and a group on the ground around the block it stands in is taken
+// out of that (`droppedOutside`); anywhere else, and with Esc, nothing changes. A block that is one of
 // those chosen takes the others along
 let grip = null, dropGrip = () => {};
 const dragging = () => !!grip?.ghost;
@@ -2413,7 +2415,7 @@ const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .
     else { const copy = box.cloneNode(true); copy.removeAttribute("transform"); for (const k of ["data-id", "data-block"]) copy.removeAttribute(k); copy.classList.remove("on", "selected"); g.appendChild(copy); }
     canvas.setPointerCapture(grip.pointer);
     // it hangs below the pointer, so that what the pointer is on is seen
-    Object.assign(grip, {ids, ghost: outlined().appendChild(g), off: [Math.min(t.invert(grip.from)[0] - at.x, 24), -14 / t.k]});
+    Object.assign(grip, {ids, on: undefined, ghost: outlined().appendChild(g), off: [Math.min(t.invert(grip.from)[0] - at.x, 24), -14 / t.k]});
     main.classList.add("dragging");
     for (const k of ids) boxesOf(k).forEach(x => x.classList.add("leaving"));
     OUTLINE.letGo();
@@ -2422,17 +2424,16 @@ const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .
   const move = () => {
     const {at: [x, y], off} = grip, here = d3.zoomTransform(canvas).invert(grip.at);
     grip.ghost.setAttribute("transform", `translate(${here[0] - off[0]},${here[1] - off[1]})`);
-    const rect = canvas.getBoundingClientRect(), under = document.elementsFromPoint(x + rect.left, y + rect.top).find(e => !e.matches(".edge-hit, .olink, .olink *, .sedge")), on = under?.closest("[data-block]")?.dataset.block ?? null;
+    const rect = canvas.getBoundingClientRect(), under = document.elementsFromPoint(x + rect.left, y + rect.top).find(e => !e.matches(".edge-hit, .olink, .olink *, .sedge")), on = under?.closest("[data-block]")?.dataset.block ?? (under === canvas ? null : undefined);
     if (on !== grip.on) {
       grip.on = on;
       document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
-      grip.step = on && droppedOn(grip.ids, on);
+      grip.step = on === undefined ? null : on === null ? droppedOutside(grip.ids, OUTLINE) : droppedOn(grip.ids, on);
       if (grip.step?.why) grip.step = null;
-      if (grip.step) document.querySelectorAll(`[data-block="${CSS.escape(on)}"]`).forEach(x => x.classList.add("drop"));
+      if (grip.step) for (const x of on ? document.querySelectorAll(`[data-block="${CSS.escape(on)}"]`) : [canvas]) x.classList.add("drop");
     }
     if (!grip.step) return hideAsks();
-    const name = OUTLINE.cards.get(boxOwn(OUTLINE, on))?.title ?? lastName(on), many = grip.ids.length > 1 ? `${grip.ids.length} blocks ` : "";
-    showCard(html("div", "f does", many + (isGroup(on) ? `into ${name}` : grip.step.to ? `one group with ${name}` : `back in ${name}`)), {left: x + rect.left + 14, bottom: y + rect.top - 52}, {below: true});
+    showCard(html("div", "f does", dropSaid(grip.ids, on, grip.step, on && (OUTLINE.cards.get(boxOwn(OUTLINE, on))?.title ?? lastName(on)))), {left: x + rect.left + 14, bottom: y + rect.top - 52}, {below: true});
   };
   listen(canvas, "pointerdown", ev => {
     end();
@@ -2750,7 +2751,7 @@ function crumbs() {
   if (!groups.length && !turns.some(([, left]) => left.length)) return;
   lbl("your groups");
   for (const {id, name, at, why} of groups) {
-    const g = folds.appendChild(html("span", "group" + (why === "there" || why === "test" ? " away" : why === "empty" || why === "refused" ? " none" : ""))), b = g.appendChild(html("button", null, name)), x = g.appendChild(html("button", "apart", "✕")), where = at ? `in ${lastBlock(at)}` : "beside the parts";
+    const g = folds.appendChild(html("span", "group" + (why === "there" || why === "test" ? " away" : why === "empty" || why === "refused" ? " none" : ""))), b = g.appendChild(html("button", null, name)), x = g.appendChild(html("button", "apart", "✕")), where = inSaid(at, lastBlock);
     g.dataset.block = id;
     if (why === "there" || why === "test") b.append(" ", html("span", "where", where));
     b.title = {empty: `nothing is left of the group ${name}`, refused: `the group ${name} is not drawn`, opened: `what is in the group ${name} is drawn here`, there: `the group ${name} stands ${where}: go there`, test: `the group ${name} stands ${where} and holds test code alone: go there, with the test code`}[why] || `find the group ${name} in the picture`;
