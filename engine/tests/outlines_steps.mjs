@@ -152,7 +152,7 @@ for (const {name, data, views} of JSON.parse(fs.readFileSync(askedJson, "utf8"))
 process.stdout.write(JSON.stringify({faults, taken, given}));
 
 // What is dropped on a group stands where its button puts it; and on a block of the code that has not got it, where the button for one group
-// puts both, once what is dropped is in the group that block stands in, by the name of that block
+// puts both, by the name of that block, once what is dropped from elsewhere is in the group that block stands in
 function gesture(M, ids, on, step, at) {
   const {isGroup, wayUp, codeWay, codeNamed} = M, from = M.viewData(), up = wayUp(on).slice(1).find(isGroup), blocks = [on, ...ids];
   if (!isGroup(on) && ids.every(id => codeNamed(id).every(code => codeWay(code).slice(1).includes(on)))) return;
@@ -163,7 +163,7 @@ function gesture(M, ids, on, step, at) {
   const press = make => { const s = make(ids => ids.filter(id => M.CUT.known.has(id))); if (!s.why) { M.takeView({...from, groups: s.groups}); last = s; } };
   if (isGroup(on)) press(has => M.intoGroup(has(ids), on));
   else {
-    if (up) press(has => M.intoGroup(has(ids), up));
+    if (up) press(has => M.intoGroup(has(ids.filter(id => !wayUp(id).includes(up))), up));
     press(has => M.asOneGroup(has(blocks)));
     press(() => M.calledNow(last.now[0], step.now[0].slice(6)));
   }
