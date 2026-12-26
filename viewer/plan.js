@@ -4451,6 +4451,17 @@ const standOn = (win, whole, at, most = 1.4) => {
   };
   return {k, x: along(win.x, win.w, whole.x, whole.w, at?.x, at?.w), y: along(win.y, win.h, whole.y, whole.h, at?.y, at?.h)};
 };
+// How far a picture moves so that the box `at` of it stands whole in `win`, both as they are on the screen: not at all where it does, and
+// else as little as brings it in, some way from the side it comes in at. Of a box larger than that its start is brought in
+const EDGE = 14;
+const intoSight = (win, at) => {
+  const along = (from, room, start, size) => {
+    const edge = Math.min(EDGE, Math.max(0, (room - size) / 2));
+    if (start >= from && start + size <= from + room) return 0;
+    return size > room || start < from ? from + edge - start : from + room - edge - start - size;
+  };
+  return {x: along(win.x, win.w, at.x, at.w), y: along(win.y, win.h, at.y, at.h)};
+};
 // the block that was opened last of those the picture has as a frame, by its key: where a page stands that comes with blocks open
 const lastOpened = O => {
   const frames = [...O.frames.values()].filter(F => F.key), ids = [...[...V.open.parts].map(p => `part:${p}`), ...V.open.units];

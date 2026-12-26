@@ -811,10 +811,11 @@ fn the_rows_of_an_outline_keep_the_order_in_every_window() {
 
 /// A line of more uses is thicker, on one scale for a place whatever is opened in it, and a link of a cycle never runs back the way it
 /// came; a card stands in the window, beside the
-/// picture where there is room; and a page with a block opened stands where the names can be read and that block is whole.
+/// picture where there is room; a page with a block opened stands where the names can be read and that block is whole; and one that is
+/// pointed at comes into the window by the least move, which is none where it stands whole in it.
 #[test]
 fn the_measures_of_an_outline_follow_from_what_they_stand_for() {
-    held(&["width", "curve", "card", "stand"]);
+    held(&["width", "curve", "card", "stand", "sight"]);
 }
 
 /// A view has its groups (mathematics.md, "An outline as a picture", groups): its address is read back as it and gives the same picture,
