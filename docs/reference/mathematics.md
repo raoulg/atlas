@@ -2400,10 +2400,43 @@ A view outlives the code it was made of. A grouping whose code is gone for a par
 refused is not drawn: the page says why, in the engine's words, and stays on the picture it has; where it has none, as when an
 address is opened or the code is read anew, that is the picture of the code's own tree, and the view goes on asking.
 
-*Choosing.* A person chooses the blocks to set beside one another in the picture or by their names. A name stands for the block that has
-it, a method's for the class it is written in; one that several blocks go by stands for none, and which they are is
+*Choosing.* A person chooses blocks in the picture or by their names, to set them beside one another or to put them in a group. A name
+stands for the block that has it, a method's for the class it is written in; one that several blocks go by stands for none, and which they are is
 said. The choice is a mark on the picture, as a pin is, and no part of what the picture is a
-function of; what is asked for with it, the blocks in focus beside one another, is.
+function of; what is asked for with it, the blocks in focus beside one another or the groups, is. It keeps each block as it was chosen: a
+module's own code beside its classes is that code in a group, and the module in a row of columns, where it stands beside other modules.
+
+*Steps.* To move a piece is to name it in another group (Grouping), so whatever a person does with groups in the picture is a change of
+which group names what. A step is a function of the grouping and of what is asked, and what it gives is a grouping, or why it is none. So a
+gesture, the button for it and the grouping written by hand agree, since they are one function and its value. There are four: blocks go into a group, a new
+one or one there is; they come out of the group that holds them; a group is taken apart, which is all it holds coming out; and a group is
+called otherwise. What a step names it names by its id, which is of one block, so that it says the same when the code is read again.
+
+A block goes as it stands in the picture. What groups took from it stays where it is, and a group that stands in it goes along: a group
+stands in another only where it is written in it, so it is written where the block goes. Two blocks of which one holds the other are two
+blocks of the group, as they are where they stand beside one another.
+
+Outside a block that holds all of a group's code nothing changes by the group (Grouping). So a new group is written in the innermost group
+that all its blocks stand in, and what comes out of a group stands in what holds that group: where the code has it, as far as that stands
+there, and else named by it. Blocks that are put in a group which is then taken apart stand as they stood. A group of which the last block
+came out is none, as a block of which nothing is left is none.
+
+What changes nothing is no step: a block is not put in the group that holds it. Nor is one put in a group that stands in it, since the group,
+which stands around what it holds, would come to stand around the block, and the step would have moved the group. Dropped on a block of the code, two blocks
+are one group with the name of the block that was there, in the group that one stands in, since it is the other that moved. Where the code
+has the block in the one it is dropped on, no group need say so: it stands there by being named in none.
+
+*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and else as near
+to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and a group that is gone is in focus by what
+it held. What a step moved out of the picture is said in words, with where it stands.
+
+*Taken back.* A step leads from one view to another. Taken back, what is different between the two is made as it was, and what was changed in the
+view since is left as it is: a block opened since stays open. So a step and its undo give back the view there was, and the steps are kept as what each
+changed of the view. An agent's look that changes the groups or has none is a step too, and so the grouping of a reader is not lost by it. The page
+has one address, which each view replaces, and no entry in the history of the browser for any of them; so it has none for a step.
+
+*Pointing.* What is pointed at, from the row of groups, by its name or by an agent, is lit where it stands. A block that stands whole in the window leaves the
+picture where it is, and any other is brought in by the least move.
 
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotients by what
 each frame holds and by what is closed; `standsFor`, the lines a line stands for, and `linesAt`, those of a block; `outlineLaid`, which lays each frame out by
@@ -2423,4 +2456,8 @@ they are asked for, a column is as wide as a card and its lanes, the page stands
 way only from the block they leave or to the block they end in. Of groups (`regroup`, `Sight::groups`): for groupings drawn at random
 the page reads what the engine reads and refuses what it refuses, in its words, and at every place, closed and opened, its outline is
 the engine's; a view and its address have the groups; a group is marked, and no line that ends at one warns; and outside a block that
-holds all of a group's code the picture is what it was, the same boxes in the same places.
+holds all of a group's code the picture is what it was, the same boxes in the same places. Of steps (`asOneGroup`, `intoGroup`, `outOfGroups`,
+`takenApart`, `calledNow` and `droppedOn` in `viewer/plan.js`; `followStep`, `turnStep`): of steps drawn one after another, that a step and its
+undo give back the view and what was opened since; that a piece stands in the groups the step puts it in, with those of the block it went in, and any other piece where
+it stood; that a gesture and its button are one step; that the picture has what a step was about, or its words say where that is; and that
+every step gives a grouping the engine takes, whose outline is the page's.

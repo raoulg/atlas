@@ -1331,6 +1331,51 @@ fn beside(g: &Graph, asked: &Blocks, page: &Value) -> Option<String> {
     (ours != theirs).then(|| format!("elsewhere the page has {theirs:?}, the engine {ours:?}"))
 }
 
+/// What is broken between the page and the engine under the groupings of each program, at up to `most` of its groups and `most` of its other
+/// places, closed and with one block after another opened (`opening`): of the outline, and of what is said of the groups beside it.
+fn under_groupings(groupings: &[Vec<Value>], most: usize, rounds: usize) -> (Vec<String>, usize, usize) {
+    let asked: Vec<Vec<(Value, String, Value)>> = of_each(groupings, |i, of| {
+        let g = &graphs()[i].1;
+        let accepted = of.iter().filter_map(|groups| Some((groups, grouped(g, groups).ok()?)));
+        let of_each = |(groups, h): (&Value, Hierarchy)| {
+            let places = grouped_places(g, &h, groups).into_iter();
+            let (of_groups, others): (Vec<_>, Vec<_>) = places.partition(|(id, _)| id.starts_with("group:"));
+            let some = others.into_iter().take(most).chain(of_groups.into_iter().take(most));
+            some.map(|(id, view)| (groups.clone(), id, view)).collect::<Vec<_>>()
+        };
+        accepted.flat_map(of_each).collect()
+    });
+    let views: Vec<(&Graph, Vec<Value>)> =
+        graphs().iter().zip(&asked).map(|((_, g), of)| (g, of.iter().map(|(groups, _, view)| with(view, groups)).collect())).collect();
+    let answers = drawn(&views);
+    let told: Vec<(Vec<String>, Views)> = of_each(&asked, |i, of| {
+        let (name, g) = &graphs()[i];
+        let (mut faults, mut closed) = (vec![], vec![]);
+        for ((groups, id, view), page) in of.iter().zip(&answers[i]) {
+            let why = match blocks_at(&grouped(g, groups).expect("a grouping"), id) {
+                Ok(asked) => {
+                    closed.push((
+                        Some(groups.clone()),
+                        view.clone(),
+                        Opened { place: itself(Place::of(&asked), id), open: BTreeMap::new() },
+                    ));
+                    beside(g, &asked, page)
+                }
+                // a block nothing is left of is none, and an outline of it shows none
+                Err(why) if why.starts_with("Nothing is left of") => {
+                    (page["place"] != json!([])).then(|| format!("nothing is left of it, and the page has {}", page["place"]))
+                }
+                Err(_) => (page["place"] != json!([id])).then(|| format!("it holds no blocks, and the page has {}", page["place"])),
+            };
+            faults.extend(why.map(|why| format!("{name} {}: {why}", with(view, groups))));
+        }
+        (faults, closed)
+    });
+    let (faults, closed): (Vec<Vec<String>>, Vec<Views>) = told.into_iter().unzip();
+    let (broken, views, opened) = opening(closed, rounds);
+    (faults.concat().into_iter().chain(broken).collect(), views, opened)
+}
+
 /// The page's outline under a grouping is the engine's (mathematics.md, "An outline as a picture", groups): for groupings drawn at random,
 /// at every place of a program, closed and with one block after another opened, each block, each line, the order in each frame and what is
 /// said of the groups are those of the engine.
@@ -1376,40 +1421,78 @@ fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
         let called = opens.next().and_then(|(id, held)| Some((cut.top.iter().find(|other| *other != id)?, last(held))));
         of.extend(called.map(|(other, name)| json!([{"name": name, "holds": [other]}])));
     }
-    let asked: Vec<Vec<(Value, String, Value)>> = of_each(&groupings, |i, of| {
-        let g = &graphs()[i].1;
-        let accepted = of.iter().filter_map(|groups| Some((groups, grouped(g, groups).ok()?)));
-        accepted.flat_map(|(groups, h)| grouped_places(g, &h, groups).into_iter().map(|(id, view)| (groups.clone(), id, view))).collect()
-    });
-    let views: Vec<(&Graph, Vec<Value>)> =
-        graphs().iter().zip(&asked).map(|((_, g), of)| (g, of.iter().map(|(groups, _, view)| with(view, groups)).collect())).collect();
-    let answers = drawn(&views);
-    let told: Vec<(Vec<String>, Views)> = of_each(&asked, |i, of| {
-        let (name, g) = &graphs()[i];
-        let (mut faults, mut closed) = (vec![], vec![]);
-        for ((groups, id, view), page) in of.iter().zip(&answers[i]) {
-            let why = match blocks_at(&grouped(g, groups).expect("a grouping"), id) {
-                Ok(asked) => {
-                    closed.push((
-                        Some(groups.clone()),
-                        view.clone(),
-                        Opened { place: itself(Place::of(&asked), id), open: BTreeMap::new() },
-                    ));
-                    beside(g, &asked, page)
-                }
-                // a block nothing is left of is none, and an outline of it shows none
-                Err(why) if why.starts_with("Nothing is left of") => {
-                    (page["place"] != json!([])).then(|| format!("nothing is left of it, and the page has {}", page["place"]))
-                }
-                Err(_) => (page["place"] != json!([id])).then(|| format!("it holds no blocks, and the page has {}", page["place"])),
-            };
-            faults.extend(why.map(|why| format!("{name} {}: {why}", with(view, groups))));
-        }
-        (faults, closed)
-    });
-    let (faults, closed): (Vec<Vec<String>>, Vec<Views>) = told.into_iter().unzip();
-    none_of(faults.concat(), "places of which the page says something else of the groups");
-    let (faults, views, opened) = opening(closed, 3);
+    let (faults, views, opened) = under_groupings(&groupings, usize::MAX, 3);
     none_of(faults, &format!("of {views} views broken"));
     assert!(opened > 1000, "{opened} blocks opened in {views} views");
+}
+
+// ---------- the steps a reader takes on the groups ----------
+
+/// The laws of a step that `outlines_steps.mjs` found broken, of steps drawn one after another on every program: from the program and a few
+/// of its places, without groups and with some.
+fn steps() -> &'static Value {
+    static ANSWER: OnceLock<Value> = OnceLock::new();
+    ANSWER.get_or_init(|| {
+        let views = |g: &Graph, of: &[Value]| {
+            let grouped = of.iter().flat_map(|groups| some_places(g, groups, 1).into_iter().map(|view| with(&view, groups)));
+            some_places(g, &json!([{"name": "All", "holds": [ids(g)[0]]}]), 1).into_iter().take(2).chain(grouped).collect::<Vec<_>>()
+        };
+        let programs: Vec<Value> = (graphs().iter().zip(drawn_on("steps", 1, (3, 1))))
+            .map(|((name, g), of)| json!({"name": name.replace('\\', "/"), "data": page(g), "views": views(g, &of)}))
+            .collect();
+        node("outlines_steps.mjs", &[], &programs)
+    })
+}
+
+fn stepped(laws: &[&str]) {
+    let answer = steps();
+    let kinds = ["one", "into", "out", "apart", "called", "dropped"];
+    assert!(kinds.iter().all(|kind| answer["taken"][kind].as_u64() > Some(100)), "steps taken: {}", answer["taken"]);
+    let faults: Vec<&str> =
+        laws.iter().filter_map(|law| answer["faults"][law].as_array()).flatten().map(|why| why.as_str().expect("a sentence")).collect();
+    let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} faults, {}:\n{shown}", faults.len(), common::drawn_with());
+}
+
+/// A step and its undo give back the view as it was, and taken again it gives the view it gave, one after another and with a block opened
+/// since, which stays open (mathematics.md, "An outline as a picture", steps).
+#[test]
+fn a_step_taken_back_gives_the_view_there_was() {
+    stepped(&["back"]);
+}
+
+/// What a step does is what it says and no more: every piece of the code stands in the groups the step puts it in, with those of the block
+/// it moved in, and any other stands where it stood. So does the grouping written by hand, since a group holds what it names.
+#[test]
+fn a_step_moves_what_it_says_and_nothing_else() {
+    stepped(&["moves", "refused"]);
+}
+
+/// What a gesture makes its button makes, and what the bar offers is what can be done with the blocks that are chosen.
+#[test]
+fn a_gesture_and_its_button_are_one_step() {
+    stepped(&["gesture", "offered"]);
+}
+
+/// After a step the view has no group that is gone, what was looked at is in the picture by the group it went into, and what the picture
+/// does not show of the step is said.
+#[test]
+fn a_step_keeps_in_sight_what_it_is_about() {
+    stepped(&["seen"]);
+}
+
+/// Every step gives a grouping the engine takes, each name of which is the id of one block, and its outline is the one the page draws.
+#[test]
+fn a_step_gives_a_grouping_the_engine_takes() {
+    stepped(&["grouping"]);
+    let given: Vec<Vec<Value>> = serde_json::from_value(steps()["given"].clone()).expect("groupings of each program");
+    let refused = graphs().iter().zip(&given).flat_map(|((name, g), of)| {
+        of.iter().filter_map(move |groups| grouped(g, groups).err().map(|why| format!("{name} {groups}: {why}")))
+    });
+    none_of(refused.collect(), "groupings refused");
+    // of every program the last two, which come of as many steps as were taken
+    let last: Vec<Vec<Value>> = given.iter().map(|of| of.iter().rev().take(2).cloned().collect()).collect();
+    let (faults, views, opened) = under_groupings(&last, 2, 2);
+    none_of(faults, &format!("of {views} views broken"));
+    assert!(opened > 200, "{opened} blocks opened in {views} views");
 }
