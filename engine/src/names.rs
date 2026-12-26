@@ -44,11 +44,46 @@ pub enum Scope {
     Given(Range),
 }
 
+/// What the imports of one place give names there: of the module itself, or of a body or a module written in place in it. Each name with
+/// the path of what it names, as an import writes it (`Import::path`).
+pub struct Taken {
+    /// Where those names are the ones meant.
+    pub scope: Scope,
+    pub names: HashMap<String, String>,
+    /// The modules and types of which every name is taken there.
+    pub globs: Vec<String>,
+}
+
+impl Taken {
+    /// What a module takes before any import is read: nothing, at its own level, which stands first.
+    pub fn none() -> Vec<Taken> {
+        vec![Taken { scope: Scope::Module, names: HashMap::new(), globs: vec![] }]
+    }
+
+    /// Adds these to `all` that a module takes: to those of the same place, of which a later one gives a name anew.
+    pub fn join(self, all: &mut Vec<Taken>) {
+        match all.iter_mut().find(|t| t.scope == self.scope) {
+            Some(there) => {
+                there.names.extend(self.names);
+                there.globs.extend(self.globs);
+            }
+            None => all.push(self),
+        }
+    }
+}
+
+/// What the imports at the module's own level bind `name` to, of all it takes.
+pub fn at_the_top<'t>(taken: &'t [Taken], name: &str) -> Option<&'t String> {
+    taken.first()?.names.get(name)
+}
+
 /// A name the code of a module reads: by which piece, the path it starts, and where it is written.
 pub struct Read<'s> {
     /// The piece that reads it, by its place among those given; none for the module's own code.
     pub by: Option<usize>,
     pub path: Vec<&'s str>,
+    /// What the first name of the path names where an import in a body says so (`Taken`), as an import writes it.
+    pub taken: Option<String>,
     pub at: usize,
     pub line: u32,
 }
@@ -115,8 +150,16 @@ impl<'t> Around<'_, 't> {
 }
 
 /// The names the module `root` reads and binds, in the syntax of its language. `pieces` are the stretches of its code that are pieces of
-/// the graph, a function, a class: a name is read by the innermost it stands in, and one in a decorator by what that stands on.
-pub fn names<'s>(root: TsNode, src: &'s [u8], syntax: &Syntax, pieces: &HashMap<Range, usize>) -> Names<'s> {
+/// the graph, a function, a class: a name is read by the innermost it stands in, and one in a decorator by what that stands on. `taken`
+/// is what the imports in its bodies give names, of whose globs `globbed` says what they bring by a name.
+pub fn names<'s>(
+    root: TsNode,
+    src: &'s [u8],
+    syntax: &Syntax,
+    pieces: &HashMap<Range, usize>,
+    taken: &[Taken],
+    globbed: &dyn Fn(&Taken, &str) -> Option<String>,
+) -> Names<'s> {
     // each name with where the function body around it starts; and of each name that is bound, where it is meant
     let mut met: Vec<(Read<'s>, usize)> = vec![];
     let mut bound: HashMap<&'s str, Vec<Scope>> = HashMap::new();
@@ -150,8 +193,9 @@ pub fn names<'s>(root: TsNode, src: &'s [u8], syntax: &Syntax, pieces: &HashMap<
                     _ => bound.entry(text(name, src)).or_default().push(scope),
                 }
             }
-            let mut read =
-                |path| met.push((Read { by: piece, path, at: n.start_byte(), line: n.start_position().row as u32 + 1 }, function));
+            let mut read = |path| {
+                met.push((Read { by: piece, path, taken: None, at: n.start_byte(), line: n.start_position().row as u32 + 1 }, function))
+            };
             if syntax.names.contains(&kind) {
                 if !binders.contains(&n.id()) && !(syntax.label)(n, &around, src) {
                     let mut path = vec![text(n, src)];
@@ -168,17 +212,40 @@ pub fn names<'s>(root: TsNode, src: &'s [u8], syntax: &Syntax, pieces: &HashMap<
         }
         frames.last_mut().expect("the frame the node is in").at += 1;
     }
-    // a name is the module's where no other of that name is meant: the innermost stretch says which
-    let hidden = |name: &str, at: usize, function: usize| {
-        let over = |s: &Scope| match *s {
-            Scope::Within(r) if r.0 <= at && at < r.1 => Some((r.0, true)),
-            Scope::Class(r) if r.0 <= at && at < r.1 && function < r.0 => Some((r.0, true)),
-            Scope::Given(r) if r.0 <= at && at < r.1 => Some((r.0, false)),
-            _ => None,
-        };
-        let innermost = |scopes: &Vec<Scope>| scopes.iter().filter_map(over).max_by_key(|(from, hides)| (*from, !hides));
-        bound.get(name).and_then(innermost).is_some_and(|(_, hides)| hides)
+    // a name is the module's where no other of that name is meant: the innermost place that binds it says which. Of one place `global` says
+    // it before an import does (2), and an import before any other binding (1, 0): `except ImportError: np = None`
+    enum Means {
+        Local,
+        Taken(String),
+        Module,
+    }
+    let over = |scope: Scope, at: usize, function: usize| match scope {
+        Scope::Within(r) | Scope::Given(r) if r.0 <= at && at < r.1 => Some(r.0),
+        Scope::Class(r) if r.0 <= at && at < r.1 && function < r.0 => Some(r.0),
+        _ => None,
     };
-    out.reads = met.into_iter().filter(|(r, function)| !hidden(r.path[0], r.at, *function)).map(|(r, _)| r).collect();
+    let means = |name: &str, at: usize, function: usize| {
+        let of = |s: &Scope| Some((over(*s, at, function)?, if matches!(s, Scope::Given(_)) { 2 } else { 0 }, None));
+        let local = bound.get(name).and_then(|scopes| scopes.iter().filter_map(of).max_by_key(|(from, rank, _)| (*from, *rank)));
+        let by_import = |t: &Taken| {
+            let from = over(t.scope, at, function)?;
+            Some((from, 1, Some(t.names.get(name).cloned().or_else(|| globbed(t, name))?)))
+        };
+        let innermost = taken.iter().filter_map(by_import).chain(local).max_by_key(|(from, rank, _)| (*from, *rank));
+        match innermost {
+            Some((.., Some(target))) => Means::Taken(target),
+            Some((_, 0, _)) => Means::Local,
+            _ => Means::Module,
+        }
+    };
+    let meant = |(mut read, function): (Read<'s>, usize)| match means(read.path[0], read.at, function) {
+        Means::Local => None,
+        Means::Module => Some(read),
+        Means::Taken(target) => {
+            read.taken = Some(target);
+            Some(read)
+        }
+    };
+    out.reads = met.into_iter().filter_map(meant).collect();
     out
 }

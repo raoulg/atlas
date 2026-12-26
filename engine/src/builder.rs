@@ -9,7 +9,7 @@ use crate::model::{
     ext, sum, type_label, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Shared, Signature,
     Site, Slot, Spelled, Stats, Touch, Unresolved, World,
 };
-use crate::names::{Names, Read};
+use crate::names::Names;
 
 /// Per-class facts that only matter during resolution.
 #[derive(Default, Clone, Debug)]
@@ -185,33 +185,40 @@ impl GraphBuilder {
         self.add_call(src, dst, kind, via, vec![]);
     }
 
-    /// The import `import` by the module `src`, as a line to where what it names is written (`written`); the first import of a
+    /// The import `import` by the module `src`, as a line to where what it names is written (`follow`); the first import of a
     /// name is the one kept. Where the module does no more than give it to others (`gives`), it hands it on, but for what has
     /// that address already: `from . import views` names the module `views` by its own.
-    pub fn add_import(&mut self, src: &str, import: &Import, gives: bool, handed: &dyn Fn(&str, &str) -> Option<String>) {
-        let Some((dst, value)) = self.written(&import.path, handed) else { return };
+    pub fn add_import(&mut self, src: &str, import: &Import, gives: bool, handed: &Binds) {
+        let Some((at, names)) = self.start(&import.path) else { return };
+        let (dst, value) = self.follow(at, names, HashSet::new(), handed);
         let address = value.as_ref().map_or(dst.clone(), |value| format!("{dst}.{value}"));
         let hands_on = gives && import.given.as_ref().is_some_and(|given| format!("{src}.{given}") != address);
         self.add(src, &dst, EdgeKind::Imports, value, vec![], Some((import.line, hands_on)));
     }
 
     /// The names the code of the module `m` reads (`names`), each as a line from the piece that reads it, one of `ids` or the module, to
-    /// where what it names is written (`written`): a use, whatever stands around the name. `stands` gives what the path that is read stands
-    /// for, where its first name is one the module has. A name the module has of a library is none of the program's.
-    pub fn add_reads(
-        &mut self,
-        m: &str,
-        (names, ids): &(Names, Vec<String>),
-        stands: &dyn Fn(&Read) -> Option<String>,
-        handed: &dyn Fn(&str, &str) -> Option<String>,
-    ) {
+    /// where what it names is written (`follow`): a use, whatever stands around the name. `bound` is what the imports of a module bind a
+    /// name to for its own code, `handed` for others; a name bound to a library's is none of the program's.
+    pub fn add_reads(&mut self, m: &str, (names, ids): &(Names, Vec<String>), bound: &Binds, handed: &Binds) {
+        let own = |name: &str| names.own.contains(name);
         // what a module reads again ends where it did
-        let mut ends: HashMap<String, Option<(String, Option<String>)>> = HashMap::new();
+        let mut ends: HashMap<(Option<String>, &[&str]), Option<(String, Option<String>)>> = HashMap::new();
         for read in &names.reads {
-            let Some(whole) = stands(read) else { continue };
-            let end = ends.entry(whole).or_insert_with_key(|whole| {
-                let written = self.written(whole, handed)?;
-                Some(written).filter(|(dst, value)| dst != m || value.as_ref().is_some_and(|value| names.own.contains(value.as_str())))
+            let from = read.taken.clone().or_else(|| bound(m, read.path[0], read.path.len() > 1));
+            let end = ends.entry((from, &read.path)).or_insert_with_key(|(from, path)| {
+                let said = |names: &[&str]| names.iter().rev().map(|name| name.to_string()).collect::<Vec<_>>();
+                match from {
+                    Some(from) => {
+                        let (at, first) = self.start(from)?;
+                        let end = self.follow(at, [said(&path[1..]), first].concat(), HashSet::new(), handed);
+                        Some(end).filter(|(dst, value)| dst != m || value.as_deref().is_some_and(own))
+                    }
+                    // a name of the module's own is what it writes there, whatever others take from it by that name
+                    None if own(path[0]) => {
+                        Some(self.follow(m.to_string(), said(path), HashSet::from([format!("{m}.{}", path[0])]), handed))
+                    }
+                    None => None,
+                }
             });
             if let Some((dst, value)) = end.clone() {
                 let src = read.by.map_or(m, |by| ids[by].as_str());
@@ -220,40 +227,45 @@ impl GraphBuilder {
         }
     }
 
-    /// Where the program writes what `path` names: the module or the definition it is, or, for a name the graph holds no piece
-    /// of (a constant, an alias), the module that writes it and the name. A name a module hands on (`handed`: what it binds the
-    /// name to) is one name with the one it hands on, so it is followed to where that is written, through however many hand it
-    /// on, and before the module that has the same name (`shop.core.settings`, where the package hands on `settings` of the
-    /// module `settings`); a path into a definition (a variant, a member) names the definition.
-    fn written(&self, path: &str, handed: &dyn Fn(&str, &str) -> Option<String>) -> Option<(String, Option<String>)> {
+    /// Where the path of an import starts: the module of the program whose address it is (`shop.core.*`), or that it takes a name of
+    /// (`shop.core.price`), with the names that follow, the last first. A library's path starts in none.
+    fn start(&self, path: &str) -> Option<(String, Vec<String>)> {
+        let is_module = |id: &str| self.nodes.get(id).is_some_and(|n| n.kind == NodeKind::Module && !n.library);
         let whole = path.strip_suffix(".*");
-        let mut at = whole.unwrap_or(path).to_string();
-        let mut asked: HashSet<String> = HashSet::new();
-        loop {
-            if let Some(node) = self.nodes.get(&at) {
-                let named = at.rsplit_once('.').filter(|_| whole.is_none() && node.kind == NodeKind::Module);
-                let Some(next) = named.and_then(|(package, name)| handed(package, name)).filter(|next| !asked.contains(next)) else {
-                    return Some((at, None));
-                };
-                if next == at {
-                    return Some((at, None));
-                }
-                asked.insert(std::mem::replace(&mut at, next));
-                continue;
-            }
-            let above = std::iter::successors(at.rsplit_once('.'), |(above, _)| above.rsplit_once('.')).map(|(above, _)| above);
-            let holder = above.into_iter().find_map(|above| self.nodes.get(above))?;
-            if holder.kind != NodeKind::Module {
-                return Some((holder.id.clone(), None));
-            }
-            let below = &at[holder.id.len() + 1..];
-            let (name, member) = below.split_once('.').map_or((below, None), |(name, member)| (name, Some(member)));
-            let Some(next) = handed(&holder.id, name).filter(|_| !asked.contains(&at)) else {
-                return Some((holder.id.clone(), Some(name.to_string())));
-            };
-            let next = member.map_or(next.clone(), |member| format!("{next}.{member}"));
-            asked.insert(std::mem::replace(&mut at, next));
+        if let Some(module) = whole.filter(|whole| is_module(whole)) {
+            return Some((module.to_string(), vec![]));
         }
+        let path = whole.unwrap_or(path);
+        let above = std::iter::successors(path.rsplit_once('.'), |(above, _)| above.rsplit_once('.')).map(|(above, _)| above);
+        let module = above.chain([path]).find(|at| is_module(at))?;
+        let names = path[module.len()..].rsplit('.').filter(|name| !name.is_empty());
+        Some((module.to_string(), names.map(str::to_string).collect()))
+    }
+
+    /// Where the program writes what `names`, the last first, name one after the other from the module `at`: the module or the definition
+    /// it is, or, for a name the graph holds no piece of (a constant, an alias), the module that writes it and the name. Of each name the
+    /// module it is asked in says first what it binds the name to (`handed`): a name a module hands on is one name with the one it hands
+    /// on, so it is followed to where that is written, through however many hand it on. Only a name it binds to nothing is the piece that
+    /// has that path (`shop.core.settings`, where the package hands on `settings` of the module `settings`). A name bound to a library's
+    /// ends at the module that binds it, and a path into a definition (a variant, a member) names the definition. `asked` are the names
+    /// that are not asked again.
+    fn follow(&self, mut at: String, mut names: Vec<String>, mut asked: HashSet<String>, handed: &Binds) -> (String, Option<String>) {
+        while let Some(name) = names.pop() {
+            let piece = format!("{at}.{name}");
+            let bound = if asked.contains(&piece) { None } else { handed(&at, &name, !names.is_empty()) };
+            match (bound, self.nodes.get(&piece)) {
+                (Some(target), _) => {
+                    let Some((module, first)) = self.start(&target) else { return (at, Some(name)) };
+                    asked.insert(piece);
+                    at = module;
+                    names.extend(first);
+                }
+                (None, Some(n)) if n.kind == NodeKind::Module => at = piece,
+                (None, Some(_)) => return (piece, None),
+                (None, None) => return (at, Some(name)),
+            }
+        }
+        (at, None)
     }
 
     /// The union of two or more resolved `variants` that a signature writes in place, by the id its variants give it
@@ -1424,6 +1436,10 @@ fn settle_reads(nodes: &IndexMap<String, Node>, edges: &mut Vec<Edge>) {
     let mut counts = edges.iter().map(counts).collect::<Vec<bool>>().into_iter();
     edges.retain(|_| counts.next().unwrap_or_default());
 }
+
+/// What a module, by its id, binds a name to: the path of what it names, as an import writes it, a library's among them. The third says
+/// whether the path goes on below the name.
+pub type Binds<'a> = dyn Fn(&str, &str, bool) -> Option<String> + 'a;
 
 /// An import as a module writes it.
 pub struct Import {

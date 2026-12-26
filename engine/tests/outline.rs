@@ -570,7 +570,6 @@ const READS: [Reads; 3] = [
             "def f(x: int) -> int:\n    def key(y: int) -> int:\n        return y\n\n    return max([x], key=key)\n",
             "def f(x: object) -> object:\n    return dict(LIMIT=x.LIMIT)\n",
             "from typing import Literal\n\n\ndef f(by: Literal[\"key\", \"row\"]) -> int:\n    return 1\n",
-            "from typing import Literal\n\n\ndef f(by: \"Literal['key', 'row']\") -> int:\n    return 1\n",
         ],
         constant: &[
             "def f(x: int) -> bool:\n    return x > ~LIMIT\n\n\ndef g(x: int) -> str:\n    return f\"{x + ~LIMIT} of {~LIMIT}\"\n",

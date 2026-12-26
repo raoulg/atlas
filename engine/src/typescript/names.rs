@@ -47,10 +47,14 @@ fn range(n: TsNode) -> Range {
 /// (`<div>`), a name a type gives a part of its own, and the default a module exports, which it gives to others.
 fn label(n: TsNode, around: &Around, src: &[u8]) -> bool {
     let (Some(p), field) = (around.up(0), around.field(0)) else { return false };
+    // `export default lines.LIMIT` gives others what the whole path names
+    let mut path = around.all().enumerate().skip_while(|(up, p)| p.kind() == "member_expression" && around.field(*up) == Some("object"));
+    if path.next().is_some_and(|(up, p)| p.kind() == "export_statement" && around.field(up) == Some("value")) {
+        return true;
+    }
     match p.kind() {
         "nested_type_identifier" | "index_signature" | "type_predicate" => field == Some("name"),
         "infer_type" => true,
-        "export_statement" => field == Some("value"),
         "jsx_opening_element" | "jsx_closing_element" | "jsx_self_closing_element" => {
             field == Some("name") && text(n, src).starts_with(char::is_lowercase)
         }
@@ -74,21 +78,8 @@ fn binds<'t>(n: TsNode<'t>, around: &Around<'_, 't>, _: &[u8]) -> Vec<(TsNode<'t
     let parent = around.up(0);
     let field = |f: &str| n.child_by_field_name(f);
     let over = |scope: Option<TsNode>| Scope::Within(scope.map_or((0, 0), range));
-    // the block a declaration stands in, or the module
-    let block = |out: usize| {
-        let holds = around.all().skip(out).find(|p| !matches!(p.kind(), "export_statement" | "ambient_declaration"));
-        holds.filter(|p| p.kind() != "program").map_or(Scope::Module, |p| Scope::Within(range(p)))
-    };
     let (names, scope) = match n.kind() {
-        // `const { load } = await import("./load")` names what another module writes
-        "variable_declarator" if field("name").is_some_and(|p| p.kind() == "object_pattern") && imports(field("value")) => {
-            (field("name"), Scope::Within((0, 0)))
-        }
-        "variable_declarator" if parent.is_some_and(|d| d.kind() == "variable_declaration") => {
-            let function = around.all().find(|p| function_node(*p).is_some_and(|f| f.id() == p.id()));
-            (field("name"), function.map_or(Scope::Module, |f| Scope::Within(range(f))))
-        }
-        "variable_declarator" => (field("name"), block(1)),
+        "variable_declarator" => (field("name"), declared(around.all())),
         "required_parameter" | "optional_parameter" => (field("pattern"), over(around.up(1))),
         "arrow_function" => (field("parameter"), over(Some(n))),
         "catch_clause" => (field("parameter"), over(Some(n))),
@@ -96,7 +87,7 @@ fn binds<'t>(n: TsNode<'t>, around: &Around<'_, 't>, _: &[u8]) -> Vec<(TsNode<'t
         "type_parameter" => (field("name"), over(around.up(1))),
         "mapped_type_clause" => (field("name"), over(parent)),
         "function_expression" | "class" => (field("name"), over(Some(n))),
-        k if DECLARES.contains(&k) => (field("name"), block(0)),
+        k if DECLARES.contains(&k) => (field("name"), block(around.all())),
         _ => return vec![],
     };
     let mut found = vec![];
@@ -109,10 +100,20 @@ fn binds<'t>(n: TsNode<'t>, around: &Around<'_, 't>, _: &[u8]) -> Vec<(TsNode<'t
     found.into_iter().map(|name| (name, scope)).collect()
 }
 
-/// Whether `value` takes a module as the program runs: `await import("./load")`.
-fn imports(value: Option<TsNode>) -> bool {
-    let calls = value.map(|v| walk(v, &["call_expression"])).unwrap_or_default();
-    calls.iter().any(|c| c.child_by_field_name("function").is_some_and(|f| f.kind() == "import"))
+/// The block a declaration stands in, of the nodes `around` it, the innermost first, or the module.
+fn block<'t>(mut around: impl Iterator<Item = TsNode<'t>>) -> Scope {
+    let holds = around.find(|p| !matches!(p.kind(), "export_statement" | "ambient_declaration"));
+    holds.filter(|p| p.kind() != "program").map_or(Scope::Module, |p| Scope::Within(range(p)))
+}
+
+/// Where the names a `variable_declarator` declares are meant, of the nodes `around` it, the innermost first: a `var` all over the
+/// function it stands in, any other in its block.
+pub(super) fn declared<'t>(mut around: impl Iterator<Item = TsNode<'t>>) -> Scope {
+    if around.next().is_some_and(|d| d.kind() == "variable_declaration") {
+        let function = around.find(|p| function_node(*p).is_some_and(|f| f.id() == p.id()));
+        return function.map_or(Scope::Module, |f| Scope::Within(range(f)));
+    }
+    block(around)
 }
 
 /// The names of the module `m`, with the declarations of it that are nodes of the graph as pieces, by their ids: its functions and
@@ -128,5 +129,5 @@ pub(super) fn names_of<'m>(m: &'m Module, store: &GraphBuilder) -> (Names<'m>, V
         pieces.insert(range, ids.len());
         ids.push(id);
     }
-    (names(root, &m.src, &SYNTAX, &pieces), ids)
+    (names(root, &m.src, &SYNTAX, &pieces, &m.taken, &|_, _| None), ids)
 }

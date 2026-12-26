@@ -29,6 +29,7 @@ use crate::effects;
 use crate::environment::Environment;
 use crate::knowledge::{self, Registry};
 use crate::model::{ext, Dependency, Node, NodeKind};
+use crate::names::Taken;
 use crate::options::Reach;
 use crate::repo::Repo;
 use crate::tree::{named_children, span, text, unquote, walk};
@@ -292,7 +293,7 @@ impl Libraries {
             tree,
             bindings: HashMap::new(),
             wildcards: vec![],
-            taken: vec![],
+            taken: Taken::none(),
             uses: vec![],
             globs: vec![],
             generics,

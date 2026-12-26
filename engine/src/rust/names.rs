@@ -7,12 +7,12 @@ use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
 use super::body::{formats, inline_names};
-use super::module::{from_file, in_place, items, path_parts, resolve, Module};
+use super::module::{from_file, in_place, items, path_parts, path_to_id, resolve, Module};
 use crate::body::Range;
 use crate::builder::GraphBuilder;
 use crate::knowledge;
 use crate::model::{NodeKind, Resolved};
-use crate::names::{names, Around, Names, Scope, Syntax};
+use crate::names::{names, Around, Names, Read, Scope, Syntax, Taken};
 use crate::tree::{named_children, text};
 
 const SYNTAX: Syntax = Syntax {
@@ -178,13 +178,14 @@ fn binds<'t>(n: TsNode<'t>, around: &Around<'_, 't>, src: &[u8]) -> Vec<(TsNode<
 /// The names of the module `m`, with the items of it that are nodes of the graph as pieces, by their ids: its functions and types,
 /// their methods, and an `impl` as its type where the module writes that. A function written twice, for one feature and for all else,
 /// is one node. Test code that is no piece reads nothing for the module around it (`tested`), and `super` in a module written in
-/// place (`mod tests { .. }`) is the module around it, whose names it has.
+/// place (`mod tests { .. }`) is the module around it, whose names it has. `globbed` is what a glob of its `use`s brings by a name.
 pub(super) fn names_of<'m>(
     m: &'m Module,
     modules: &IndexMap<String, Module>,
     store: &GraphBuilder,
     crate_ids: &HashMap<String, String>,
     tested: &dyn Fn(usize) -> bool,
+    globbed: &dyn Fn(&Taken, &str) -> Option<String>,
 ) -> (Names<'m>, Vec<String>) {
     let (mut ids, mut pieces): (Vec<String>, HashMap<Range, usize>) = Default::default();
     let mut piece = |d: TsNode, id: String| {
@@ -210,11 +211,17 @@ pub(super) fn names_of<'m>(
         }
         piece(item, id);
     }
-    let mut read = names(root, &m.src, &SYNTAX, &pieces);
+    let mut read = names(root, &m.src, &SYNTAX, &pieces, &m.taken, globbed);
     read.reads.retain(|r| r.by.is_some() || !tested(r.at));
     let placed = in_place(root);
-    for r in read.reads.iter_mut().filter(|r| r.path[0] == "super") {
+    // the words a path starts with name a module: `super::super` of `super::super::LIMIT`
+    let words = |r: &Read| r.path.iter().take_while(|p| matches!(**p, "crate" | "self" | "super")).count();
+    read.reads.retain(|r| r.path.len() > words(r));
+    for r in read.reads.iter_mut().filter(|r| words(r) > 0) {
         from_file(&mut r.path, r.at, &placed, "self");
+        let named: Vec<String> = r.path[..words(r)].iter().map(|p| p.to_string()).collect();
+        r.taken = Some(format!("{}.*", path_to_id(m, &named, crate_ids, &|_| false)));
+        r.path.drain(..named.len() - 1);
     }
     (read, ids)
 }

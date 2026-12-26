@@ -13,6 +13,7 @@ use crate::body::Range;
 use crate::builder::{brought, Import, SigInfo};
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
+use crate::names::Taken;
 use crate::tree::{first_sentence, named_children, parent, text, walk, Wrappers};
 
 /// What hands on the value inside it: parentheses, a reference `&x`, a dereference `*x`, `x?` and
@@ -59,14 +60,6 @@ pub(super) struct Module {
     /// The libraries its crate calls by another name than the library's own: the name the code
     /// writes, with the library's root (`notekit` is `notekit-0_2_0`).
     pub(super) externs: HashMap<String, String>,
-}
-
-/// What the `use`s of one block give names: of the module itself, or of a function's block or a module written in place in it (`over`).
-#[derive(Default)]
-pub(super) struct Taken {
-    pub(super) over: Option<Range>,
-    pub(super) names: HashMap<String, String>,
-    pub(super) globs: Vec<String>,
 }
 
 impl Module {

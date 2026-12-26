@@ -8,8 +8,9 @@ use tree_sitter::Node as TsNode;
 use super::module::{iter_defs, top_assignments, Module};
 use crate::body::Range;
 use crate::builder::GraphBuilder;
+use crate::knowledge;
 use crate::names::{names, Around, Names, Scope, Syntax};
-use crate::tree::{field_children, named_children, span, text};
+use crate::tree::{field_children, named_children, parent, span, text, walk};
 
 const SYNTAX: Syntax = Syntax {
     names: &["identifier"],
@@ -37,13 +38,15 @@ fn range(n: TsNode) -> Range {
     (n.start_byte(), n.end_byte())
 }
 
-/// The names after `n` in the path it starts: `b` and `c` of `a.b.c`, an expression as a pattern (`case Role.ADMIN`).
+/// The names after `n` in the path it starts: `b` and `c` of `a.b.c`, an expression as a pattern (`case Role.ADMIN`). What every module
+/// has is no name one writes: `lines.__file__` names the module `lines`.
 fn path<'s>(n: TsNode, around: &Around, src: &'s [u8]) -> Vec<&'s str> {
     if let Some(p) = around.up(0).filter(|p| p.kind() == "dotted_name") {
         return named_children(p).into_iter().filter(|c| c.id() != n.id()).map(|c| text(c, src)).collect();
     }
     let through = |(up, p): &(usize, TsNode)| p.kind() == "attribute" && around.field(*up) == Some("object");
-    around.all().enumerate().take_while(through).filter_map(|(_, p)| Some(text(p.child_by_field_name("attribute")?, src))).collect()
+    let names = around.all().enumerate().take_while(through).filter_map(|(_, p)| Some(text(p.child_by_field_name("attribute")?, src)));
+    names.take_while(|name| !knowledge::PYTHON_MODULE_NAMES.contains(name)).collect()
 }
 
 /// The names the target `n` of a binding binds: `a` and `b` of `a, (*b, c.d, e[0])`, whose last two change a value they read.
@@ -56,10 +59,10 @@ fn targets<'t>(n: Option<TsNode<'t>>, out: &mut Vec<TsNode<'t>>) {
     }
 }
 
-/// Where a name bound at the end of `n` is meant: all over the function it is bound in, wherever in it; the rest of the class; or the
-/// module.
-fn scope(n: TsNode, around: &Around) -> Scope {
-    let holds = around.all().find_map(|p| match p.kind() {
+/// Where a name bound at the end of `n` is meant, which stands in the nodes `around` it, the innermost first: all over the function it
+/// is bound in, wherever in it; the rest of the class; or the module.
+fn scope<'t>(n: TsNode, mut around: impl Iterator<Item = TsNode<'t>>) -> Scope {
+    let holds = around.find_map(|p| match p.kind() {
         "function_definition" => Some(Scope::Within(range(p.child_by_field_name("body")?))),
         "lambda" => Some(Scope::Within(range(p))),
         "class_definition" => Some(Scope::Class((n.end_byte(), p.end_byte()))),
@@ -68,10 +71,21 @@ fn scope(n: TsNode, around: &Around) -> Scope {
     holds.unwrap_or(Scope::Module)
 }
 
+/// Where the import `st` gives the name `name`: where it stands, but for a name the function around it says is the module's (`global`).
+pub(super) fn import_scope(st: TsNode, name: &str, src: &[u8]) -> Scope {
+    let around = || std::iter::successors(parent(st), |p| parent(*p));
+    let function = around().find(|p| matches!(p.kind(), "function_definition" | "class_definition"));
+    let says = |s: TsNode| named_children(s).into_iter().any(|n| text(n, src) == name);
+    match function.is_some_and(|f| walk(f, &["global_statement"]).into_iter().any(says)) {
+        true => Scope::Module,
+        false => scope(st, around()),
+    }
+}
+
 /// The names `n` binds, each with where it is meant.
 fn binds<'t>(n: TsNode<'t>, around: &Around<'_, 't>, _: &[u8]) -> Vec<(TsNode<'t>, Scope)> {
     let mut found = vec![];
-    let here = || scope(n, around);
+    let here = || scope(n, around.all());
     let parent = around.up(0).map_or("", |p| p.kind());
     let over = match n.kind() {
         "assignment" | "augmented_assignment" | "for_statement" => {
@@ -190,5 +204,5 @@ pub(super) fn names_of<'m>(m: &'m Module, store: &GraphBuilder) -> (Names<'m>, V
             piece(a, id);
         }
     }
-    (names(m.tree.root_node(), &m.src, &SYNTAX, &pieces), ids)
+    (names(m.tree.root_node(), &m.src, &SYNTAX, &pieces, &m.taken, &|_, _| None), ids)
 }

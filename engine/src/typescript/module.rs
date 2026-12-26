@@ -12,6 +12,7 @@ use tree_sitter::{Node as TsNode, Parser, Tree};
 use crate::builder::SigInfo;
 use crate::knowledge;
 use crate::model::{ext, Node, Param, Resolved, Returns};
+use crate::names::Taken;
 use crate::tree::{first_sentence, named_children, text, walk, Wrappers};
 
 pub(crate) const EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -47,6 +48,12 @@ pub(super) struct Module {
     /// Module-level values by the type they hold: `const provider: ProviderLike = ..`,
     /// `const api = new Api()`.
     pub(super) values: HashMap<String, Vec<String>>,
+    /// What its imports give names for its own code, by where each is meant: its own first, then those a body makes as it runs
+    /// (`const { ApiProvider } = await import("./api-provider")`).
+    pub(super) taken: Vec<Taken>,
+    /// What others take from it by a name it exports something under, which is no name of its own code: `export { a as b }`,
+    /// `export { c } from "./c"`, `export * as d from "./d"`.
+    pub(super) given: HashMap<String, String>,
     /// Names a body imports when it runs: `const { ApiProvider } = await import("./api-provider")`.
     pub(super) dynamic: HashMap<String, Bound>,
     /// The names the module exports: `export function`, `export { a as b }`, `export * from`.
@@ -100,6 +107,8 @@ impl Module {
             defs: vec![],
             ext_pkgs: HashSet::new(),
             values: HashMap::new(),
+            taken: Taken::none(),
+            given: HashMap::new(),
             dynamic: HashMap::new(),
             exported: vec![],
             routers: HashSet::new(),

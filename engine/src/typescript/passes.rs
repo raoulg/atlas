@@ -16,12 +16,12 @@ use super::module::{
     declarations, defined, doc_of, function_in, function_of, is_property, member_parts, package_from_ext, package_of, prophecy_of, resolve,
     signature, top_variables, type_head, type_names, Bound, Imported, Module, EXTENSIONS, WRAPPERS,
 };
-use super::names::names_of;
+use super::names::{declared, names_of};
 use super::paths::{self, Eval};
 use crate::builder::{brought, foreign_type, ClassInfo, Declared, GraphBuilder};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Node, NodeKind, Resolved, Route, Touch, World};
-use crate::names::{Names, Read};
+use crate::names::{at_the_top, Names, Taken};
 use crate::repo::Repo;
 use crate::tree::{beneath, named_children, span, text, unquote, walk};
 use path_clean::clean;
@@ -445,6 +445,14 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
             continue;
         };
         let own = resolve_spec(&spec, &m.path, aliases, files);
+        let path = |name: &str| own.as_ref().map_or_else(|| ext::of(&ext_path(&spec, Some(name))), |id| format!("{id}.{name}"));
+        let names = named_children(pattern).into_iter().filter_map(|p| match p.kind() {
+            "pair_pattern" => Some((p.child_by_field_name("value").filter(|v| v.kind() == "identifier")?, p.child_by_field_name("key")?)),
+            _ => Some((p, p)).filter(|(p, _)| p.kind() == "shorthand_property_identifier_pattern"),
+        });
+        let names = names.map(|(local, name)| (text(local, &src).to_string(), path(text(name, &src)))).collect();
+        let around = std::iter::successors(v.parent(), |p| p.parent());
+        Taken { scope: declared(around), names, globs: vec![] }.join(&mut m.taken);
         for name in walk(pattern, &["shorthand_property_identifier_pattern"]) {
             let name = text(name, &src).to_string();
             let bound = match &own {
@@ -466,6 +474,7 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
                     let target = format!("{}.{}", m.id, text(n, &src));
                     m.exported.push(text(alias.unwrap_or(n), &src).to_string());
                     if let Some(a) = alias {
+                        m.given.insert(text(a, &src).to_string(), target.clone());
                         m.bindings.insert(text(a, &src).to_string(), Bound::Own(target));
                     }
                 }
@@ -484,6 +493,11 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
             }),
             None => Bound::Ext(ext_path(&spec, name)),
         };
+        // the path of what the statement names, for the module's own code and for others
+        let path = |name: Option<&str>| match (&own, name) {
+            (Some(id), name) => format!("{id}.{}", name.unwrap_or("*")),
+            (None, name) => ext::of(&ext_path(&spec, name)),
+        };
         let imported = |into: &mut Vec<Imported>, local: &str, name: Option<&str>| {
             if own.is_none() {
                 into.push(Imported { local: local.to_string(), spec: spec.clone(), name: name.map(str::to_string) });
@@ -497,11 +511,13 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
                             "identifier" => {
                                 let local = text(c, &src).to_string();
                                 imported(&mut m.imported, &local, Some("default"));
+                                m.taken[0].names.insert(local.clone(), path(Some("default")));
                                 m.bindings.insert(local, if own.is_some() { member(Some("default")) } else { member(None) });
                             }
                             "namespace_import" => {
                                 if let Some(id) = named_children(c).into_iter().find(|x| x.kind() == "identifier") {
                                     imported(&mut m.imported, text(id, &src), None);
+                                    m.taken[0].names.insert(text(id, &src).to_string(), path(None));
                                     m.bindings.insert(text(id, &src).to_string(), member(None));
                                 }
                             }
@@ -510,6 +526,7 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
                                     let Some(n) = s.child_by_field_name("name") else { continue };
                                     let local = s.child_by_field_name("alias").unwrap_or(n);
                                     imported(&mut m.imported, text(local, &src), Some(text(n, &src)));
+                                    m.taken[0].names.insert(text(local, &src).to_string(), path(Some(text(n, &src))));
                                     m.bindings.insert(text(local, &src).to_string(), member(Some(text(n, &src))));
                                 }
                             }
@@ -520,7 +537,14 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
             }
             "export_statement" => {
                 let specs = walk(st, &["export_specifier"]);
-                if specs.is_empty() {
+                // `export * as ns from "./x"` gives others the module by a name
+                let whole = named_children(st).into_iter().find(|c| c.kind() == "namespace_export").and_then(|c| c.named_child(0));
+                if let Some(ns) = whole.map(|n| text(n, &src).to_string()) {
+                    imported(&mut m.imported, &ns, None);
+                    m.exported.push(ns.clone());
+                    m.given.insert(ns.clone(), path(None));
+                    m.bindings.insert(ns, member(None));
+                } else if specs.is_empty() {
                     // `export * from "./x"`
                     if let Some(id) = &own {
                         m.wildcards.push(id.clone());
@@ -531,6 +555,7 @@ pub(super) fn collect_imports(m: &mut Module, aliases: &Aliases, files: &HashMap
                     let local = s.child_by_field_name("alias").unwrap_or(n);
                     imported(&mut m.imported, text(local, &src), Some(text(n, &src)));
                     m.exported.push(text(local, &src).to_string());
+                    m.given.insert(text(local, &src).to_string(), path(Some(text(n, &src))));
                     m.bindings.insert(text(local, &src).to_string(), member(Some(text(n, &src))));
                 }
             }
@@ -1224,33 +1249,29 @@ fn globals(
     }
 }
 
-/// What the code of the package's modules reads by its names (`GraphBuilder::add_reads`): a module hands on what it takes from another
-/// or exports by another name, and what an `export *` brings of a module that has it.
+/// What the code of the package's modules reads by its names (`GraphBuilder::add_reads`): a module hands on what it exports by a name,
+/// what it takes from another by one, and what an `export *` brings of a module that has it.
 fn add_reads(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
     let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
     let names: HashMap<&str, (Names, Vec<String>)> = project.map(|m| (m.id.as_str(), names_of(m, store))).collect();
     let writes = |module: &str, name: &str| names.get(module).is_some_and(|(n, _)| n.own.contains(name));
-    let gives = |module: &str, name: &str| modules.get(module).is_some_and(|m| m.bindings.contains_key(name)) || writes(module, name);
-    let handed = |module: &str, name: &str| {
+    let bound = |module: &str, name: &str, _: bool| at_the_top(&modules.get(module)?.taken, name).cloned();
+    let handed = |module: &str, name: &str, _: bool| {
         let m = modules.get(module)?;
-        let own = |b: &Bound| match b {
-            Bound::Own(target) => Some(target.clone()),
-            Bound::Ext(_) => None,
-        };
-        if name == "default" {
-            return m.default.as_ref().and_then(own);
-        }
-        let taken = m.bindings.get(name).or_else(|| m.dynamic.get(name).filter(|_| !writes(module, name))).and_then(own);
-        let starred = || brought(&m.wildcards, &|w| gives(w, name), &|w| modules.get(w).map_or(&[], |w| &w.wildcards));
-        taken.or_else(|| starred().filter(|_| !writes(module, name)).map(|w| format!("{w}.{name}")))
+        let default = m.default.as_ref().filter(|_| name == "default").map(|b| match b {
+            Bound::Own(target) => target.clone(),
+            Bound::Ext(path) => ext::of(path),
+        });
+        // a star brings what a module exports, and not what it imports
+        let gives = |w: &Module| w.given.contains_key(name) || w.exported.iter().any(|e| e == name);
+        let has = |w: &str| writes(w, name) || modules.get(w).is_some_and(gives);
+        let starred = || brought(&m.wildcards, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards)).map(|w| format!("{w}.{name}"));
+        let given = default.or_else(|| m.given.get(name).cloned()).or_else(|| bound(module, name, false));
+        given.or_else(|| if writes(module, name) { None } else { starred() })
     };
     for m in modules.values() {
         let Some(read) = names.get(m.id.as_str()) else { continue };
-        let stands = |r: &Read| {
-            let known = gives(&m.id, r.path[0]) || m.dynamic.contains_key(r.path[0]);
-            known.then(|| format!("{}.{}", m.id, r.path.join(".")))
-        };
-        store.add_reads(&m.id, read, &stands, &handed);
+        store.add_reads(&m.id, read, &bound, &handed);
     }
 }
 

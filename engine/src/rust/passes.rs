@@ -12,7 +12,7 @@ use super::body::{link_calls, OWN};
 use super::globals;
 use super::module::{
     attrs_of, constructs, def_node, doc_of, fn_name, from_file, in_place, items, path_parts, path_to_id, resolve, signature, takes_self,
-    type_names, visible, Module, Taken,
+    type_names, visible, Module,
 };
 use super::names::names_of;
 use super::paths::{Eval, Evaluated};
@@ -20,7 +20,7 @@ use crate::body::Range;
 use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder, Import};
 use crate::knowledge;
 use crate::model::{ext, EdgeKind, Entry, EntryKind, Node, NodeKind, Resolved};
-use crate::names::{Names, Read};
+use crate::names::{Names, Scope, Taken};
 use crate::tree::{named_children, span, text, walk};
 
 /// A trait impl found in a module, resolved once bindings exist.
@@ -365,31 +365,27 @@ impl<'m> Written<'m> {
         brought(&taken.globs, &|w| self.has(w, name), &|w| self.globs(w)).map(|w| format!("{w}.{name}"))
     }
 
-    /// What `module` hands on by `name`: what its own `use` binds the name to, and where it writes none of that name what a glob brings,
-    /// else what a `use` further in binds it to: the graph keeps what a module written in place holds in the module around it.
-    fn handed(&self, module: &str, name: &str) -> Option<String> {
-        let taken = &self.modules.get(module)?.taken;
-        let own = taken.first()?.names.get(name).cloned();
-        let named = if own.is_some() || self.defines(module, name) {
-            own
-        } else {
-            let globbed = taken.first().and_then(|own| self.globbed(own, name));
-            globbed.or_else(|| taken.iter().find_map(|t| t.names.get(name)).cloned())
-        };
-        named.filter(|t| !ext::is(t))
+    /// What the `use`s at the level of `module` bind `name` to: by itself, or where the module writes none of that name by a glob. A name
+    /// the path goes on below (`further`) is the module of that name before a function that has it too (`mod price; use price::price;`).
+    fn bound(&self, module: &str, name: &str, further: bool) -> Option<String> {
+        let own = self.modules.get(module)?.taken.first()?;
+        if further && self.modules.contains_key(&format!("{module}.{name}")) {
+            return None;
+        }
+        own.names.get(name).cloned().or_else(|| if self.defines(module, name) { None } else { self.globbed(own, name) })
     }
 
-    /// What a name read at `at` in the module `m` is by a `use` further in, in the block or the module written in place the name stands
-    /// in: the innermost says.
-    fn taken(&self, m: &Module, at: usize, name: &str) -> Option<String> {
-        let mut over: Vec<&Taken> = m.taken.iter().filter(|t| t.over.is_some_and(|(from, to)| (from..to).contains(&at))).collect();
-        over.sort_by_key(|t| std::cmp::Reverse(t.over));
-        over.into_iter().find_map(|t| t.names.get(name).cloned().or_else(|| self.globbed(t, name)))
+    /// What `module` hands on by `name`: what it binds the name to, else what a `use` further in does: the graph keeps what a module
+    /// written in place holds in the module around it.
+    fn handed(&self, module: &str, name: &str, further: bool) -> Option<String> {
+        let within = || self.modules.get(module)?.taken.iter().skip(1).find_map(|t| t.names.get(name)).cloned();
+        self.bound(module, name, further).or_else(|| if self.defines(module, name) { None } else { within() })
     }
 }
 
-/// The names the code of each module of the workspace reads, with the pieces that read them.
-type Reading<'m> = HashMap<&'m str, (Names<'m>, Vec<String>)>;
+/// The names the code of each module of the workspace reads, with the pieces that read them, and the stretches of it that are compiled
+/// only to test the crate.
+type Reading<'m> = HashMap<&'m str, ((Names<'m>, Vec<String>), Vec<Range>)>;
 
 /// The stretches of a module that are compiled only to test the crate.
 fn tested(m: &Module) -> Vec<(usize, usize)> {
@@ -403,24 +399,29 @@ fn tested(m: &Module) -> Vec<(usize, usize)> {
     out
 }
 
-fn reading<'m>(modules: &'m IndexMap<String, Module>, store: &GraphBuilder, crate_ids: &HashMap<String, String>) -> Reading<'m> {
-    let project = modules.values().filter(|m| !m.library);
+fn reading<'m>(written: &Written<'m>, store: &GraphBuilder, crate_ids: &HashMap<String, String>) -> Reading<'m> {
+    let project = written.modules.values().filter(|m| !m.library);
     let read = |m: &'m Module| {
         let _names = crate::clock::of("names", &m.krate, false);
         let tested = tested(m);
-        names_of(m, modules, store, crate_ids, &|at| tested.iter().any(|(from, to)| (*from..*to).contains(&at)))
+        let globbed = |taken: &Taken, name: &str| written.globbed(taken, name);
+        (names_of(m, written.modules, store, crate_ids, &|at| within(&tested, at), &globbed), tested)
     };
     project.map(|m| (m.id.as_str(), read(m))).collect()
+}
+
+fn within(stretches: &[Range], at: usize) -> bool {
+    stretches.iter().any(|(from, to)| (*from..*to).contains(&at))
 }
 
 /// The lines of the `use`s of the workspace's own code (`GraphBuilder::add_import`).
 fn add_uses(store: &mut GraphBuilder, written: &Written, names: &Reading) {
     for m in written.modules.values() {
-        // what the module's own code reads, its test code apart, where the module hands anything on
-        let tested = if m.uses.iter().any(|u| u.given.is_some()) { tested(m) } else { vec![] };
-        let own = |at: usize| !tested.iter().any(|(from, to)| (*from..*to).contains(&at));
-        let reads = names.get(m.id.as_str()).into_iter().flat_map(|(n, _)| &n.reads).filter(|r| own(r.at));
-        let read: HashSet<&str> = reads.filter_map(|r| r.path.iter().find(|name| **name != "self").copied()).collect();
+        // the names of the module that its own code reads, its test code apart
+        let reads = names.get(m.id.as_str()).into_iter().flat_map(|((n, _), tested)| n.reads.iter().filter(|r| !within(tested, r.at)));
+        let itself = format!("{}.*", m.id);
+        let of_its_own = reads.filter(|r| r.taken.as_ref().is_none_or(|taken| *taken == itself));
+        let read: HashSet<&str> = of_its_own.filter_map(|r| r.path.get(r.taken.iter().len()).copied()).collect();
         for import in &m.uses {
             let glob = import.path.ends_with(".*");
             // no glob brings a name that the module imports by itself or defines
@@ -429,30 +430,19 @@ fn add_uses(store: &mut GraphBuilder, written: &Written, names: &Reading) {
                     && import.brings(name, &|w| written.has(w, name), &|w| written.globs(w))
             };
             let gives = import.given.is_some() && !read.iter().any(|n| brings(n));
-            store.add_import(&m.id, import, gives, &|module, name| written.handed(module, name));
+            store.add_import(&m.id, import, gives, &|module, name, further| written.handed(module, name, further));
         }
     }
 }
 
-/// What the code of the workspace's modules reads by its names (`GraphBuilder::add_reads`): a path from a crate, from the module or from the
-/// one above it, and a name the module has.
+/// What the code of the workspace's modules reads by its names (`GraphBuilder::add_reads`): a name a `use` of the module binds, and where
+/// the module writes none of that name a crate.
 fn add_reads(store: &mut GraphBuilder, written: &Written, names: &Reading, crate_ids: &HashMap<String, String>) {
     for m in written.modules.values() {
-        let Some(read) = names.get(m.id.as_str()) else { continue };
-        let stands = |r: &Read| {
-            let path = &r.path;
-            if let Some(taken) = written.taken(m, r.at, path[0]) {
-                let whole = std::iter::once(taken.as_str()).chain(path[1..].iter().copied()).collect::<Vec<_>>().join(".");
-                return Some(whole).filter(|_| !ext::is(&taken));
-            }
-            if matches!(path[0], "crate" | "self" | "super") || crate_ids.contains_key(path[0]) {
-                let parts: Vec<String> = path.iter().map(|p| p.to_string()).collect();
-                return Some(path_to_id(m, &parts, crate_ids, &|_| false)).filter(|_| path.len() > 1);
-            }
-            let known = read.0.own.contains(path[0]) || written.handed(&m.id, path[0]).is_some();
-            known.then(|| format!("{}.{}", m.id, path.join(".")))
-        };
-        store.add_reads(&m.id, read, &stands, &|module, name| written.handed(module, name));
+        let Some((read, _)) = names.get(m.id.as_str()) else { continue };
+        let a_crate = |name: &str| crate_ids.get(name).filter(|_| !read.0.own.contains(name)).map(|id| format!("{id}.*"));
+        let bound = |module: &str, name: &str, further| written.bound(module, name, further).or_else(|| a_crate(name).filter(|_| further));
+        store.add_reads(&m.id, read, &bound, &|module, name, further| written.handed(module, name, further));
     }
 }
 
@@ -471,12 +461,12 @@ fn taken(
         from_file(&mut parts, u.start_byte(), placed, "self".to_string());
         path_to_id(m, &parts, crate_ids, &|id| module_ids.contains(id))
     };
-    let over = u.parent().filter(|p| p.kind() != "source_file").map(|p| (p.start_byte(), p.end_byte()));
+    let block = u.parent().filter(|p| p.kind() != "source_file").map(|p| (p.start_byte(), p.end_byte()));
     // what a module written in place takes from the file around it is a name the file has
     let around = |name: &str, id: &str| id.strip_prefix(m.id.as_str()).and_then(|rest| rest.strip_prefix('.')) == Some(name);
     let names = named.iter().map(|(name, parts)| (name.clone(), id(parts))).filter(|(name, id)| !around(name, id)).collect();
     let globs = starred.iter().map(|parts| id(parts)).filter(|id| *id != m.id && !ext::is(id)).collect();
-    Taken { over, names, globs }
+    Taken { scope: block.map_or(Scope::Module, Scope::Within), names, globs }
 }
 
 pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, module_ids: &HashSet<String>) {
@@ -486,18 +476,12 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
     // others can take it by the module's name for it
     let (mut tested, mut wild_tested) = (vec![], vec![]);
     let placed = in_place(m.tree.root_node());
-    m.taken = vec![Taken::default()];
+    m.taken = Taken::none();
     for u in walk(m.tree.root_node(), &["use_declaration"]) {
         let (named, starred) = (out.len(), wild.len());
         collect_use(u, &[], &m.src, &mut out, &mut wild);
-        let taken = taken(m, u, &out[named..], &wild[starred..], &placed, crate_ids, module_ids);
-        match m.taken.iter_mut().find(|t| t.over == taken.over) {
-            Some(own) => {
-                own.names.extend(taken.names);
-                own.globs.extend(taken.globs);
-            }
-            None => m.taken.push(taken),
-        }
+        let given = taken(m, u, &out[named..], &wild[starred..], &placed, crate_ids, module_ids);
+        given.join(&mut m.taken);
         let test = (under_cfg_test(u, &m.src), u.start_position().row as u32 + 1, seen_outside(u, &m.src));
         tested.resize(out.len(), test);
         wild_tested.resize(wild.len(), test);
@@ -623,7 +607,7 @@ pub(super) fn collect_impls(
 /// Fields, signatures and bodies into edges: the program's, and those of the library's code read.
 pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, crate_ids: &HashMap<String, String>) {
     let written = Written::of(modules);
-    let names = reading(modules, store, crate_ids);
+    let names = reading(&written, store, crate_ids);
     add_uses(store, &written, &names);
     let ids: Vec<String> = store.nodes.keys().cloned().collect();
     for id in &ids {
