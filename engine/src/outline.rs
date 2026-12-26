@@ -1662,6 +1662,14 @@ impl<'g> Hierarchy<'g> {
         self.units.tops.iter().any(|(id, _)| id == part).then(|| format!("{PART}{part}"))
     }
 
+    /// Whether `id` is the whole id of a block in a module: a class, a function, or the module's own code beside them. The ids of others may
+    /// end in it (`web.page`, a function of the module `web`, beside the module `shop.web.page`).
+    fn is_written(&self, id: &str) -> bool {
+        let defined = self.tree.definition(id).filter(|n| !n.library && n.kind != NodeKind::External);
+        let own = || self.tree.told_apart(id) && self.modules.iter().any(|(n, _)| id.strip_suffix('$') == Some(&n.id));
+        defined.is_some_and(|n| self.tree.within(id, &n.module) == [id]) || own() && self.stands_beside(id, true)
+    }
+
     /// The blocks that go by `name`, by their ids or as an outline prints them: those of the levels, else any other module or package.
     fn called(&self, name: &str) -> Vec<String> {
         let ends = format!(".{name}");
@@ -1694,7 +1702,8 @@ impl<'g> Hierarchy<'g> {
     /// The ids `name`, that a group is said to hold, is of: the one it is, else those of the blocks that go by it, else those of the
     /// classes and functions. A name of code that stays with what holds it is refused with what that is.
     fn named(&self, name: &str) -> Result<Vec<String>, String> {
-        let blocks = self.by_id(name).map_or_else(|| self.outermost_of(self.called(name)), |id| vec![id]);
+        let itself = || self.is_written(name).then(|| name.to_string());
+        let blocks = itself().or_else(|| self.by_id(name)).map_or_else(|| self.outermost_of(self.called(name)), |id| vec![id]);
         if !blocks.is_empty() {
             return Ok(blocks);
         }

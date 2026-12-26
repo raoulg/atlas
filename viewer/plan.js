@@ -4087,7 +4087,8 @@ const countsIn = (id, tests) => {
 // names, where there is one. A name of a piece of the code that no group can hold is refused with what it stays with
 const idsOf = name => {
   const {blocks, goBy, held, code, values} = namesOf(), part = `part:${name.replace(/^part:/, "")}`;
-  if (blocks.has(name)) return [name];
+  // the whole id of one is of that one, though the ids of others may end in it
+  if (blocks.has(name) || [...goBy, held].some(by => by.get(name)?.includes(name))) return [name];
   if (UNITS.tops.some(([p]) => part === `part:${p}`)) return [part];
   const all = [...goBy, held].map(by => by.get(name)).find(ids => ids?.length);
   if (all) {

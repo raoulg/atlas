@@ -2125,7 +2125,8 @@ than it left it, and it ends at the program. No grouping runs in circles, whatev
 *What a group can name.* An id the outline gives: a part, a package, a package's or a module's own code, a module, a class or a
 function. A piece stands in the innermost of these that a group names, as it stands in the innermost id that a block names. A
 function is the smallest of them. A method stays with its class, since a class is the arrow it carries (Currying), and a variant
-with its sum. A constant stays with its module. A name an
+with its sum. A constant stays with its module. An id is of the one block it is, though the ids of others may end in it (`web.page`, a
+function of a package `web`, beside the module `shop.web.page`). A name an
 outline prints says as much as an id: of several blocks of one name the one that stands furthest out is meant, where there is one.
 How far out one stands is how many names its id has. A function stands in its module and the module in its package, and a
 package's own module is the package: what that writes (`shop.Config`) is a name of the package, as its modules are, and stands
