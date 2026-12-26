@@ -2105,10 +2105,10 @@ can say too that it stands further out than what it holds (below). What a group 
 the order, the rest of the program and the way into a block are for a group what they are for a block of the code. To move a piece
 is to name it in another group. There is no second notion for it.
 
-*Where a group stands.* In the smallest block of the code that all it holds stands in. This follows from the picture: outside an
-opened block stands the picture it had closed (Refinement keeps what it does not refine), so a group of three modules of one package
-cannot appear outside that package. A group of pieces of two packages stands where those two stand beside one another, and each of
-the two is then without what the group took.
+*Where a group stands.* In the smallest block of the code that all it holds stands in. This follows from the picture: outside an opened
+block stands the picture it had closed (Refinement keeps what it does not refine), so a group of three modules of one package does not
+appear outside that package of itself: that it stands there is one thing more to say, which is said of the group (Further out). A group of
+pieces of two packages stands where those two stand beside one another, and each of the two is then without what the group took.
 
 *Further out.* Someone may mean a group to stand further out than that: a new package, made of modules of one. The blocks that hold all of
 a group's code stand in one another, so there is one row of places a group can have, from the smallest of these blocks out to the program,
@@ -2116,11 +2116,12 @@ and to say where it stands is to pick one of them. The member `outside` does: it
 smallest one outside that, the next in the row. Named is the block it leaves, not the one it comes to stand in. Each place but the first
 has a block right inside it, so all of them can be said, the program itself too, which has no name where it has several parts. And it goes
 on holding while the code and the group change: a group that comes to hold something of another package stands outside that block already,
-and the member adds nothing. Nor does one that names a block that is not around the group. A package the picture passes through is a block
-of no level (Outline), so in it and just outside it a group is drawn alike, but for the picture of that package itself. Outside the
-outermost, a group stands in no part, beside the parts; a program of one part is that part, and outside it is no place. A group written in
-another stands as far out as that one reaches, and in that group itself at the last. All else follows as it did: the group stands strictly
-above each thing it names, and outside the block it stands in the picture is what it was.
+and the member adds nothing. One that names a block that is around nothing the group holds can never add anything, so it is a mistake, and
+is said to be, as a name of no block is. A package the picture passes through is a block of no level (Outline), so in it and just outside
+it a group is drawn alike, but for the picture of that package itself. Outside the outermost, a group stands in no part, beside the parts;
+a program of one part is that part, and outside it is no place. A group written in another stands as far out as that one reaches, and in
+that group itself at the last. All else follows as it did: the group stands strictly above each thing it names, and outside the block it
+stands in the picture is what it was.
 
 In another group a group stands only where it is written in it. Someone may put `measure` in one group and one of its modules in
 another, to ask what follows when that module stands elsewhere than the rest. The smallest block that holds the module is `measure`,
@@ -2398,11 +2399,12 @@ none. A page reads a view from its address, with no engine to ask, so it has the
 A group goes in a view by its id, `group:Runs`, which no code has, or by its name where no code has that for its id. So an address
 the page writes is read back as the picture it was written of, whatever a group is called.
 
-Of a group alone the picture says that it is one. Its card is in the colour of what a reader chooses, has the edges of two more
-cards behind it, and says what the group holds where a block has its purpose; its frame has that colour, and the words "a group"
-in its title. A line that ends at a group has no colour of a warning (Grouping). A block a group took something from says
-without what and where that is, on its card, and opened, under the title of the picture. A group that is not in the picture is
-named with the block it stands in, and going there opens what stands around it, as going to a symbol does.
+Of a group alone the picture says that it is one. Its card is in the colour of what a reader chooses, has the edges of two more cards
+behind it, and says what the group holds where a block has its purpose; its frame has that colour, and the words "a group" in its title.
+What is said of it in words says that it is a group where code goes by its name. A line that ends at a group has no colour of a warning
+(Grouping). A block a group took something from says without what and where that is, on its card, and opened, under the title of the
+picture. A group that is not in the picture is named with the block it stands in, and going there opens what stands around it, as going to
+a symbol does.
 
 The flowchart's blocks are the code's own, so it draws none of a grouping, and the view keeps it. A group in focus is a place, and
 the flowchart of that place is of the code the group names, each block of it whole.
@@ -2433,27 +2435,33 @@ its blocks stand in, and what comes out of a group stands in what holds that gro
 and else named by it. Blocks that are put in a group which is then taken apart stand as they stood. A group of which the last block came
 out is none, as a block of which nothing is left is none.
 
-What changes nothing is no step: a block is not put in the group that holds it. Nor is one put in a group that stands in it, since the
-group, which stands around what it holds, would come to stand around the block, and the step would have moved the group. Dropped on a
-block of the code, two blocks are one group with the name of the block that was there, in the group that one stands in, since it is the
-other that moved. Where the block comes to stand in the one it is dropped on by being named in no group, no group need say so, and of a
-group where it stands outside nothing that is in that one. The code has it there then, and no other group has what it is written in. The
-ground of the picture is what its blocks stand in, so a group that is dragged there is out of the block it stood in. Which places there
-are to go to is what the picture tells apart: a package it passes through is no place in it.
+What changes nothing is no step, as far as the picture tells: a block is not put in the group that holds it. Nor is one put in a group
+that stands in it, since the group, which stands around what it holds, would come to stand around the block, and the step would have moved
+the group. Dropped on a block of the code, two blocks are one group with the name of the block that was there, in the group that one
+stands in, since it is the other that moved. Where the block comes to stand in the one it is dropped on by being named in no group, no
+group need say so, and of a group where it stands outside nothing that is in that one. The code has it there then, and no other group has
+what it is written in. The ground of the picture is what its blocks stand in, so a group that is dragged there is out of the block it
+stood in. Which places there are to go to is what the picture tells apart: a package it passes through is no place in it.
 
-*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, and
-else as near to that as brings it into the window. Of several blocks in focus those that go into a group are in focus by that group, and
-so is a group of which all went into it; any other group that is gone is in focus by what it held. What a step moved out of the picture is
-said in words, with where it stands.
+*In sight.* The picture shows what a step was about, in its own box or in that of what it stands in, where the box it was in stood, at the
+size it had. A step never fits the picture anew, since that would move the block from where the reader let go of it. But it leaves no
+window that looks past the picture, as the fitted one does not (`standWithin`): where the picture came to be smaller or stands elsewhere
+it moves by the least that fills the window with it, or that has it whole in there. Of several blocks in focus those that go into a group
+are in focus by that group, and so is a group of which all went into it; any other group that is gone is in focus by what it held, and a
+block of the code of which nothing is left by the groups that have what stood in it. What a step moved out of the picture is said in
+words, with where it stands, and so is a group that is gone since its last block left. The words of a step, beside the pointer and in the
+bar, are of what it moves and where to, and are read from the step.
 
 *Taken back.* A step leads from one view to another. Taken back, what is different between the two is made as it was, and what was changed
-in the view since is left as it is: a block opened since stays open. So a step and its undo give back the view there was, and the steps
-are kept as what each changed of the view. An agent's look that changes the groups or has none is a step too, and so the grouping of a
-reader is not lost by it. The page has one address, which each view replaces, and no entry in the history of the browser for any of them;
-so it has none for a step.
+in the view since is left as it is: a block opened since stays open. What a reader went to look at since stays in the picture as it does
+with a step, by the same function (`following`). So a step and its undo give back the view there was, and the page stands as it stood,
+fitted where it was, as long as the reader has not moved it since. The steps are kept as what each changed of the view. An agent's look
+that changes the groups or has none is a step too, and so the grouping of a reader is not lost by it. The page has one address, which each
+view replaces, and no entry in the history of the browser for any of them; so it has none for a step.
 
 *Pointing.* What is pointed at, from the row of groups, by its name or by an agent, is lit where it stands. A block that stands whole in
-the window leaves the picture where it is, and any other is brought in by the least move.
+the window leaves the picture where it is, and any other is brought in by the least move. So it is in an outline, where a reader works on
+the blocks they see; in the flowchart what is pointed at comes to the middle.
 
 **Where.** `outline/cut.rs`, `Cut`, the finest cut as the page is handed it; `outlineOf` in `viewer/plan.js`, its quotients by what
 each frame holds and by what is closed; `standsFor`, the lines a line stands for, and `linesAt`, those of a block; `outlineLaid`, which lays each frame out by
@@ -2474,7 +2482,8 @@ way only from the block they leave or to the block they end in. Of groups (`regr
 the page reads what the engine reads and refuses what it refuses, in its words, and at every place, closed and opened, its outline is
 the engine's; a view and its address have the groups; a group is marked, and no line that ends at one warns; and outside a block that
 a group stands in the picture is what it was, the same boxes in the same places. Of steps (`asOneGroup`, `intoGroup`, `outOfGroups`, `backIn`,
-`takenApart`, `calledNow`, `droppedOn` and `droppedOutside` in `viewer/plan.js`; `followStep`, `turnStep`): of steps drawn one after another, that a step and its
+`takenApart`, `calledNow`, `droppedOn` and `droppedOutside` in `viewer/plan.js`; `followStep`, `takeTurn`): of steps drawn one after another, that a step and its
 undo give back the view and what was opened since; that a piece stands in the groups the step puts it in, with those of the block it went in, and any other piece where
-it stood; that a gesture and its button are one step; that the picture has what a step was about, or its words say where that is; and that
-every step gives a grouping the engine takes, whose outline is the page's.
+it stood; that a gesture and its button are one step; that the bar offers each step that can be taken and none that changes nothing, and its words and
+those beside the pointer say what the step does; that the picture has what a step was about, or its words say where that is; that what a
+reader looks at is never a block that is gone, whatever they went to between a step and its undo; and that every step gives a grouping the engine takes, whose outline is the page's.

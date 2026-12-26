@@ -88,6 +88,8 @@ groups, each a name and the code it holds, put a level there. You make them in t
 - **undo** and **redo** in that row, or ⌘Z and ⇧⌘Z (ctrl on Windows and Linux), take back each of these steps, and take it again. What you
   opened since stays open. An agent that brings other groups to your page takes a step too, so undo brings yours back.
 - **By the keys**: tab comes to the first block, the arrows go from block to block, space chooses one, and tab goes on to the bar.
+- **The picture keeps its size** with each step, and the block the step was about stays where you let go of it, or as near to that as fills
+  the window with the picture. **fit** shows all of it again.
 
 You can also write them, and your agent can bring them:
 
@@ -102,9 +104,11 @@ atlas-code view . --view '{"outline": true, "groups": [{"name": "Data", "holds":
 - **A block a group took something from** says so: `without metrics, now in Runs`.
 - **It stands where the code it holds stands**: in the smallest block around all of it. So outside that block the picture is as it was.
   To have it stand further out, as a new package made of modules of one, drag it to the ground around that block, or choose it and
-  press **out of measure**; **back in measure** undoes that. Written by hand it is `"outside": "measure"` beside the group's name.
-- **The row above the picture names your groups.** One that is not in the picture says where it stands, `Runs in hpo`, and a click
-  goes there. What a step did that the picture does not show is said there too, for a while: `metrics now stands in Runs, in hpo`. A name in a group that the program does not have is named under the title, and the rest is drawn.
+  press **out of measure**; **back in measure** undoes that. Written by hand it is `"outside": "measure"` beside the group's name. A block that
+  is around nothing the group holds is named under the title, since that changes nothing.
+- **The row above the picture names your groups**, each with the block it stands in, `Runs in hpo`. One that is not in the picture has a
+  dashed edge, and a click goes there. What a step did that the picture does not show is said there too, for a while: `metrics now stands in
+  Runs, in hpo`, or `Runs is gone, and undo brings it back` where its last block left. A name in a group that the program does not have is named under the title, and the rest is drawn.
 - **No line of a group is vermilion.** A grouping says nothing of what should depend on what, so Atlas marks no link of one as running back.
   Point at a line for what it stands for, as at any other.
 - **The address holds the groups**, so the picture is a link, and they stay while the code under them changes. The Flowchart draws no
@@ -204,8 +208,9 @@ Read it from left to right:
   or route: hover the dot for what Atlas sees there and the question it asks. The dot sits
   inside its box, so findings move no box and no line. Atlas's own picture has none.
 - **Double-click a box** to pin its lines, to study or compare what it connects.
-- **Jump to symbol** opens what lies above the symbol and nothing beside it, and brings it
-  into the window, where it is not there already: in a route, the steps that call it; in the overview, its part and package. A symbol
+- **Jump to symbol** opens what lies above the symbol and nothing beside it, and centres on
+  it: in a route, the steps that call it; in the overview, its part and package. In an outline the picture stays where it is
+  if the block is in sight. A symbol
   the route does not reach is shown in the first route that does. **close all ✕** at the
   end of the state bar closes everything opened and lets go of what is pinned, and keeps the
   route and the focus.
