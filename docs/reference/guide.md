@@ -76,7 +76,20 @@ To read a few parts of a program together, as you open files side by side, choos
 #### Groups
 
 A level of a program may hold more blocks than you can read, and between all of them and one of them the code names nothing. A few
-groups, each a name and the code it holds, put a level there. You write them, or your agent brings them to your page:
+groups, each a name and the code it holds, put a level there. You make them in the page:
+
+- **Choose blocks and press `as one group`.** The group stands there at once, with its name ready to be typed: Enter keeps what you
+  typed, Esc the name it was given (`group 1`). **rename**, with a group chosen, gives it another.
+- **Drag a block to a group** to put it in, or to another block to make a group of the two, by the name of that one. What takes the block gets a heavy edge, and
+  the words beside the pointer say what letting go there does. Let go of elsewhere, or with Esc, it stays where it was. A block that is chosen takes the others you chose along.
+- **The bar of what you chose does the same without a drag**, by mouse, by touch and by the keys: **into Runs** where the group Runs is among
+  what you chose, **out of Runs** for blocks in it. A block that comes out stands where the code has it.
+- **✕ at a group's name**, in the row above the picture, takes the group apart. What it held stands where it would without it.
+- **undo** and **redo** in that row, or ⌘Z and ⇧⌘Z (ctrl on Windows and Linux), take back each of these steps, and take it again. What you
+  opened since stays open. An agent that brings other groups to your page takes a step too, so undo brings yours back.
+- **By the keys**: tab comes to the first block, the arrows go from block to block, space chooses one, and tab goes on to the bar.
+
+You can also write them, and your agent can bring them:
 
 ```bash
 atlas-code view . --view '{"outline": true, "groups": [{"name": "Data", "holds": ["sunspots.download", "sunspots.series"]}]}'
@@ -88,8 +101,10 @@ atlas-code view . --view '{"outline": true, "groups": [{"name": "Data", "holds":
   any block can.
 - **A block a group took something from** says so: `without metrics, now in Runs`.
 - **It stands where the code it holds stands**: in the smallest block around all of it. So outside that block the picture is as it was.
+  To have it stand further out, as a new package made of modules of one, drag it to the ground around that block, or choose it and
+  press **out of measure**; **back in measure** undoes that. Written by hand it is `"outside": "measure"` beside the group's name.
 - **The row above the picture names your groups.** One that is not in the picture says where it stands, `Runs in hpo`, and a click
-  goes there. A name in a group that the program does not have is named under the title, and the rest is drawn.
+  goes there. What a step did that the picture does not show is said there too, for a while: `metrics now stands in Runs, in hpo`. A name in a group that the program does not have is named under the title, and the rest is drawn.
 - **No line of a group is vermilion.** A grouping says nothing of what should depend on what, so Atlas marks no link of one as running back.
   Point at a line for what it stands for, as at any other.
 - **The address holds the groups**, so the picture is a link, and they stay while the code under them changes. The Flowchart draws no
@@ -334,7 +349,7 @@ run, and what it is for.
 `--groups <file>` gives the outline that follows from a grouping: a few names with the code each holds, as JSON
 (`{"groups": [{"name": "Runs", "holds": ["shop.orders", "shop.web.page"]}]}`, or `-` for standard input), by the ids
 `--json` gives or the names the outline prints. To see what a move gives before any code is moved, name the piece in another
-group. `--of Runs` shows what a group holds. The same groups draw the picture (Groups, above).
+group. A group stands in the smallest block around what it holds; with `"outside": "shop"` it stands beside `shop`, as a new package would. `--of Runs` shows what a group holds. The same groups draw the picture (Groups, above).
 
 `--json` gives every name with who uses it, and `--mermaid` a flowchart a page of documentation can
 hold. What counts as a use, and what an outline is, is in [mathematics.md](mathematics.md).
