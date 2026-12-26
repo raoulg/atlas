@@ -3808,12 +3808,14 @@ const blocksCalled = text => {
   return [...new Map((own.length ? own : found).map(b => [b.id, b])).values()];
 };
 // The block a name in focus stands for, one for each name: a package the picture passes through (`shop`) is the block of those that
-// stand in it, or the part they are all of. None where the program has no block of that name
+// stand in it, or the part they are all of. It is looked for in every part and group, wherever these stand (`codeTops`). None where the
+// program has no block of that name
+const codeTops = () => { const around = id => CUT.parts[id] || isGroup(id); return [...CUT.top, ...Object.keys(CUT.inside).filter(around).flatMap(blocksIn)].filter(id => !around(id)); };
 const blockAsked = name => {
   const part = `part:${partNamed(name)}`, id = name.replace(/^cls:/, "");
   if (CUT.parts[part]) return part;
   // a module's own code that is no block is the module
-  const own = [id, id.replace(/\$$/, "")].find(b => CUT.known.has(b)), of = own ? [own] : blocksOfCode(id, outlineTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
+  const own = [id, id.replace(/\$$/, "")].find(b => CUT.known.has(b)), of = own ? [own] : blocksOfCode(id, codeTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
   return (of.length > 1 ? Object.keys(CUT.inside).find(all) : of.find(b => CUT.known.has(b))) ?? null;
 };
 // The blocks in focus, by whatever names: of a part what the others leave of it, so it is none beside the one block that is all of it
@@ -4019,10 +4021,10 @@ const outlineHome = ({blocks, frames}, id) => {
 // `regroup` gives the cut of the tree they make, and the outline is taken of that as it is of the code's own. The engine's outline of
 // a grouping, and its words on what it cannot place and on what it refuses, are the page's (`engine/tests/outlines.rs`)
 //
-// `holds`: what each group holds, by its id; `moved`: what stands elsewhere than the code says, with where; `unknown`: the names of no one
-// block; `empty`: the groups of nothing the program has; `refused`: why there are none. Once each stands in its place, `ways`: what a
+// `holds`: what each group holds, by its id; `outside`: the block it is said to stand outside, of those that are; `moved`: what stands
+// elsewhere than the code says, with where; `unknown`: the names of no one block; `empty`: the groups of nothing the program has; `refused`: why there are none. Once each stands in its place, `ways`: what a
 // thing stands in; `was`: the code groups name, by what holds it in the code; `gone`: the blocks and groups of which nothing is left
-const NO_GROUPS = {holds: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: new Map(), was: new Map(), gone: new Set()};
+const NO_GROUPS = {holds: new Map(), outside: new Map(), moved: new Map(), unknown: [], empty: [], refused: null, ways: new Map(), was: new Map(), gone: new Set()};
 let GROUPS = NO_GROUPS;
 const isGroup = id => groupName(id) !== null;
 // the cut as the engine hands it, of the code's own tree; none in a page of two readings, where a group is the code it names and no more
@@ -4087,7 +4089,8 @@ const countsIn = (id, tests) => {
 // names, where there is one. A name of a piece of the code that no group can hold is refused with what it stays with
 const idsOf = name => {
   const {blocks, goBy, held, code, values} = namesOf(), part = `part:${name.replace(/^part:/, "")}`;
-  if (blocks.has(name)) return [name];
+  // the whole id of one is of that one, though the ids of others may end in it
+  if (blocks.has(name) || [...goBy, held].some(by => by.get(name)?.includes(name))) return [name];
   if (UNITS.tops.some(([p]) => part === `part:${p}`)) return [part];
   const all = [...goBy, held].map(by => by.get(name)).find(ids => ids?.length);
   if (all) {
@@ -4100,23 +4103,27 @@ const idsOf = name => {
   return [];
 };
 // what the page says beside a picture of a name in a grouping that is of no one block
-const unknownSaid = ({id, group, several}) => (several.length ? `\`${id}\`, which the group ${group} names, is the name of ${several.length} of them: ${allOf(several)}.` : `No block, class or function goes by \`${id}\`, which the group ${group} names.`);
+const unknownSaid = ({id, group, several, apart}) => (apart ? `The group ${group} is to stand outside \`${id}\`, which is around nothing it holds, so that changes nothing.` : several.length ? `\`${id}\`, which the group ${group} names, is the name of ${several.length} of them: ${allOf(several)}.` : `No block, class or function goes by \`${id}\`, which the group ${group} names.`);
+const onALine = text => text.trim().split(/\s+/).join(" ");
 // The groups of a view as they are read, each name on one line. `refused`, thrown: why they are none. What has not the form of groups is
 // refused as `Grouping::of` refuses it, in one sentence of the page's own: an address written by hand is the one way it comes here
 const readGroups = given => {
-  const FORM = "`groups` is a list of groups, each with a `name` and what it `holds`.", line = text => text.trim().split(/\s+/).join(" ");
+  const FORM = "`groups` is a list of groups, each with a `name`, what it `holds` and, where it stands further out than that, the block it stands `outside`.";
   const read = (g, within) => {
-    if (typeof g?.name !== "string" || !g.name.trim() || !Array.isArray(g.holds) || Object.keys(g).length > 2) throw {refused: FORM};
-    const name = line(g.name);
+    const {name: called, holds, outside, ...more} = g ?? {};
+    if (typeof called !== "string" || !called.trim() || !Array.isArray(holds) || (outside !== undefined && (typeof outside !== "string" || !outside.trim())) || Object.keys(more).length) throw {refused: FORM};
+    const name = onALine(called);
     if (name === LABEL.rest) throw {refused: `A group in ${within} has the name \`${name}\`, by which an outline says what stands around its blocks.`};
-    return {name, holds: g.holds.map(h => (typeof h === "string" ? line(h) : read(h, `the group \`${name}\``)))};
+    return {name, holds: holds.map(h => (typeof h === "string" ? onALine(h) : read(h, `the group \`${name}\``))), ...(outside ? {outside: onALine(outside)} : {})};
   };
   if (!Array.isArray(given)) throw {refused: FORM};
   return given.map(g => read(g, "`groups`"));
 };
 // what each of the groups `given` holds (`Groups::of`)
 const groupsOf = given => {
-  const T = {...NO_GROUPS, holds: new Map(), moved: new Map(), ways: new Map(), unknown: [], empty: []}, seen = new Map();
+  const T = {...NO_GROUPS, holds: new Map(), outside: new Map(), moved: new Map(), ways: new Map(), unknown: [], empty: []}, seen = new Map();
+  // what the name `name` in the group `group` is of, `can` saying what it does there
+  const named = (name, group, can) => { try { return idsOf(name); } catch (e) { throw e.refused ? {refused: `The group \`${group}\` cannot ${can} \`${name}\`: ${e.refused}`} : e; } };
   const saidOf = g => g.holds.map(h => (typeof h === "string" ? `\`${h}\`` : `the group \`${h.name}\``)).join(", ");
   const fill = group => {
     const {name} = group, id = GROUP + name, other = seen.get(name), own = new Set();
@@ -4124,14 +4131,15 @@ const groupsOf = given => {
     seen.set(name, group);
     for (const held of group.holds) {
       if (typeof held !== "string") { if (fill(held)) own.add(GROUP + held.name); continue; }
-      let found;
-      try { found = idsOf(held); } catch (e) { throw e.refused ? {refused: `The group \`${name}\` cannot hold \`${held}\`: ${e.refused}`} : e; }
+      const found = named(held, name, "hold");
       if (found.length !== 1) { T.unknown.push({id: held, group: name, several: found}); continue; }
       const at = T.moved.get(found[0]);
       if (at && at !== id) throw {refused: `\`${found[0]}\` stands in two groups, \`${bareId(at)}\` and \`${name}\`. A piece of the code stands in one.`};
       T.moved.set(found[0], id);
       own.add(found[0]);
     }
+    const out = own.size && group.outside ? named(group.outside, name, "stand outside") : null;
+    if (out?.length === 1) T.outside.set(id, out[0]); else if (out) T.unknown.push({id: group.outside, group: name, several: out});
     if (own.size) T.holds.set(id, [...own].sort(byText)); else T.empty.push(name);
     return own.size > 0;
   };
@@ -4141,16 +4149,19 @@ const groupsOf = given => {
   if (!T.holds.size) throw {refused: `Nothing is left of the grouping, which is to hold blocks, classes and functions of the program. ${T.unknown.map(unknownSaid).join(" ") || "It names none."}`};
   return T;
 };
-// The groups `given`, each in its place: in the smallest block that holds blocks and that all of its code stands in, as far as the group
-// it is written in reaches, and else in that group itself; and where the block stands in a group it is not written in, beside that
-// group (`Tree::place`). Those that are refused are none, with why
+// The groups `given`, each in its place: in the smallest block that holds blocks and that all of its code stands in, or in the next one out of
+// the block it is said to stand outside; as far as the group it is written in reaches, and else in that group itself; and where the block
+// stands in a group it is not written in, beside that group (`Tree::place`). Those that are refused are none, with why
 const placed = given => {
   if (!given) return NO_GROUPS;
   let T;
   try { T = groupsOf(readGroups(given)); } catch (e) { if (!e.refused) throw e; return {...NO_GROUPS, refused: e.refused}; }
   if (!CUT) return T;
+  // one that is to stand outside a block that is around nothing it holds stands where it would
+  for (const [id, block] of T.outside) if (!codeNamed(id, T.holds).some(code => codeWay(code).slice(1).includes(block))) T.unknown.push({id: block, group: groupName(id), several: [], apart: true});
+  T.unknown.sort((a, b) => byText(a.id, b.id) || byText(a.group, b.group));
   const {holds, moved} = T, codes = [...moved.keys()].sort(byText), was = new Map();
-  const above = id => { const [first, ...ways] = codeNamed(id, holds).map(code => codeWay(code).slice(1)); return first.filter(up => ways.every(way => way.includes(up))); };
+  const above = id => { const all = rowAround(id, holds); return all.slice(Math.min(all.indexOf(T.outside.get(id)) + 1, all.length - (PART_AROUND.size ? 0 : 1))); };
   // what holds the code of a block stands above it, so the groups around a block are in their places before those inside it
   for (const [id, up] of [...holds.keys()].sort(byText).map(id => [id, above(id)]).sort((a, b) => a[1].length - b[1].length)) {
     const around = [...holds].find(([, held]) => held.includes(id))?.[0], way = up.length ? wayOf(up[0], moved) : [];
@@ -4160,6 +4171,8 @@ const placed = given => {
   for (const code of codes) for (const up of codeWay(code).slice(1)) under(was, up, code);
   return {...T, was};
 };
+// what of the code all that a group names stands in, the innermost first: the places it can have
+const rowAround = (id, holds) => { const [first, ...ways] = codeNamed(id, holds).map(code => codeWay(code).slice(1)); return first.filter(up => ways.every(way => way.includes(up))); };
 // the code a group and the groups in it name; an id of the code is itself
 const codeNamed = (id, holds = GROUPS.holds) => (holds.get(id) || [id]).flatMap(held => (held === id ? [id] : codeNamed(held, holds)));
 // What groups took from the block `id`, each with where it is now: the outermost group around it that does not hold the block as well,
@@ -4205,13 +4218,15 @@ const regroup = given => {
     }
     for (const id of groups) cut.inside[id] = level(id, holds.get(id).filter(held => !isGroup(held)));
     cut.top = level(PART_AROUND.size ? "" : partAround(""), CODE.top);
-    cut.parts = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
+    // a part around one group and nothing else is not that group, and goes by its own id (`Hierarchy::part`)
+    const inPart = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
+    cut.parts = Object.fromEntries(Object.entries(inPart).map(([part, held]) => [part, held.length === 1 && isGroup(held[0]) ? [part] : held]));
     cut.known = new Set([...cut.top, ...Object.keys(cut.inside), ...Object.values(cut.inside).flat()]);
     // the blocks groups took something from, those of them in which something is left that does something, and whether nothing at all is left
     // in one, no block either that they took nothing from (`Hierarchy::is_emptied`)
     const lack = new Set([...was.keys(), ...moved.keys()].filter(id => !isGroup(id) && takenFrom(id).length)), left = [p => !p.test && !p.idle, p => p.idle !== "always"].map(does => new Set(CUT.pieces.filter(does).flatMap(p => standsAt(p.id)).filter(id => lack.has(id))));
     const emptied = (id, tests) => lack.has(id) && !left[+tests].has(id) && !cut.inside[id]?.some(k => k !== id && counts(k, tests));
-    const counts = (id, tests) => { const held = holds.get(id) || cut.parts[id]; return held ? held.some(id => counts(id, tests)) : !emptied(id, tests) && countsIn(id, tests); };
+    const counts = (id, tests) => { const held = holds.get(id) || inPart[id]; return held ? held.some(id => counts(id, tests)) : !emptied(id, tests) && countsIn(id, tests); };
     const other = new Set([...groups, ...lack, ...Object.keys(cut.parts)]), those = (code, is) => new Set([...[...code].filter(id => !other.has(id)), ...[...other].filter(is)]);
     cut.bare = those(CODE.bare, id => !counts(id, true));
     cut.tests = those(CODE.tests, id => counts(id, true) && !counts(id, false));
@@ -4222,6 +4237,260 @@ const regroup = given => {
   for (const p of CUT.pieces) p.frames = standsAt(p.id);
 };
 regroup(null);
+
+// ---- the steps a reader takes on the groups of a view (docs/reference/mathematics.md, "An outline as a picture", steps) ----
+// A step is a function of the groups of the view and of what is asked, and a gesture and its button ask the same one. It gives the groups
+// after it (`groups`) and what it is about, by ids: what stands elsewhere by it (`moved`), what that stood in and stands in no longer (`of`),
+// what it stands in now (`at`), what shows it in the picture before it and after (`was`, `now`), the group blocks go into (`to`) and the two
+// ids of one that is called otherwise (`called`); or why it is none (`why`). It names the code by the ids of the blocks, which are each of one, and leaves a
+// name of no one block as it is written.
+// `wayUp`: what a thing stands in up to its part, where the view has no groups too
+const wayUp = id => wayOf(id, GROUPS.moved);
+const heldId = h => (typeof h === "string" ? h : GROUP + h.name);
+const groupsByIds = given => {
+  const idOf = name => { try { const ids = idsOf(name); return ids.length === 1 ? ids[0] : name; } catch (e) { if (!e.refused) throw e; return name; } };
+  const read = ({outside, ...g}) => ({...g, holds: g.holds.map(h => (typeof h === "string" ? idOf(h) : read(h))), ...(outside ? {outside: idOf(outside)} : {})});
+  return given ? readGroups(given).map(read) : [];
+};
+// what holds each thing the groups `groups` name, by its id: a group, or none for a group in none; the outer ones first
+const holdersIn = (groups, by = null, out = new Map()) => { for (const h of groups) { out.set(heldId(h), by); if (typeof h !== "string") holdersIn(h.holds, heldId(h), out); } return out; };
+// the groups `given` names, also where they are refused; none where they have not the form of groups
+const groupsIn = given => { try { return [...holdersIn(groupsByIds(given)).keys()].filter(isGroup).sort(byText); } catch (e) { if (!e.refused) throw e; return []; } };
+// `groups` without what goes by one of `ids`, and that (`found`); and with `more` in the group `to`, or in none
+const liftOut = (groups, ids) => {
+  const found = new Map(), left = held => held.flatMap(h => { const it = typeof h === "string" ? h : {...h, holds: left(h.holds)}; if (!ids.includes(heldId(h))) return [it]; found.set(heldId(h), it); return []; });
+  return {rest: left(groups), found};
+};
+const giveTo = (groups, to, more) => (to ? groups.map(h => (typeof h === "string" ? h : {...h, holds: heldId(h) === to ? [...h.holds, ...more] : giveTo(h.holds, to, more)})) : [...groups, ...more]);
+// without the groups that hold nothing
+const withoutEmpty = groups => groups.flatMap(h => { if (typeof h === "string") return [h]; const holds = withoutEmpty(h.holds); return holds.length ? [{...h, holds}] : []; });
+// The step `make` makes of the groups as they are. It leaves no group that holds nothing, and none that is said to stand outside a block
+// that is around nothing it holds. None where nothing stands elsewhere by it and the groups are those there were, or where what comes of it
+// would be refused. Of groups that are refused nothing stands anywhere, so nothing comes `out` of what it stands in
+const groupStep = (make, out = false) => {
+  try {
+    if (GROUPS.refused && out) throw {refused: GROUPS.refused};
+    const before = groupsByIds(V.groups), {groups, moved: asked, was, now, ...about} = make(before), full = withoutEmpty(groups);
+    const left = placed(full.length ? full : null).unknown.reduce((held, {apart, group}) => (apart ? standsOutside(held, GROUP + group, null) : held), full);
+    const {refused, holds, moved: ways} = placed(left.length ? left : null), there = ids => ids.filter(id => !isGroup(id) || holds.has(id));
+    // what each stood in and stands in, as far as the picture tells it
+    const picture = pictureOf(), stood = id => placeIn(wayUp(id), GROUPS.moved, picture), stands = id => placeIn(wayOf(id, ways), ways, picture), moved = there(asked).filter(id => stood(id) !== stands(id));
+    if (about.to && refused) throw {refused};
+    if (!moved.length && sameSaid(groupsIn(groups), groupsIn(before))) throw {refused: "nothing changes by it"};
+    const once = ids => [...new Set(ids)].filter(Boolean), of = moved.filter(id => !wayOf(id, ways).includes(stood(id))).map(stood);
+    return {groups: left.length ? left : null, ...about, moved, was: was ?? moved, now: there(now ?? moved), of: once(of), at: once(moved.map(stands))};
+  } catch (e) { if (!e.refused) throw e; return {why: e.refused}; }
+};
+const sameSaid = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// what the picture is of, and what it passes through on the way there, the last of these the one its blocks stand in. The one block of a part
+// stands for that part, where no level of the code has it and the view does not ask for it
+const pictureOf = () => { const {asked, through} = outlinePlace(); return [...(asked || []), ...through.map(id => (LEVELS.has(id) || asked?.includes(id) ? id : Object.keys(CUT.parts).find(part => itself(part) === id) ?? id))]; };
+// Where a group stands (docs/reference/mathematics.md, "Grouping", further out), as far as the picture tells it. `placeIn`: what the first of
+// `way`, a thing and what it stands in, stands in there: a group, a block that a level or a group has, what the picture itself is of, or
+// none (null). `standsOutside`: `groups` with the group `id` outside `block`, or outside none. `placesFor`: the places it can have, from the
+// smallest block around what it holds out, each with the block it is outside of there; which of them it has, the `next` one around that, and
+// the one in it that it goes `back` to. `standingIn`: `groups` with it in the place `to`, where it can have that, and `standIn` with those of
+// `ids` that are groups
+const LEVELS = new Set(CODE ? [...CODE.top, ...Object.values(CODE.inside).flat()] : []);
+const placeIn = (way, moved = GROUPS.moved, picture = pictureOf()) => way.slice(1).find(up => isGroup(up) || LEVELS.has(up) || moved.has(up) || picture.includes(up)) ?? null;
+const standsOutside = (groups, id, block) => groups.map(h => { if (typeof h === "string") return h; const {outside, ...g} = h, out = heldId(h) === id ? block : outside; return {...g, holds: standsOutside(h.holds, id, block), ...(out ? {outside: out} : {})}; });
+const placesFor = (groups, id) => {
+  const {holds, outside} = placed(withoutEmpty(groups)), row = [null, ...rowAround(id, holds)], picture = pictureOf(), around = (p, q) => q.at !== null && p.at !== q.at && (p.at === null || q.way.includes(p.at, q.way.indexOf(q.at)));
+  const places = row.map(out => { const {moved} = placed(withoutEmpty(standsOutside(groups, id, out))), way = wayOf(id, moved); return {out, way, at: placeIn(way, moved, picture)}; }), at = Math.max(0, row.indexOf(outside.get(id))), now = places[at];
+  return {places, now, next: places.slice(at + 1).find(p => around(p, now)), back: places.slice(0, at).findLast(p => around(now, p))};
+};
+const standingIn = (groups, id, to) => { const there = placesFor(groups, id).places.find(p => p.at === to); return there ? standsOutside(groups, id, there.out) : groups; };
+const standIn = (groups, ids, to) => ids.filter(isGroup).reduce((held, id) => standingIn(held, id, to), groups);
+// a name for a new group that no other has: `group 1`, or that of the block `of`
+const nameFor = (groups, of) => {
+  const taken = holdersIn(groups), as = n => (of ? lastName(of.replace(/\$$/, "")) + (n > 1 ? ` ${n}` : "") : `group ${n}`);
+  for (let n = 1; ; n++) if (!taken.has(GROUP + as(n))) return as(n);
+};
+// the innermost group all of `ids` stand in
+const groupAround = ids => standsAt(ids[0]).slice(1).filter(isGroup).find(up => ids.every(id => standsAt(id).slice(1).includes(up))) ?? null;
+// that the block `to` can take each of `ids`, without which the groups are `rest`: one it stands in would take it along
+const canTake = (to, ids, rest) => { const around = ids.find(id => wayUp(to).includes(id)) ?? (isGroup(to) && !holdersIn(rest).has(to) ? ids[0] : null); if (around) throw {refused: `${lastName(to)} stands in ${lastName(around)}`}; };
+// Which of the blocks `ids` the group `id` goes with: a group is written beside the block of the code it stands in, and goes where that goes.
+// `withInner`: `ids`, and the groups that go with one of them
+const goesWith = (id, ids, by) => { const way = standsAt(id).slice(1), up = way.indexOf(by.get(id)); return isGroup(id) ? way.slice(0, up < 0 ? way.length : up).find(k => ids.includes(k)) : undefined; };
+const withInner = (ids, by) => [...ids, ...[...by.keys()].filter(id => !ids.includes(id) && goesWith(id, ids, by))];
+// The blocks `ids` as one group, in the innermost group they all stand in, outside which nothing changes so. Of one block that others come to
+// (`on`), in the group that one stands in, and by its name
+const asOneGroup = (ids, on = null) => groupStep(groups => {
+  const all = withInner(ids, holdersIn(groups)), {rest, found} = liftOut(groups, all), name = nameFor(groups, on);
+  if (on) canTake(on, ids.slice(1), rest);
+  return {groups: standIn(giveTo(rest, groupAround(on ? [on] : ids), [{name, holds: all.map(id => found.get(id) ?? id)}]), ids, GROUP + name), to: GROUP + name, moved: ids, now: [GROUP + name]};
+});
+// the blocks `ids` in the group `to`, each in the group itself
+const intoGroup = (ids, to) => groupStep(groups => {
+  const all = withInner(ids, holdersIn(groups)), {rest, found} = liftOut(groups, all);
+  canTake(to, ids, rest);
+  return {groups: standIn(giveTo(rest, to, all.map(id => found.get(id) ?? id)), ids, to), to, moved: ids, now: [to]};
+});
+// `groups` with each of `ids` no longer in the group that holds it, but in the one `upOf` says, or in none. Code that stands there by where
+// it is written is named no more, and a group that goes with a block goes where that stands then
+const releasedFrom = (groups, ids, upOf) => {
+  const by = holdersIn(groups), all = withInner(ids, by), {rest, found} = liftOut(groups, all), order = [...by.keys()].filter(id => found.has(id));
+  const wayIn = (held, id) => wayOf(id, placed(withoutEmpty(held)).moved), give = (held, up, id) => (up || isGroup(id) ? giveTo(held, up, [found.get(id)]) : held);
+  let held = order.reduce((held, id) => give(held, upOf(id), id), rest);
+  for (const id of order.filter(id => !isGroup(id))) {
+    const unnamed = liftOut(held, [id]).rest;
+    if (wayIn(unnamed, id).includes(upOf(id))) held = unnamed;
+    const up = wayIn(held, id).slice(1).find(isGroup) ?? null, along = liftOut(held, order.filter(k => goesWith(k, all, by) === id));
+    held = giveTo(along.rest, up, [...along.found.values()]);
+  }
+  return held;
+};
+// what holds the group that holds `id`
+const beyond = groups => { const by = holdersIn(groups); return id => by.get(by.get(id)) ?? null; };
+// The blocks `ids` out of what they stand in: code out of the group that names it, and a group out of the group it is written in, or, where
+// it stands in a block of the code, in the next place out. Those that nothing of the kind is around stay as they are
+const outOfGroups = ids => groupStep(groups => {
+  const by = holdersIn(groups), next = id => placesFor(groups, id).next;
+  const leaves = new Map(ids.map(id => [id, isGroup(id) ? placeIn(wayUp(id)) : by.get(id)]).filter(([id, up]) => up && (up === by.get(id) || next(id)))), moved = [...leaves.keys()], held = moved.filter(id => leaves.get(id) === by.get(id));
+  const further = (groups, id) => standsOutside(groups, id, next(id).out);
+  return {groups: moved.filter(id => !held.includes(id)).reduce(further, releasedFrom(groups, held, beyond(groups))), moved};
+}, true);
+// the group `id` back in the block it was taken out of last
+const backIn = id => groupStep(groups => {
+  const {back} = placesFor(groups, id);
+  return {groups: back ? standingIn(groups, id, back.at) : groups, moved: [id]};
+}, true);
+// The group `id` taken apart: all it holds out of it. Of a grouping that is refused nothing stands anywhere, and the group goes with what it holds
+const takenApart = id => groupStep(groups => {
+  const held = [...holdersIn(groups)].filter(([, by]) => by === id).map(([held]) => held);
+  return {groups: liftOut(GROUPS.refused ? groups : releasedFrom(groups, held, beyond(groups)), [id]).rest, moved: held, was: [id]};
+});
+// the group `id` by the name `text`
+const calledNow = (id, text) => groupStep(groups => {
+  const name = onALine(text), now = GROUP + name, call = held => held.map(h => (typeof h === "string" ? h : {...h, name: heldId(h) === id ? name : h.name, holds: call(h.holds)}));
+  if (name === LABEL.rest) throw {refused: `${name} is what an outline calls the program around its blocks`};
+  if (now !== id && holdersIn(groups).has(now)) throw {refused: `${name} is taken by another group`};
+  return {groups: call(groups), moved: [], was: [id], now: [now], called: [id, now]};
+});
+// the blocks `ids` in no group but the one the block `to` stands in, and a group in `to` itself, where it can stand there. `to` is none for the
+// outermost level
+const released = (ids, to) => groupStep(groups => {
+  const up = to && groupAround([to]);
+  return {groups: standIn(releasedFrom(groups, ids, () => up), ids, to), moved: ids, now: to ? [to] : ids};
+}, true);
+// The blocks `blocks` dropped on the block `to`: into it where it is a group; released, where they stand in it by that; and else in one group
+// with it
+const droppedOn = (blocks, to) => {
+  const ids = blocks.filter(id => id !== to);
+  if (isGroup(to) || !ids.length) return intoGroup(ids, to);
+  const step = released(ids, to), {moved} = placed(step.why ? V.groups : step.groups);
+  return ids.every(id => wayOf(id, moved).slice(1).includes(to)) ? step : asOneGroup([to, ...ids], to);
+};
+// Dropped on the ground of the picture `O`, which is what its blocks stand in: a group is taken out there of the block it is dragged from. Code
+// is not, nor is anything where the picture is of several blocks, which has no ground
+const droppedOutside = (ids, O) => {
+  const at = pictureOf().at(-1) ?? null;
+  return ids.every(isGroup) && !(O.place.asked?.length > 1) ? (isGroup(at) ? intoGroup : released)(ids, at) : {why: "the ground takes groups alone"};
+};
+// The name of a block in what is said of a step: a group is said to be one where code goes by its name, and so is a part
+const CODE_NAMES = new Set([...(CODE?.known || []), ...PACKAGES].filter(id => bareId(id) === id).map(id => lastName(id.replace(/\$$/, ""))));
+const saidName = id => (bareId(id) !== id && CODE_NAMES.has(bareId(id)) ? (isGroup(id) ? "the group " : "the part ") : "") + lastName(id);
+// what a step does with what it moves, in words: out of what that stood in, or back in what it stands in
+const wayOut = ({of, at}) => (of.length ? `out of ${allOf(of.map(saidName))}` : `back in ${allOf(at.map(saidName))}`);
+// what letting go on `to`, or on the ground (null), does by the step `step`
+const dropSaid = (to, step) => {
+  const n = step.moved.filter(id => id !== to).length;
+  return (n > 1 ? `${n} blocks ` : "") + (!to ? wayOut(step) : `${step.to === to ? "into" : step.to ? "one group with" : "back in"} ${saidName(to)}`);
+};
+// What can be done with the blocks `ids` that a reader chose, each step with its words. Where the groups are refused no group can be made, and
+// that one says why
+const groupOffers = ids => {
+  const into = to => ({say: `into ${saidName(to)}`, title: `what else is chosen stands in ${saidName(to)}`, step: intoGroup(ids.filter(id => id !== to), to)});
+  const one = asOneGroup(ids), out = outOfGroups(ids), back = ids.length === 1 && isGroup(ids[0]) ? backIn(ids[0]) : {why: "it is no group"};
+  return [
+    {say: "as one group", title: one.why ? notDrawn(one.why) : "these blocks under one name, as a block of the picture", step: one, names: true},
+    ...(ids.length > 1 ? ids.filter(isGroup).map(into) : []),
+    {say: !out.why && wayOut(out), title: "they stand where they would without that group, or in what is around that block", step: out},
+    {say: !back.why && wayOut(back), title: "it stands there again", step: back},
+  ].filter(offer => !offer.step.why || offer.step === one);
+};
+// Makes the groups of the view others by `change`, and keeps what is looked at in the picture. Of several blocks in focus those that go into the
+// group `to` are there by that one, and so is a group of which all went into it. Any other block of which nothing is left is there by where what
+// stood in it stands now: what a group held each as itself, and the rest by the group that has it, or by itself where none has. What is in the
+// view `as` it is to be is left as that has it
+const following = (change, {moved, to = null, called = []}, as = {}) => {
+  const held = GROUPS.holds, look = name => { const id = blockAsked(name); return {id, code: CUT.pieces.map(p => p.id).filter(code => id && wayUp(code).includes(id))}; };
+  const part = V.part && !V.focus.size ? `part:${V.part}` : null, asked = new Map([...V.focus, ...(part ? [part] : [])].map(name => [name, look(name)]));
+  change();
+  const now = id => (id === called[0] ? called[1] : id), none = id => isGroup(id) && held.has(id) && !GROUPS.holds.has(now(id)), several = V.focus.size > 1;
+  const left = ({id, code}) => {
+    const each = k => (none(k) ? held.get(k).flatMap(each) : [now(k)]), own = isGroup(id) ? held.get(id)?.flatMap(each) ?? [] : [], around = new Set(wayUp(id));
+    const ways = code.map(wayUp).filter(way => ![id, ...own].some(k => way.includes(k))), rest = ways.map(way => { const met = way.findIndex(up => around.has(up)), out = met < 0 ? way : way.slice(0, met); return out.findLast(isGroup) ?? out.at(-1); });
+    return [...new Set([...own, ...rest].filter(k => !GROUPS.gone.has(k)).map(askedAs))];
+  };
+  const looked = name => {
+    const it = asked.get(name) ?? look(name), {id} = it;
+    if (!id) return [name];
+    if (to && (none(id) || (several && moved.includes(id)))) return [to];
+    const by = none(id) || GROUPS.gone.has(now(id)) ? left(it) : isGroup(id) ? [now(id)] : [];
+    return by.length ? by : [name];
+  };
+  V.focus = new Set([...V.focus].flatMap(name => (as.focus?.includes(name) ? [name] : looked(name))));
+  V.open.units = new Set([...V.open.units].flatMap(id => (none(id) ? [] : [now(id)])));
+  const by = part ? looked(part) : [part];
+  if (by[0] !== part) { V.focus = new Set(by); V.part = null; }
+};
+// takes the step `step` on the view
+const followStep = step => following(() => { V.groups = step.groups; regroup(step.groups); }, step);
+// The steps taken and those taken back, the last at the end, each with the view it was taken on (`from`) and the one it gave (`gave`). What
+// changes the groups of the view is a step, whoever asks for it: `change` is run, and kept with what is known `about` it. It gives what is kept
+const STEPS = {taken: [], undone: []};
+const keepStep = (change, about = {moved: [], was: [], now: []}) => {
+  const from = viewData();
+  change();
+  const gave = viewData();
+  if (sameSaid(from.groups, gave.groups)) return null;
+  STEPS.taken.push({from, gave, ...about});
+  STEPS.undone = [];
+  return STEPS.taken.at(-1);
+};
+// The view `view` with what is different between `from` and `gave` made different in it, and what else was changed in it since left as it is:
+// of a list, what was opened since stays open. What the reader looks at is changed where they look at that still
+const viewWith = (view, {from, gave}) => {
+  const lists = (a = [], b = [], c = []) => [...c.filter(k => a.includes(k) || !b.includes(k)), ...a.filter(k => !b.includes(k) && !c.includes(k))];
+  const made = (a, b, c) => {
+    const out = {...a};
+    for (const k of new Set([...Object.keys(b), ...Object.keys(c)])) if (!sameSaid(b[k], c[k])) out[k] = k === "open" ? made(a[k] || {}, b[k] || {}, c[k] || {}) : k !== "groups" && k !== "focus" && Array.isArray(b[k] ?? c[k]) ? lists(a[k], b[k], c[k]) : k === "groups" || sameSaid(a[k], b[k]) ? c[k] : a[k];
+    return out;
+  };
+  return made(view, from, gave);
+};
+// The last step that was taken (`taken` to `undone`), turned to lead `back`, or the last that was taken back, turned again. `stood`: where the page
+// stood before it and after. `takeTurn` takes it on the view, which `set` puts in place: what the reader went to look at since stays in the
+// picture as it does with a step
+const turnStep = (from, to) => {
+  const step = STEPS[from].pop(), swap = pair => pair && [...pair].reverse();
+  if (step) STEPS[to].push({...step, back: !step.back, from: step.gave, gave: step.from, was: step.now, now: step.was, called: swap(step.called), stood: swap(step.stood)});
+  return step ? STEPS[to].at(-1) : null;
+};
+const takeTurn = (step, set = takeView) => following(() => set(viewWith(viewData(), step)), step.back ? {...step, to: null} : step, step.gave);
+// where a thing stands that stands in `at`, in words, `said` giving the name of a block
+const inSaid = (at, said = saidName) => (!at ? "beside the parts" : at.startsWith("part:") && !PART_AROUND.size ? "at the top" : `in ${said(at)}`);
+// the box of the picture `O` that shows `id`: its own, else that of the block it stands in
+const boxOwn = (O, id) => [...O.frames.values(), ...O.blocks.values()].find(b => b.id === id)?.key ?? null;
+const boxShowing = (O, ids, of = id => boxOwn(O, id) ?? outlineHome(O, id)) => ids.map(of).find(Boolean) ?? null;
+// The box of a step in the picture after it, asked of the picture `O` before the step is taken and then of the one after: `to`, which shows the
+// block the step is about, and is lit; and `from`, the box of `O` whose place that takes, which is its own where it stood there, else the one
+// that showed the block, or what the step was about before
+const stepBoxes = (O, {was, now, moved}) => {
+  const from = boxOwn(O, now[0]) ?? boxShowing(O, was);
+  return after => { const to = boxShowing(after, now) ?? boxShowing(after, moved); return {to, from: O.blocks.has(to) || O.frames.has(to) ? to : from}; };
+};
+// What a step did that the picture `O` does not show: where what it moved stands now, and which groups are gone by it. What is taken `back` is
+// as it was, and says nothing of them
+const stepSaid = (O, {from, gave, moved, now, called = [], back}) => {
+  const by = new Map(), where = id => { const [, at, up] = wayUp(id); return inSaid(at) + (isGroup(at) && up && inSaid(up) !== "at the top" ? `, ${inSaid(up)}` : ""); };
+  if (!now.every(id => boxOwn(O, id))) for (const id of moved.filter(id => !boxOwn(O, id))) under(by, where(id), saidName(id));
+  const has = groupsIn(gave.groups), gone = back ? [] : [...placed(from.groups).holds.keys()].filter(id => !has.includes(id) && id !== called[0]).map(lastName);
+  const said = [...by].map(([at, names], i) => `${fewOf(names)} ${i ? "" : "now "}${names.length > 1 ? "stand" : "stands"} ${at}`);
+  return [...said, ...(gone.length ? [`${fewOf(gone)} ${gone.length > 1 ? "are" : "is"} gone, and undo brings ${gone.length > 1 ? "them" : "it"} back`] : [])].join("; ");
+};
 
 // ---- the outline as a picture: what each block says of itself, and the graph the layout places ----
 const CARD = {w: 360, max: 440, pad: 14, bar: 44, sign: 14, chip: 18, gap: 12, rest: 26};
@@ -4410,15 +4679,28 @@ const groupsAway = O => {
   });
   return [...empty.map(name => ({id: GROUP + name, name, at: "", why: "empty"})), ...away];
 };
-// the groups of the view, those of nothing the program has last, each with why it is not in the picture, where it is not (`groupsAway`)
+// the groups of the view, those of nothing the program has last, each with why it is not in the picture, where it is not (`groupsAway`). Of
+// a grouping that is refused they are those it names, so that one of them can be taken apart
 const groupsStand = O => {
+  if (GROUPS.refused) return groupsIn(V.groups).map(id => ({id, name: groupName(id), at: "", why: "refused"}));
   const away = new Map(groupsAway(O).map(g => [g.id, g])), at = O.place.through.at(-1), all = [...GROUPS.holds.keys(), ...GROUPS.empty.map(name => GROUP + name)];
-  return all.map(id => away.get(id) ?? {id, name: groupName(id), at: "", why: id === at || id === O.place.asked?.join() ? "opened" : ""});
+  return all.map(id => away.get(id) ?? {id, name: groupName(id), at: standsAt(id)[1] ?? "", why: id === at || id === O.place.asked?.join() ? "opened" : ""});
 };
+// The row over an outline `O`, in its order: the way back from the last step and the way to take it again (`turns`), each with how many steps are
+// left; the folds of the picture, `folds`, as the page has them; and the groups of the view, each with where it stands, in words (`where`), the
+// name of that as `cut` leaves it, and whether its name `tells` that. It does so wherever the reader is, but for what all of the program stands
+// in. What a step can change stands after the two ways, so that each is where it was when it is pressed again
+const rowOf = (O, folds, cut = saidName) => {
+  const tells = at => !!at && inSaid(at) !== "at the top" && !CUT.top.every(id => wayUp(id).slice(1).includes(at));
+  const groups = (O ? groupsStand(O) : []).map(g => ({...g, where: inSaid(g.at, cut), tells: tells(g.at)}));
+  const turns = [{text: "undo", left: STEPS.taken.length, again: false}, {text: "redo", left: STEPS.undone.length, again: true}];
+  return [...(groups.length || turns.some(t => t.left) ? [{turns}] : []), ...folds.map(fold => ({fold})), ...groups.map(group => ({group}))];
+};
+const notDrawn = why => `The groups are not drawn. ${why}`;
 // what there is to say of a grouping beside the picture: the names of no one block, the groups nothing is left of, or why it is refused
 const groupsSaid = O => {
   const {refused, unknown} = GROUPS, none = groupsAway(O).filter(g => g.why === "empty").map(g => g.name);
-  return refused ? [`The groups are not drawn. ${refused}`] : [...unknown.map(unknownSaid), ...(none.length ? [`Nothing is left of the group${none.length > 1 ? "s" : ""} ${allOf(none)}.`] : [])];
+  return refused ? [notDrawn(refused)] : [...unknown.map(unknownSaid), ...(none.length ? [`Nothing is left of the group${none.length > 1 ? "s" : ""} ${allOf(none)}.`] : [])];
 };
 // what stands under the title: the order, what the bar on a block says, the way in, and how to see what a line to an opened block
 // stands for; each where the picture has one
@@ -4432,8 +4714,8 @@ const outlineSays = O => {
 const NO_CODE = "Atlas finds no code here: no module, no class and no function.";
 const saysUnder = (O, wide, size) => {
   const wrapped = text => packed(text.split(" "), " ", wide, 4, size, () => " …"), own = O.blocks.size ? outlineSays(O) : [takenHere(O)[0] ?? NO_CODE];
-  // of many names of no one block it says the first, and how many more there are
-  const said = groupsSaid(O), names = GROUPS.unknown.length, most = names > 6 ? 5 : names, groups = [...said.slice(0, most), ...(most < names ? [`and ${names - most} more names of no one block`] : []), ...said.slice(names)];
+  // of many names that say nothing it says the first, and how many more there are
+  const said = groupsSaid(O), names = GROUPS.unknown.length, most = names > 6 ? 5 : names, groups = [...said.slice(0, most), ...(most < names ? [`and ${names - most} more names that say nothing`] : []), ...said.slice(names)];
   const lines = own.some(text => size(text) > Math.max(wide, 900)) ? own.flatMap(wrapped) : packed(own, " · ", wide, 4, size, () => "");
   return [...lines, ...groups.flatMap(wrapped)];
 };
@@ -4445,11 +4727,35 @@ const READABLE = 11 / 20;
 const standOn = (win, whole, at, most = 1.4) => {
   const fits = Math.min(win.w / whole.w, win.h / whole.h, most), k = at ? Math.max(fits, Math.min(READABLE, most)) : fits;
   const along = (from, room, start, size, b, held) => {
-    if (size * k <= room + 1e-6) return from + (room - size * k) / 2 - start * k;
-    const stands = held * k > room ? from - b * k : from + (room - held * k) / 2 - b * k;
-    return Math.max(from + room - (start + size) * k, Math.min(stands, from - start * k));
+    const [c, w] = size * k <= room + 1e-6 ? [start, size] : [b, held];
+    return w * k > room + 1e-6 ? from - c * k : from + (room - w * k) / 2 - c * k;
   };
-  return {k, x: along(win.x, win.w, whole.x, whole.w, at?.x, at?.w), y: along(win.y, win.h, whole.y, whole.h, at?.y, at?.h)};
+  return standWithin(win, whole, {k, x: along(win.x, win.w, whole.x, whole.w, at?.x, at?.w), y: along(win.y, win.h, whole.y, whole.h, at?.y, at?.h)});
+};
+// The page stands on the picture `whole` as `at` has it, `k` times its size and moved by `x` and `y`, but that the window `win` does not look past
+// the picture: one that is larger than the window fills it, and a smaller one stands in it whole
+const standWithin = (win, whole, {k, x, y}) => {
+  const along = (from, room, start, size, at) => { const ends = [from - start * k, from + room - (start + size) * k]; return Math.max(Math.min(...ends), Math.min(at, Math.max(...ends))); };
+  return {k, x: along(win.x, win.w, whole.x, whole.w, x), y: along(win.y, win.h, whole.y, whole.h, y)};
+};
+// How far a picture moves so that the box `at` of it stands whole in `win`, both as they are on the screen: not at all where it does, and
+// else as little as brings it in, some way from the side it comes in at. Of a box larger than that its start is brought in
+const EDGE = 14;
+const intoSight = (win, at) => {
+  const along = (from, room, start, size) => {
+    const edge = Math.min(EDGE, Math.max(0, (room - size) / 2));
+    if (start >= from && start + size <= from + room) return 0;
+    return size > room || start < from ? from + edge - start : from + room - edge - start - size;
+  };
+  return {x: along(win.x, win.w, at.x, at.w), y: along(win.y, win.h, at.y, at.h)};
+};
+// Where the page stands after a step on the picture `whole`, of a reader who stands as `onFit` says and has the picture as `has`: one who asked
+// for the whole of it has the whole, and stays on it. For any other no step fits it anew: it has the size it had, the block the step was about,
+// `at`, is in sight in `free`, and the window `win` does not look past the picture
+const standAfter = (win, free, whole, {onFit, has, at}) => {
+  if (onFit === "whole") return {onFit, ...standOn(win, whole, null)};
+  const {x, y, k} = has, by = at ? intoSight(free, {x: x + k * at.x, y: y + k * at.y, w: k * at.w, h: k * at.h}) : {x: 0, y: 0};
+  return {onFit: null, ...standWithin(win, whole, {k, x: x + by.x, y: y + by.y})};
 };
 // the block that was opened last of those the picture has as a frame, by its key: where a page stands that comes with blocks open
 const lastOpened = O => {
@@ -4535,7 +4841,7 @@ const trimmed = P => {
   const bars = ["rest:above", "rest:below"].filter(k => P.pos.has(k)), boxes = [...P.pos].filter(([k]) => !bars.includes(k)).map(([, q]) => q);
   for (const k of bars) {
     const ends = [...P.links].flatMap(([id, l]) => (l.a === k ? [P.runs.get(id)[0].x] : l.b === k ? [P.runs.get(id).at(-1).x] : [])), q = P.pos.get(k);
-    const x = Math.min(...ends.map(x => x - 16), ...boxes.map(b => b.x)), to = Math.max(...ends.map(x => x + 16), ...boxes.map(b => b.x + b.w), x + q.w);
+    const over = [...ends.flatMap(x => [x - 16, x + 16]), ...boxes.flatMap(b => [b.x, b.x + b.w])], x = Math.min(...(over.length ? over : [q.x])), to = Math.max(...over, x + q.w);
     Object.assign(q, {x, w: to - x});
     P.cards.get(k).w = q.w;
   }
