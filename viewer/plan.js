@@ -4207,13 +4207,15 @@ const regroup = given => {
     cut.top = level(PART_AROUND.size ? "" : partAround(""), CODE.top);
     cut.parts = Object.fromEntries(Object.entries(CODE.parts).map(([part, held]) => [part, [...held.filter(id => standsAt(id).includes(part)), ...groups.filter(id => standsAt(id)[1] === part)]]));
     cut.known = new Set([...cut.top, ...Object.keys(cut.inside), ...Object.values(cut.inside).flat()]);
-    // the blocks groups took something from, and those of them in which something is left that does something
+    // the blocks groups took something from, those of them in which something is left that does something, and whether nothing at all is left
+    // in one, no block either that they took nothing from (`Hierarchy::is_emptied`)
     const lack = new Set([...was.keys(), ...moved.keys()].filter(id => !isGroup(id) && takenFrom(id).length)), left = [p => !p.test && !p.idle, p => p.idle !== "always"].map(does => new Set(CUT.pieces.filter(does).flatMap(p => standsAt(p.id)).filter(id => lack.has(id))));
-    const counts = (id, tests) => { const held = holds.get(id) || cut.parts[id]; return held ? held.some(id => counts(id, tests)) : !(lack.has(id) && !left[+tests].has(id)) && countsIn(id, tests); };
+    const emptied = (id, tests) => lack.has(id) && !left[+tests].has(id) && !cut.inside[id]?.some(k => k !== id && counts(k, tests));
+    const counts = (id, tests) => { const held = holds.get(id) || cut.parts[id]; return held ? held.some(id => counts(id, tests)) : !emptied(id, tests) && countsIn(id, tests); };
     const other = new Set([...groups, ...lack, ...Object.keys(cut.parts)]), those = (code, is) => new Set([...[...code].filter(id => !other.has(id)), ...[...other].filter(is)]);
     cut.bare = those(CODE.bare, id => !counts(id, true));
     cut.tests = those(CODE.tests, id => counts(id, true) && !counts(id, false));
-    GROUPS.gone = new Set([...lack].filter(id => !left[1].has(id)));
+    GROUPS.gone = new Set([...lack].filter(id => emptied(id, true)));
     for (const id of groups) if (codeNamed(id).every(code => GROUPS.gone.has(code))) GROUPS.gone.add(id);
   }
   Object.assign(CUT, cut);

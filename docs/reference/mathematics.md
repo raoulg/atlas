@@ -2139,7 +2139,8 @@ written in it, and a group that names it takes them along.
 is now: in the outermost group that does not hold the module as well, which is the block that stands beside it. That is said of the
 module: closed on the block, opened of the place whose inside is shown, also where the way in passed through a group that holds the
 module alone. Its own code beside its functions and classes never held them, so inside the module that is without nothing. A block of
-which nothing is left is no block: no function or class stands in it, its module does nothing itself, and no use starts or ends in it.
+which nothing is left is no block: no function or class stands in it, its module does nothing itself, no use starts or ends in it, and it
+holds no block that groups took nothing from.
 
 *Two maps.* The place says which level is drawn, the grouping what the levels are. Neither asks for the other, so they go in either
 order, and a group can be the place: opened, it shows what it holds, each as itself. A folder that is a block of the code is that

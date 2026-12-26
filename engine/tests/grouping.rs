@@ -886,11 +886,10 @@ fn a_group_and_what_it_took_are_told() {
                 let stands = |n: &&Node| apart.home(&blocks, &n.id) == Some(&b.name);
                 let used = o.lines.iter().any(|l| l.from == b.name || l.to == b.name);
                 // a module that groups took nothing from is there, whatever it holds: a table does nothing
-                let whole = |h: &&str| {
-                    let is = g.node(h).is_some_and(|m| m.kind == NodeKind::Module && (blocks.tests() || !m.test));
-                    is && !gone.iter().any(|x| apart.code.above(&[x]).iter().any(|up| up == h))
-                };
-                if !used && !code.iter().any(whole) && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n)) {
+                let took = |m: &Node| gone.iter().any(|x| apart.code.above(&[x]).iter().any(|up| *up == m.id));
+                let whole = |m: &&Node| m.kind == NodeKind::Module && !m.library && (blocks.tests() || !m.test) && stands(m) && !took(m);
+                if !used && !g.nodes.iter().any(|m| whole(&m)) && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n))
+                {
                     return wrong("has nothing left in it".into());
                 }
             }

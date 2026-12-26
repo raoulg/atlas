@@ -1357,12 +1357,13 @@ impl<'g> Hierarchy<'g> {
         code.any(|n| self.tree.piece(n).1.is_none() && self.does(n, tests)) || self.defined(module).next().is_none()
     }
 
-    /// Whether groups took all of the block `id`: no code that does something stands in it.
+    /// Whether groups took all of the block `id`: no code that does something stands in it, and no block that they took nothing from.
     fn is_emptied(&self, id: &str, tests: bool) -> bool {
         if let Some(holds) = self.tree.groups.holds.get(id) {
             return holds.iter().all(|id| self.is_emptied(id, tests));
         }
-        !self.acts.get(id).is_some_and(|own| tests || *own) && !self.tree.taken(id).is_empty()
+        let acts = self.acts.get(id).is_some_and(|own| tests || *own);
+        !acts && !self.tree.taken(id).is_empty() && !self.inner(id).iter().any(|k| k != id && self.counts(k, tests))
     }
 
     /// The groups that are not among the blocks `asked`, nor the place these are of.
