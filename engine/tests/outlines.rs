@@ -1423,8 +1423,8 @@ fn a_package_is_found_by_its_name_in_whatever_group_it_stands() {
             let names = names_of(groups);
             let places =
                 passed.iter().take(4).filter(|id| !names.iter().any(|name| name == **id)).filter_map(|id| Some((id, h.inside(id).ok()?)));
-            let blocks = |b: &Blocks| b.blocks().iter().flat_map(|b| b.holds.clone()).collect::<Vec<_>>();
-            places.map(|(id, asked)| (with(&json!({"focus": [id]}), groups), blocks(&asked))).collect::<Vec<_>>()
+            let blocks = |b: &Blocks, id| itself(Place::of(b), id).blocks.into_iter().flat_map(|b| b.holds).collect::<Vec<_>>();
+            places.map(|(id, asked)| (with(&json!({"focus": [id]}), groups), blocks(&asked, id))).collect::<Vec<_>>()
         };
         accepted.flat_map(of_each).collect()
     });
