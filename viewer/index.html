@@ -419,10 +419,10 @@ pre.code .l::before{counter-increment:ln;content:counter(ln);display:inline-bloc
 .pick:focus-visible .ring{stroke:var(--focus);stroke-width:3.4}
 /* a block that is dragged: it follows the pointer, where it stood it is faint, and what takes it has a heavy edge and says so beside the pointer */
 .leaving{opacity:.35}
-.ghost{pointer-events:none;filter:drop-shadow(0 6px 10px rgba(0,0,0,.24))}
-.ghost > rect.bg{fill:var(--panel);stroke:var(--focus);stroke-width:1.6}
-.ghost .pick{display:none}
-.ghost > .ftitle{fill:var(--ink)}
+.dragged{pointer-events:none;filter:drop-shadow(0 6px 10px rgba(0,0,0,.24))}
+.dragged > rect.bg{fill:var(--panel);stroke:var(--focus);stroke-width:1.6}
+.dragged .pick{display:none}
+.dragged > .ftitle{fill:var(--ink)}
 #canvas .drop > rect.bg{stroke:var(--focus);stroke-width:4.5}
 #canvas.drop{box-shadow:inset 0 0 0 4px var(--focus)}
 #crumbs .group.drop{outline:3px solid var(--focus)}
@@ -2399,32 +2399,32 @@ function nameField(id, keyed = false, drawn = null) {
 // taken out of that (`droppedOutside`); anywhere else, and with Esc, nothing changes. A block that is one of those chosen takes the others
 // along
 let grip = null, dropGrip = () => {};
-const dragging = () => !!grip?.ghost;
+const dragging = () => !!grip?.copy;
 const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .ask") ? target.closest(".oblock[data-block], .ftitle")?.closest("[data-block]") : null);
 { const canvas = svg.node(), main = document.querySelector("main");
   const outlined = () => scene.node(), boxesOf = id => outlined().querySelectorAll(`[data-block="${CSS.escape(id)}"]`);
   const end = () => {
     if (!grip) return;
-    grip.ghost?.remove(); hideAsks();
+    grip.copy?.remove(); hideAsks();
     main.classList.remove("dragging");
     document.querySelectorAll(".leaving, .drop").forEach(x => x.classList.remove("leaving", "drop"));
     grip = null;
   };
   const start = () => {
-    const {id, box} = grip, ids = chosen.has(id) ? [...chosen] : [id], at = prevPos.get(box.dataset.id), named = box.querySelector(".ftitle"), g = el("g", {class: "ghost"}), t = d3.zoomTransform(canvas);
+    const {id, box} = grip, ids = chosen.has(id) ? [...chosen] : [id], at = prevPos.get(box.dataset.id), named = box.querySelector(".ftitle"), g = el("g", {class: "dragged"}), t = d3.zoomTransform(canvas);
     if (named) { const r = named.getBBox(); el("rect", {class: "bg", x: r.x - 14, y: 0, width: r.width + 28, height: 40, rx: 12}, g); g.appendChild(named.cloneNode(true)); }
     else { const copy = box.cloneNode(true); copy.removeAttribute("transform"); for (const k of ["data-id", "data-block"]) copy.removeAttribute(k); copy.classList.remove("on", "selected"); g.appendChild(copy); }
     canvas.setPointerCapture(grip.pointer);
     // it hangs below the pointer, so that what the pointer is on is seen
-    Object.assign(grip, {ids, on: undefined, ghost: outlined().appendChild(g), off: [Math.min(t.invert(grip.from)[0] - at.x, 24), -14 / t.k]});
+    Object.assign(grip, {ids, on: undefined, copy: outlined().appendChild(g), off: [Math.min(t.invert(grip.from)[0] - at.x, 24), -14 / t.k]});
     main.classList.add("dragging");
     for (const k of ids) boxesOf(k).forEach(x => x.classList.add("leaving"));
     OUTLINE.letGo();
   };
-  // the ghost follows the pointer, and the block under it says what letting go there does
+  // it follows the pointer, and the block under it says what letting go there does
   const move = () => {
     const {at: [x, y], off} = grip, here = d3.zoomTransform(canvas).invert(grip.at);
-    grip.ghost.setAttribute("transform", `translate(${here[0] - off[0]},${here[1] - off[1]})`);
+    grip.copy.setAttribute("transform", `translate(${here[0] - off[0]},${here[1] - off[1]})`);
     const rect = canvas.getBoundingClientRect(), under = document.elementsFromPoint(x + rect.left, y + rect.top).find(e => !e.matches(".edge-hit, .olink, .olink *, .sedge, .route-title, .route-sub")), on = under?.closest("[data-block]")?.dataset.block ?? (under === canvas ? null : undefined);
     if (on !== grip.on) {
       grip.on = on;
@@ -2446,12 +2446,12 @@ const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .
     if (!(ev.buttons & 1)) return end();
     const r = canvas.getBoundingClientRect();
     grip.at = [ev.clientX - r.left, ev.clientY - r.top];
-    if (!grip.ghost && !grip.ended && Math.hypot(grip.at[0] - grip.from[0], grip.at[1] - grip.from[1]) > 5) start();
-    if (grip.ghost) move();
+    if (!grip.copy && !grip.ended && Math.hypot(grip.at[0] - grip.from[0], grip.at[1] - grip.from[1]) > 5) start();
+    if (grip.copy) move();
   });
   // a press that moved is no click, wherever it ends and whatever came of it
   const noClick = () => { const stop = ev => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener("click", stop, true); setTimeout(() => window.removeEventListener("click", stop, true)); };
-  listen(window, "pointerup", () => { if (!grip) return; const {ghost, step, id} = grip; if (ghost || grip.ended) noClick(); end(); if (!step) return; if (chosen.has(id)) chosen.clear(); takeStep(step); });
+  listen(window, "pointerup", () => { if (!grip) return; const {copy, step, id} = grip; if (copy || grip.ended) noClick(); end(); if (!step) return; if (chosen.has(id)) chosen.clear(); takeStep(step); });
   listen(window, "pointercancel", end);
   dropGrip = end;
   listen(window, "blur", end);
