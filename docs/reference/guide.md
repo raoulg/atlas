@@ -318,7 +318,6 @@ steps take what it gives straight from the entry, and clicking the entry shows t
 and what uses what. The blocks stand in the order they use one another, each with the first sentence
 its author wrote about it, the names others reach it by with how often each is used, how many of its
 functions are used from outside, what starts in it, what it touches of the world and what it uses.
-A constant or an alias counts by the modules that import it.
 Packages that use one another round are named, with the link that has the least in it first and where
 it is written. A folder is read with its program, the rest of which is one block around it, named by
 the packages that use the folder or are used by it. Where no use is drawn, Atlas follows none, which is

@@ -371,7 +371,7 @@ picture, the readers fill a `Site`'s `hands` and `gives` as they read a body, an
 turns them into lines.
 
 **Edges** — `contains`, `imports`, `inherits`, `calls`, `instantiates`, `takes`,
-`returns`, `has`, `mutates`, `variant`, `requests`; later `yields`, `raises`,
+`returns`, `has`, `mutates`, `variant`, `requests`, `reads`; later `yields`, `raises`,
 `decorates`.
 
 **Entry points** — CLI commands and API routes (a function decorated by a command-line or a web

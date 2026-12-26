@@ -768,25 +768,27 @@ depends on another by the calls, constructions, base classes and requests of its
 types its signatures and fields name (what a function takes and returns, what a type holds, a
 variant of a sum): a cycle through types alone is a cycle. An import is the trace of a use: each
 name it brings counts once, and only where no code of the importing module uses what that name names,
-so a link weighs the uses it stands for. Of a constant or an alias the graph holds no use, so its
-import always counts (`from x import LIMIT`), beside whatever else of that module is used. A name a
-package hands on is the one it hands on, so what is imported from an `__init__.py`, a `mod.rs` or a
-`lib.rs` leads to the module that writes it, and to hand it on (`from .lines import price`,
-`pub use lines::price`) is no use of that module. Where the package's own code reads the name or sets
-it anew, it is one, and so is an import that only names a module (`from . import views`), which runs it. A union
-written in place names its variants: `find() -> Frame | Missing` depends on where `Frame` and
-`Missing` stand, and not on another module that writes the same union or gives it a name. Test code
-is a way in from outside, not a layer: a test, and the code of a test module (a pytest file, a
-TypeScript test file, a Rust `#[cfg(test)]` item or module and a crate's `tests/`). Atlas names each
-cycle with its links, the thinnest first: the numbers are those of `atlas-code outline`, which draws
-the same blocks and the same uses, and shows where a cycle stands among the blocks that have an
-order.
+so a link weighs the uses it stands for. A name the code reads is a use as a call is: a constant,
+an alias, a class in `except` or `isinstance`, a member of an enum, a function handed on as a
+value, each once for every function, class or module whose code reads it. A name a package hands on
+is the one it hands on, so what is imported from an `__init__.py`, a `mod.rs` or a `lib.rs` leads
+to the module that writes it, and to hand it on (`from .lines import price`,
+`pub use lines::price`) is no use of that module. Where the package's own code reads the name or
+sets it anew, it is one, and so is an import that only names a module (`from . import views`),
+which runs it. A union written in place names its variants: `find() -> Frame | Missing` depends on
+where `Frame` and `Missing` stand, and not on another module that writes the same union or gives it
+a name. Test code is a way in from outside, not a layer: a test, and the code of a test module (a
+pytest file, a TypeScript test file, a Rust `#[cfg(test)]` item or module and a crate's `tests/`).
+Atlas names each cycle with its links, the thinnest first: the numbers are those of
+`atlas-code outline`, which draws the same blocks and the same uses, and shows where a cycle stands
+among the blocks that have an order.
 
-What it cannot see: test code is known by where it stands; a test helper in a module of
-the program is the program's. The imports of a Rust test module are the tests', and the graph
-keeps none of them for the module around it. A constant or an alias that a TypeScript module imports is
-in the graph of no use: a module that takes no more of another than that uses none of it there. A request from one part to another is in the graph
-of the repository as a whole; `atlas-code check` reads each part alone.
+What it cannot see: test code is known by where it stands; a test helper in a module of the program
+is the program's. The imports of a Rust test module are the tests', and the graph keeps none of
+them for the module around it. A name that a TypeScript module imports and its code never reads is
+in the graph of no use, since the graph holds the imports of no TypeScript module. A request from
+one part to another is in the graph of the repository as a whole; `atlas-code check` reads each
+part alone.
 
 ## What a lens puts, it gets back.
 
