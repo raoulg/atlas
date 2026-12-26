@@ -2076,7 +2076,8 @@ script that is one module is of the functions in it.
 
 Test code is in an outline where a reader asks for it, or where what is asked for holds nothing else. An outline without it is that of the
 program as if its tests were not written: a package's own module that holds the tests of its modules and no more is a block with the tests
-and none without, and a module that keeps a table is one either way, also where a test is all that reads it.
+and none without, and a module that keeps a table is one either way, also where a test is all that reads it. What is opened in a picture
+brings no test code to it, so a block that holds nothing else does not open there.
 
 Asked of a place in the program, an outline has a border. The blocks are those the place holds, and the rest of the
 program is one block, so that one sees who uses the place. That block is glued together from everything around it, which

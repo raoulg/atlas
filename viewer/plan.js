@@ -3762,8 +3762,10 @@ const leftOf = (b, others) => { const left = others.length ? leftBy(b, others) :
 // those of the blocks `among` that stand in the part `b`; none where `b` is no part, since that is itself whatever stands in it
 const blocksWithin = (b, among) => (CUT.parts[b] ? among.filter(o => !CUT.parts[o] && standsWithin(o, b)) : []);
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
-// is the block's own code alone, and in a block that is none
-const insideOf = (id, tests, apart = [], through = [id]) => {
+// is the block's own code alone, and in a block that is none. `insideOf` is of a block that opens or is passed through, which brings no
+// test code to a picture without it: the place that is asked for alone does (`levelIn`)
+const insideOf = (id, tests, apart, through) => { const level = levelIn(id, tests, apart, through); return level?.tests === tests ? level : null; };
+const levelIn = (id, tests, apart = [], through = [id]) => {
   const beside = apart.filter(b => standsWithin(b, id)), one = itself(id);
   const level = CUT.inside[id] && !CUT.bare.has(id) && outlineLevel(CUT.inside[id].flatMap(k => leftOf(k, beside)), tests, apart, through);
   return level?.blocks?.length && !(level.blocks.length === 1 && level.through.at(-1) === one && [one, `${one}$`].includes(level.blocks[0])) ? level : null;
@@ -3829,7 +3831,7 @@ const saysBeside = () => V.beside && V.focus.size > 1;
 const outlinePlace = () => {
   const named = blocksInFocus(), row = saysBeside() && named.length > 1;
   const asked = named.length ? named : CUT.parts[`part:${V.part}`] ? [`part:${V.part}`] : null;
-  const levelOf = tests => (asked?.length === 1 && insideOf(asked[0], tests)) || outlineLevel(asked || CUT.top, tests || (row && asked.some(b => CUT.tests.has(b))));
+  const levelOf = tests => (asked?.length === 1 && levelIn(asked[0], tests)) || outlineLevel(asked || CUT.top, tests || (row && asked.some(b => CUT.tests.has(b))));
   const level = levelOf(V.tests), beside = row && level.blocks.length > 1 && level.blocks.every(b => asked.includes(b));
   return {...level, asked, beside, brought: levelOf(false).tests, rest: outsideOf(level.blocks, level.tests)};
 };
