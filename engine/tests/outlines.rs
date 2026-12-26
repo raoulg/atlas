@@ -676,8 +676,17 @@ fn held(laws: &[&str]) {
                 .filter(|of| of["places"] != json!([]))
                 .collect()
         };
+        // one drawn, and a module with its own code beside it, two names the flowchart has one box for
+        let twice = |g: &Graph| {
+            let ids = ids(g);
+            let both = ids.iter().map(|id| [id.clone(), format!("{id}$")]).find(|[_, own]| parts(g).len() < 5 && ids.contains(own));
+            both.map(|both| json!([{"name": "Twice", "holds": both}]))
+        };
         let programs: Vec<Value> = (graphs().iter().zip(drawn_on(1, (0, 0))))
-            .map(|((name, g), of)| json!({"name": name, "data": page(g), "views": views(g), "groupings": groupings(g, &of)}))
+            .map(|((name, g), of)| {
+                let of: Vec<Value> = of.into_iter().chain(twice(g)).collect();
+                json!({"name": name, "data": page(g), "views": views(g), "groupings": groupings(g, &of)})
+            })
             .collect();
         node("outlines_held.mjs", &[], &programs)
     });
@@ -1329,15 +1338,15 @@ fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
             |(i, (own, writes))| json!({"name": format!("Apart {i}"), "holds": [writes, {"name": format!("Alone {i}"), "holds": [own]}]});
         let alone: Vec<Value> = own.enumerate().map(alone).collect();
         of.extend((!alone.is_empty()).then(|| json!(alone)));
-        // and a group by the whole name of a block shown with another of its last name, which stand in one group beside it
-        let last = |id: &str| id.rsplit('.').next().unwrap_or(id).to_string();
-        let named = |id: &String| id.contains('.') && !id.ends_with('$') && !id.starts_with("part:");
-        let (short, long): (Vec<String>, Vec<String>) = ids(g).into_iter().filter(named).partition(|id| id.matches('.').count() == 1);
-        let twins = short
+        // and a group called as a block in another package is, by the least of its name: beside that block it stands in the rest
+        let last = |id: &str| id.trim_end_matches('$').rsplit('.').next().unwrap_or(id).to_string();
+        let mut opens = cut
+            .top
             .iter()
-            .find_map(|a| Some((a, long.iter().find(|b| last(b) == last(a) && !b.starts_with(&a[..a.len() - last(a).len()]))?)));
-        let around = |id: &str| id[..id.len() - last(id).len() - 1].to_string();
-        of.extend(twins.map(|(a, b)| json!([{"name": a, "holds": [around(a), around(b)]}, {"name": "Both", "holds": [a, b]}])));
+            .filter(|id| !id.starts_with("part:"))
+            .filter_map(|id| Some((id, cut.inside.get(id)?.iter().find(|k| *k != id)?)));
+        let called = opens.next().and_then(|(id, held)| Some((cut.top.iter().find(|other| *other != id)?, last(held))));
+        of.extend(called.map(|(other, name)| json!([{"name": name, "holds": [other]}])));
     }
     let asked: Vec<Vec<(Value, String, Value)>> = of_each(&groupings, |i, of| {
         let g = &graphs()[i].1;
