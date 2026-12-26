@@ -3755,7 +3755,7 @@ const standsWithin = (k, b) => k !== b && codeOf(b).some(h => standsAt(k).includ
 // of one that is left it is that block, and of none it is none
 const leftBy = (b, others) => codeOf(b).filter(h => !others.some(o => h === o || standsWithin(h, o)));
 const leftOf = (b, others) => { const left = others.length ? leftBy(b, others) : null; return !left || left.length > 1 || left.length === codeOf(b).length ? [b] : left; };
-// those of the blocks `among` that stand in the block `b`, where that is a part, which is no more than the blocks it holds and stands in none
+// those of the blocks `among` that stand in the part `b`; none where `b` is no part, since that is itself whatever stands in it
 const blocksWithin = (b, among) => (CUT.parts[b] ? among.filter(o => !CUT.parts[o] && standsWithin(o, b)) : []);
 // What stands in a block, by the same rule, but for what stands in a block of `apart` that is asked for beside it; nothing where that
 // is the block's own code alone, and in a block that is none
