@@ -7,7 +7,7 @@ import fs from "node:fs";
 import {limited} from "./outlines_end.mjs";
 
 const [planJs, askedJson] = process.argv.slice(2);
-const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, plan, turned, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, intoSight, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
+const model = fs.readFileSync(planJs, "utf8") + "\nreturn {titleOf, takenOn, groupsSaid, putInFocus, keepOpenIn, plan, turned, V, CUT, REST, idStandsIn, outlinePlace, focusBlocks, focusNames, blocksNamed, letGo, outlineOf, drawnAs, addressed, viewSaid, openOutline, closeOutline, outlineOpen, lastOpened, rowsOf, frameStands, drawnIn, lineWidth, orderSaid, outlineSays, cardOf, restCard, openSaid, usedSaid, CARD, linesOf, outlineHome, codeOf, cardAt, standOn, standWithin, intoSight, READABLE, standsFor, linesAt, lineId, endsOf, inLine, askedAs, withinOutline, UNITS, blockAsked, viewData, drawnData, takeView, blockNames, blocksCalled, blockFrom, blockAround, byId, signed, signatureSaid, short, warns, takenSaid, groupsAway, groupsStand, saysUnder, standsAt};";
 const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, link: 6.6}[role] || 6);
 const faults = {};
 const say = (law, why) => (faults[law] ||= []).push(why);
@@ -547,12 +547,19 @@ function called({CUT, blockNames, blocksCalled, blockFrom, blockAround, askedAs,
       if (seen[w] <= room[w] ? seen[x] < room[x] - .01 || seen[x] + seen[w] > room[x] + room[w] + .01 : Math.abs(seen[x] - room[x]) > .01) say("stand", `the opened block stands at ${seen[x]} to ${seen[x] + seen[w]} in a window of ${room[x]} to ${room[x] + room[w]}`);
       if (drawn[w] >= room[w] ? drawn[x] > room[x] + .01 || drawn[x] + drawn[w] < room[x] + room[w] - .01 : !(drawn[x] >= room[x] - .01 && drawn[x] + drawn[w] <= room[x] + room[w] + .01)) say("stand", "the window looks past the picture");
     }
+    // a picture that stays where the reader has it, as after a step, moves no more than it takes for the window not to look past it, at one size
+    const has = {k: any(.2, 1.4), x: any(-3000, 1500), y: any(-3000, 900)}, stays = M.standWithin(room, whole, has), was = on(whole, has), is = on(whole, stays);
+    if (stays.k !== has.k) say("stand", `a picture at ${has.k} is drawn at ${stays.k} after a step`);
+    for (const [x, w] of [["x", "w"], ["y", "h"]]) {
+      const ends = [room[x], room[x] + room[w] - was[w]], past = Math.max(0, Math.min(...ends) - was[x], was[x] - Math.max(...ends));
+      if (Math.abs(Math.abs(is[x] - was[x]) - past) > .01 || is[x] < Math.min(...ends) - .01 || is[x] > Math.max(...ends) + .01) say("stand", `a picture at ${was[x]}, ${was[w]} wide, stands at ${is[x]} in a window of ${room[x]} to ${room[x] + room[w]}`);
+    }
     // a block that is pointed at stands in the window after the move, whole or from its start; one that stood whole in it is not moved, and
-    // no other moves further than it takes and the space it is given at the side it came in
+    // no other moves further than it takes and the space it is given at the side it came in, where there is some
     const there = {x: any(-900, 1900), y: any(-900, 1900), w: any(20, 1.2 * room.w), h: any(20, 1.2 * room.h)}, by = M.intoSight(room, there);
     for (const [x, w] of [["x", "w"], ["y", "h"]]) {
       const from = there[x] - room[x], to = room[x] + room[w] - there[x] - there[w], now = [from + by[x], to - by[x]], short = Math.max(0, -Math.min(from, to));
-      if (from >= 0 && to >= 0 ? by[x] !== 0 : there[w] > room[w] ? Math.abs(now[0]) > .01 : Math.min(...now) < -.01 || Math.abs(by[x]) > short + 14.01) say("sight", `a block at ${there[x]}, ${there[w]} wide, is moved ${by[x]} into a window of ${room[x]} to ${room[x] + room[w]}`);
+      if (from >= 0 && to >= 0 ? by[x] !== 0 : there[w] > room[w] ? Math.abs(now[0]) > .01 : Math.min(...now) < Math.min(1, (room[w] - there[w]) / 2) - .01 || Math.abs(by[x]) > short + 14.01) say("sight", `a block at ${there[x]}, ${there[w]} wide, is moved ${by[x]} into a window of ${room[x]} to ${room[x] + room[w]}`);
     }
   }
 }

@@ -162,6 +162,8 @@ main{container:picture / inline-size}
 #crumbs .group .where{color:var(--ink-2)}
 #crumbs .group button:disabled{cursor:default}
 #crumbs .group.none{border-color:var(--ink-3);color:var(--ink-3)}
+/* after a press on a name the row stands otherwise, and what came under the pointer is not pressed until that moves */
+#crumbs.held button{pointer-events:none}
 #crumbs .turns{display:inline-flex;gap:6px}
 #crumbs button.turn{font-family:var(--sans);font-size:13px;padding:2px 10px;background:var(--bg)}
 #crumbs button.turn:disabled{opacity:.45;cursor:default}
@@ -484,11 +486,11 @@ main.dragging,main.dragging #canvas{cursor:grabbing}
   </header>
   <main>
     <svg id="canvas"><g id="scene" class="scene"></g></svg>
+    <div id="chosen" role="group" aria-label="the blocks that are chosen" hidden></div>
     <div id="above">
       <div id="crumbs" aria-label="what this picture shows"></div>
       <div id="zoomctl"><button id="zout" type="button" title="zoom out">−</button><button id="fit" type="button">fit</button><button id="zone" type="button" title="actual size">1:1</button><button id="zin" type="button" title="zoom in">+</button><span id="linetoggle" role="group" aria-label="the shape of the lines"><button id="linesquare" type="button" title="lines with corners"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H11 V3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button><button id="lineround" type="button" title="lines with arcs; the route of a line stays the same"><svg viewBox="0 0 22 14" width="22" height="14" aria-hidden="true"><path d="M2,11 H6 C11,11 11,3 16,3 H20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="miter"/></svg></button></span><span id="densitytoggle" class="toggle" role="group" aria-label="how dense a route is drawn"><button id="densityfull" type="button" title="every value a box, every fact on each step">full</button><button id="densitycompact" type="button" title="a value passed on stands on its line, what every step of a frame shares is said once on the frame; top to bottom">compact</button></span><button id="codetoggle" type="button" title="show or hide the code panel">hide code</button></div>
     </div>
-    <div id="chosen" role="group" aria-label="the blocks that are chosen" hidden></div>
     <datalist id="blocknames"></datalist>
     <div id="fault" role="alert" hidden></div>
     <div id="readstate" role="status" hidden></div>
@@ -716,9 +718,10 @@ let userZoomed = false, felt = null;
 // how the reader stands on an outline: `"whole"` where they asked to see all of it, `"read"` where the page chose (`standOn`), and
 // nothing once they zoomed, moved the picture, or went to a box in it
 let onFit = null;
-// where the page last moved the picture to, as long as the reader has not moved it since; and where the picture stands
+// where the page last moved the picture to, as long as the reader has not moved it since; and how the page stands on the outline: where the
+// picture is, whether it is fitted and on what, and in what window
 let goesTo = null;
-const standsNow = () => goesTo || (({x, y, k}) => [x, y, k])(d3.zoomTransform(svg.node()));
+const standsNow = () => ({to: goesTo || (({x, y, k}) => [x, y, k])(d3.zoomTransform(svg.node())), onFit, at: OUTLINE?.at, room: [svg.node().clientWidth, svg.node().clientHeight]});
 zoom.on("zoom.user", ev => {
   if (!ev.sourceEvent || ev.sourceEvent === felt) return;
   felt = ev.sourceEvent;
@@ -974,11 +977,13 @@ if (D.open && byId.has(D.open)) { V.route = D.open; entrySel.value = D.open; }
 // a view may name a route the program does not have: a link kept after its function went, an id written by hand. The view
 // stays the one asked for, so there is no picture of it, and the bar says so (`crumbs`)
 const nowhere = () => !!V.route && !byId.has(V.route);
+// what the view is of, in the list of entry points
+const sayPlace = () => { entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : ""); };
 // the page in the view `o`, the address's, an agent's or the one it was in before a new reading
 function setView(o) {
   takeView(o);
   showTab(V.outline ? "outline" : "plaat");
-  entrySel.value = V.route || (V.kind ? "kind:" + V.kind : V.part ? "part:" + V.part : "");
+  sayPlace();
 }
 try { const v = addressed(location.hash, D.view); if (v) setView(v); } catch {}
 if (resume?.state) setView(resume.state);
@@ -1037,7 +1042,7 @@ function insideTags(grp, w, h, I, pad) {
   }
 }
 let prevPos = new Map(), prevParent = new Map(), plaatAnchor = resume?.at || null, plaatFit = resume?.onFit || true;
-// after a step: the box it was about, which is brought into sight where the picture kept by the anchor has it outside the window; or where the
+// after a step: the box it was about, which is brought into sight where the picture kept by the anchor has it outside the window; or how the
 // page stood when it led to this view before
 let plaatStep = null;
 // what the last render drew: each box by its id in the layout, and each line by its two ends
@@ -2194,20 +2199,23 @@ async function renderOutline(mine) {
   // the reader's place: of one who has not moved the picture what the window and the block turned last ask (`standOn`), and of one
   // who has the zoom they are at, with that block where it was
   const move = (t, glide) => { goesTo = [t.x, t.y, t.k]; if (glide && DUR) svg.transition().duration(DUR).call(zoom.transform, t); else svg.call(zoom.transform, t); };
+  const win = () => { const W = svg.node().clientWidth, H = svg.node().clientHeight, top = barHeight() + 14; return {x: 30, y: top, w: Math.max(80, W - 60), h: Math.max(80, H - top - footHeight() - 14)}; };
   const stand = glide => {
-    const W = svg.node().clientWidth, H = svg.node().clientHeight, top = barHeight() + 14, win = {x: 30, y: top, w: Math.max(80, W - 60), h: Math.max(80, H - top - footHeight() - 14)};
-    const at = onFit === "whole" ? null : pos.get(OUTLINE.at) || startsOn(O, pos, whole), {k, x, y} = standOn(win, whole, at);
+    const at = onFit === "whole" ? null : pos.get(OUTLINE.at) || startsOn(O, pos, whole), {k, x, y} = standOn(win(), whole, at);
     move(d3.zoomIdentity.translate(x, y).scale(k), glide);
   };
   const was = prevPos.get(plaatAnchor), is = pos.get(plaatAnchor), t = d3.zoomTransform(svg.node());
-  Object.assign(OUTLINE, {stand, at: O.frames.size > 1 ? plaatStep?.shown ?? plaatAnchor : null});
-  if (plaatFit || !prevPos.size) { onFit = plaatFit === "whole" ? plaatFit : "read"; stand(!!was); }
-  else if (plaatStep?.stands) { const [x, y, k] = plaatStep.stands; move(d3.zoomIdentity.translate(x, y).scale(k), true); }
-  else {
-    const kept = was && is ? {x: t.x + t.k * (was.x - is.x), y: t.y + t.k * (was.y - is.y)} : t, q = pos.get(plaatStep?.shown);
-    const by = q ? intoSight(freeWindow(), {x: kept.x + t.k * q.x, y: kept.y + t.k * q.y, w: t.k * q.w, h: t.k * q.h}) : {x: 0, y: 0};
-    if (is || q) move(d3.zoomIdentity.translate(kept.x + by.x, kept.y + by.y).scale(t.k), true);
+  Object.assign(OUTLINE, {stand, at: O.frames.size > 1 ? plaatAnchor : null});
+  const kept = was && is ? {x: t.x + t.k * (was.x - is.x), y: t.y + t.k * (was.y - is.y), k: t.k} : null;
+  if (plaatStep?.stands) { const {to: [x, y, k], at} = plaatStep.stands; ({onFit} = plaatStep.stands); OUTLINE.at = at; move(d3.zoomIdentity.translate(x, y).scale(k), true); }
+  // a step never fits the picture anew: the zoom stays, the block it was about is in sight, and no window looks past the picture
+  else if (plaatStep) {
+    const stays = kept || t, q = pos.get(plaatStep.shown), by = q ? intoSight(freeWindow(), {x: stays.x + t.k * q.x, y: stays.y + t.k * q.y, w: t.k * q.w, h: t.k * q.h}) : {x: 0, y: 0};
+    const {x, y, k} = standWithin(win(), whole, {x: stays.x + by.x, y: stays.y + by.y, k: t.k});
+    onFit = null; move(d3.zoomIdentity.translate(x, y).scale(k), true);
   }
+  else if (plaatFit || !prevPos.size) { onFit = plaatFit === "whole" ? plaatFit : "read"; stand(!!was); }
+  else if (kept) move(d3.zoomIdentity.translate(kept.x, kept.y).scale(kept.k), true);
   prevPos = pos; prevParent = parentOf; plaatAnchor = null; plaatFit = false; plaatStep = null;
   oneStop();
   PICTURE = {boxes: nodeEls, lines: edgeEls};
@@ -2245,7 +2253,7 @@ const oneStop = m => { const marks = picks(); for (const p of marks) p.setAttrib
 // the mark of the block `id` gets the focus, for who goes on by the keys
 const toPick = id => { const m = scene.node().querySelector(`[data-block="${CSS.escape(id)}"] > .pick`); if (m) { oneStop(m); m.focus(); } };
 // A field for a name, in `at`: `taken` takes what stands in it, and gives what is left to do or, where it is not taken, nothing, and the field
-// stays. It is taken by Enter and by going on elsewhere, and given up (`dropped`) with Esc
+// stays, with the focus. It is taken by Enter and by going on elsewhere, and given up (`dropped`) with Esc
 function asksName(at, field, taken, dropped) {
   let pressed = false;
   // a press beside the field takes the name before what is pressed has its click, and draws it after, so that what is pressed stays where it is
@@ -2254,7 +2262,7 @@ function asksName(at, field, taken, dropped) {
     if (at.contains(ev.target)) return;
     const rest = taken();
     pressed = true;
-    addEventListener("pointerup", () => setTimeout(() => { pressed = false; rest?.(); }), {once: true, signal: controller.signal});
+    addEventListener("pointerup", () => setTimeout(() => { pressed = false; if (rest) rest(); else if (at.isConnected) field.focus(); }), {once: true, signal: controller.signal});
   };
   addEventListener("pointerdown", press, {capture: true, signal: controller.signal});
   // left by a key; not while another window has the keys, nor where the picture was drawn anew without it
@@ -2302,18 +2310,21 @@ function showChosen() {
   const on = view === "outline" && chosen.size > 0, ids = [...chosen];
   scene.node().classList.toggle("choosing", on);
   scene.node().querySelectorAll("[data-block]").forEach(x => { x.classList.toggle("chosen", chosen.has(x.dataset.block)); x.querySelector(":scope > .pick")?.setAttribute("aria-checked", chosen.has(x.dataset.block)); });
+  // who goes by the keys goes on in the bar where they were, and in the picture when it closes
+  const keyed = [...chosenEl.children].findIndex(b => b.matches(":focus-visible"));
   chosenEl.hidden = !on;
   chosenEl.replaceChildren();
-  if (!on) return;
+  if (!on) { if (keyed >= 0) scene.node().querySelector('.pick[tabindex="0"]')?.focus(); return; }
   const button = (cls, text, title, act) => { const b = chosenEl.appendChild(html("button", cls, text)); b.type = "button"; b.title = title; b.onclick = act; return b; };
   for (const [id, name] of namedApart(ids)) button("who", `${name} ✕`, "let go of it", () => choose(id));
   oneMore(chosenEl, "type the name of a package, a module, a class or a function", id => chosen.add(id), showChosen);
   // beside others a module's own code is the module (`blockFrom`)
   const row = new Set(ids.map(blockFrom)), go = button("go", "beside one another", row.size < 2 ? "choose one more" : "these blocks as columns, with the rest of the program around them", () => besides([...row]));
   go.disabled = row.size < 2;
-  for (const {say, title, step, names} of groupOffers(ids)) button("go", say, title, () => { const keyed = byKey(); chosen.clear(); if (names) nameField(step.to, keyed, takeStep(step)); else takeStep(step).then(() => keyed && toPick(step.now[0])); });
+  for (const {say, title, step, names} of groupOffers(ids)) button("go", say, title, () => { const keyed = byKey(); chosen.clear(); if (names) nameField(step.to, keyed, takeStep(step)); else takeStep(step).then(() => keyed && toPick(step.now[0])); }).disabled = !!step.why;
   if (ids.length === 1 && isGroup(ids[0])) button("go", "rename", "another name for this group", () => { const keyed = byKey(); chooseNone(); nameField(ids[0], keyed); });
   button("none", "none", "let go of them all (Esc)", chooseNone);
+  if (keyed >= 0) chosenEl.children[Math.min(keyed, chosenEl.children.length - 1)].focus();
 }
 // whether what is pressed is pressed by a key
 const byKey = () => !!document.activeElement?.matches("button:focus-visible");
@@ -2326,30 +2337,30 @@ listen(document, "keydown", ev => { if (ev.key === "Escape" && view === "outline
 // ---------- a reader's steps on the groups of the outline ----------
 // Draws the step `step` (`plan.js`), which `change` makes and gives as it is kept: what is changed at once, and what draws it then. What the
 // block it is about stands in now stays where it was, where the picture had that, and else the block itself does; and the block is brought
-// into sight. One that is taken back stands where the page stood before it, as long as the reader has not moved the picture since. What the
+// into sight. For one that is taken back the page stands as it did before it, as long as the reader has not moved the picture since. What the
 // picture does not show of the step is said in the row of the groups
 function changes(step, change) {
-  const place = () => JSON.stringify([V.part, [...V.focus], V.beside]), at = place(), as = id => (id === step.called?.[0] ? step.called[1] : id);
-  const from = boxOwn(OUTLINE, step.now[0]) ?? boxShowing(OUTLINE, step.was), stood = onFit ? null : standsNow(), mark = document.activeElement?.closest(".pick")?.parentNode.dataset.block;
-  const kept = change(), O = outlineOf(), to = boxShowing(O, step.now), around = (O.blocks.get(to) || O.frames.get(to))?.parent;
+  const as = id => (id === step.called?.[0] ? step.called[1] : id);
+  const from = boxOwn(OUTLINE, step.now[0]) ?? boxShowing(OUTLINE, step.was), stood = standsNow(), mark = document.activeElement?.closest(".pick")?.parentNode.dataset.block;
+  const kept = change(), O = outlineOf(), to = boxShowing(O, step.now) ?? boxShowing(O, step.moved), around = (O.blocks.get(to) || O.frames.get(to))?.parent;
   if (from && to && prevPos.has(from) && !prevPos.has(to)) prevPos.set(to, prevPos.get(from));
   for (const marks of [chosen, pinned]) { const ids = [...marks].map(as); marks.clear(); for (const id of ids) marks.add(id); }
-  selected = as(selected);
+  selected = as(selected); sayPlace();
   showChosen(); hideAsks();
-  plaatAnchor = prevPos.has(around) ? around : to; plaatFit = at !== place() || (onFit && "read");
-  plaatStep = {shown: to, stands: stood && kept.stood && sameSaid(kept.stood[0], stood) ? kept.stood[1] : null};
+  plaatAnchor = prevPos.has(around) ? around : to; plaatFit = false;
+  plaatStep = {shown: to, stands: kept.stood && sameSaid(kept.stood[0], stood) ? kept.stood[1] : null};
   return async () => {
     await render();
-    kept.stood = [stood, onFit ? null : standsNow()];
+    kept.stood = [stood, standsNow()];
     if (mark) toPick([as(mark), ...step.now].find(id => boxOwn(OUTLINE, id)) ?? "");
     if (OUTLINE.blocks.has(selected)) selectBlock(OUTLINE.blocks.get(selected));
-    sayDone(stepSaid(OUTLINE, step));
+    sayDone(stepSaid(OUTLINE, kept));
   };
 }
 const taking = step => changes(step, () => keepStep(() => followStep(step), step));
 const takeStep = step => taking(step)();
 // takes back the last step, or takes the last that was taken back again
-const undo = again => { const step = OUTLINE && turnStep(...(again ? ["undone", "taken"] : ["taken", "undone"])); return step && changes(step, () => { setView(viewWith(viewData(), step)); return step; })(); };
+const undo = again => { const step = OUTLINE && turnStep(...(again ? ["undone", "taken"] : ["taken", "undone"])); return step && changes(step, () => { takeTurn(step, setView); return step; })(); };
 listen(document, "keydown", ev => {
   if (view !== "outline" || !(ev.metaKey || ev.ctrlKey) || ev.altKey || ev.key.toLowerCase() !== "z" || ev.target.closest?.("input, textarea, [contenteditable]")) return;
   ev.preventDefault();
@@ -2366,19 +2377,19 @@ function nameField(id, keyed = false, drawn = null) {
   const main = document.querySelector("main"), at = html("span", "byname naming" + (drawn ? " waiting" : "")), field = at.appendChild(html("input")), says = at.appendChild(html("span", "says"));
   field.value = groupName(id); field.setAttribute("aria-label", "the name of the group"); field.autocomplete = "off"; says.setAttribute("role", "status");
   const close = () => at.remove(), back = id => { if (keyed) toPick(id); };
+  const tell = () => { const {why} = calledNow(id, field.value); says.textContent = why || ""; };
   const taken = () => {
     const name = onALine(field.value);
     if (!name || name === groupName(id)) return () => { close(); back(id); };
     const step = calledNow(id, name);
-    says.textContent = step.why || "";
-    if (step.why) return null;
+    if (step.why) return tell();
     const draws = taking(step);
     return () => { close(); draws().then(() => back(step.now[0])); };
   };
-  // on the title, wherever the picture moves to, as far as the window reaches
+  // on the title, wherever the picture moves to, as far as the window reaches; and gone with the outline and with the group
   const follow = () => {
     if (!at.isConnected) return;
-    if (!GROUPS.holds.has(id)) return close();
+    if (view !== "outline" || !GROUPS.holds.has(id)) return close();
     const key = CSS.escape(id), title = scene.node().querySelector(`[data-id="${key}"] .title, [data-id="${key}"] .ftitle`) || document.querySelector(`#crumbs [data-block="${key}"]`), r = title?.getBoundingClientRect(), on = main.getBoundingClientRect();
     if (r) {
       at.style.left = Math.max(8, Math.min(r.left - on.left - 10, on.width - at.offsetWidth - 8)) + "px";
@@ -2389,6 +2400,8 @@ function nameField(id, keyed = false, drawn = null) {
   main.appendChild(at);
   asksName(at, field, taken, () => { close(); back(id); });
   field.oninput = () => { says.textContent = ""; };
+  // the name may be free by what was done elsewhere
+  field.onfocus = () => { if (says.textContent) tell(); };
   field.focus(); field.select();
   drawn?.then(() => at.classList.remove("waiting"));
   follow();
@@ -2430,11 +2443,12 @@ const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .
       grip.on = on;
       document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
       grip.step = on === undefined ? null : on === null ? droppedOutside(grip.ids, OUTLINE) : droppedOn(grip.ids, on);
-      if (grip.step?.why) grip.step = null;
-      if (grip.step) for (const x of on ? document.querySelectorAll(`[data-block="${CSS.escape(on)}"]`) : [canvas]) x.classList.add("drop");
+      // of groups that are refused it says why nothing takes the block
+      if (grip.step?.why) grip.step = GROUPS.refused && on ? {why: notDrawn(GROUPS.refused)} : null;
+      if (grip.step && !grip.step.why) for (const x of on ? document.querySelectorAll(`[data-block="${CSS.escape(on)}"]`) : [canvas]) x.classList.add("drop");
     }
     if (!grip.step) return hideAsks();
-    showCard(html("div", "f does", dropSaid(grip.ids, on, grip.step, on && (OUTLINE.cards.get(boxOwn(OUTLINE, on))?.title ?? lastName(on)))), {left: x + rect.left + 14, bottom: y + rect.top - 52}, {below: true});
+    showCard(html("div", "f does", grip.step.why ?? dropSaid(on, grip.step)), {left: x + rect.left + 14, bottom: y + rect.top - 52}, {below: true});
   };
   listen(canvas, "pointerdown", ev => {
     end();
@@ -2451,7 +2465,7 @@ const gripAt = target => (view === "outline" && !target.closest(".pick, .note, .
   });
   // a press that moved is no click, wherever it ends and whatever came of it
   const noClick = () => { const stop = ev => { ev.stopPropagation(); ev.preventDefault(); }; window.addEventListener("click", stop, true); setTimeout(() => window.removeEventListener("click", stop, true)); };
-  listen(window, "pointerup", () => { if (!grip) return; const {copy, step, id} = grip; if (copy || grip.ended) noClick(); end(); if (!step) return; if (chosen.has(id)) chosen.clear(); takeStep(step); });
+  listen(window, "pointerup", () => { if (!grip) return; const {copy, step, id} = grip; if (copy || grip.ended) noClick(); end(); if (!step || step.why) return; if (chosen.has(id)) chosen.clear(); takeStep(step); });
   listen(window, "pointercancel", end);
   dropGrip = end;
   listen(window, "blur", end);
@@ -2643,9 +2657,13 @@ function selectLine(id) {
 // is the quotient: what is folded, each fold a switch, and how much is opened, with the list of it on request.
 let crumbsOpened = false;
 let refusal = null;  // why the groups of an agent's look are not drawn, and the look, as long as the page stays on the picture it had
+const holdRow = ({clientX: x, clientY: y}) => {
+  const {classList} = document.getElementById("crumbs"), moved = ev => { if (Math.hypot(ev.clientX - x, ev.clientY - y) > 3) { classList.remove("held"); removeEventListener("pointermove", moved); } };
+  classList.add("held"); addEventListener("pointermove", moved, {signal: controller.signal});
+};
 function crumbs() {
-  // a button of a step that has the focus keeps it
-  const C = document.getElementById("crumbs"), kept = document.activeElement?.closest("#crumbs button.turn")?.textContent; C.innerHTML = "";
+  // a button of a step that has the focus keeps it, and the ✕ of a group leaves it to the way back
+  const C = document.getElementById("crumbs"), kept = document.activeElement?.closest("#crumbs button.turn, #crumbs button.apart")?.textContent; C.innerHTML = "";
   C.style.display = isPicture() ? "" : "none";
   if (!isPicture()) return;
   const outlined = view === "outline";
@@ -2752,11 +2770,12 @@ function crumbs() {
   if (!groups.length && !turns.some(([, left]) => left.length)) return;
   lbl("your groups");
   for (const {id, name, at, why} of groups) {
-    const g = folds.appendChild(html("span", "group" + (why === "there" || why === "test" ? " away" : why === "empty" || why === "refused" ? " none" : ""))), b = g.appendChild(html("button", null, name)), x = g.appendChild(html("button", "apart", "✕")), where = inSaid(at, lastBlock);
+    const g = folds.appendChild(html("span", "group" + (why === "there" || why === "test" ? " away" : why === "empty" || why === "refused" ? " none" : ""))), b = g.appendChild(html("button", null, name)), x = g.appendChild(html("button", "apart", "✕")), where = inSaid(at, up => cutTo(saidName(up), CARD.max, t => textSize("title", t)));
     g.dataset.block = id;
-    if (why === "there" || why === "test") b.append(" ", html("span", "where", where));
+    // where it stands is said wherever the reader is, so that the ✕ stays where it was when they go there; but for what all of the program stands in
+    if (at && where !== "at the top" && !CUT.top.every(id => wayUp(id).slice(1).includes(at))) b.append(" ", html("span", "where", where));
     b.title = {empty: `nothing is left of the group ${name}`, refused: `the group ${name} is not drawn`, opened: `what is in the group ${name} is drawn here`, there: `the group ${name} stands ${where}: go there`, test: `the group ${name} stands ${where} and holds test code alone: go there, with the test code`}[why] || `find the group ${name} in the picture`;
-    if (["empty", "refused", "opened"].includes(why)) b.disabled = true; else b.onclick = () => point(id);
+    if (["empty", "refused", "opened"].includes(why)) b.disabled = true; else b.onclick = ev => { if (ev.pointerType === "mouse") holdRow(ev); point(id); };
     x.title = `take ${name} apart: what it holds stands where it would without it`; x.setAttribute("aria-label", x.title); x.onclick = () => takeStep(takenApart(id));
   }
   const both = folds.appendChild(html("span", "turns"));
@@ -3015,8 +3034,20 @@ for (const n of OWN) if (n.kind !== "external" && n.kind !== "method" && n.kind 
 const SETTLED = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 900;
 // what of the canvas is free of the page's bars
 const freeWindow = () => { const top = barHeight(); return {x: 0, y: top, w: svg.node().clientWidth, h: svg.node().clientHeight - top - footHeight()}; };
-// the box drawn as `id` brought into sight by the least move: one that stands whole in the window stays where it is, and the picture with it
+// the picture moved so that the box drawn as `id` stands in the middle
+function centre(id) {
+  const target = scene.node().querySelector(`[data-id="${CSS.escape(id)}"]`);
+  if (!target) return;
+  const bb = target.getBBox(), m = target.getCTM(), W = svg.node().clientWidth, H = svg.node().clientHeight, t = d3.zoomTransform(svg.node());
+  const pt = svg.node().createSVGPoint(); pt.x = bb.x + bb.width / 2; pt.y = bb.y + bb.height / 2;
+  const p = pt.matrixTransform(m);
+  onFit = null;
+  svg.transition().duration(350).call(zoom.translateBy, (W / 2 - p.x) / t.k, (H / 2 - p.y) / t.k);
+}
+// a block of the outline, drawn as `id`, brought into sight by the least move: one that stands whole in the window stays where it is, and the
+// picture with it. In another picture the box comes to stand in the middle
 function bring(id) {
+  if (view !== "outline") return centre(id);
   const target = scene.node().querySelector(`[data-id="${CSS.escape(id)}"]`);
   if (!target) return;
   const canvas = svg.node().getBoundingClientRect(), r = (target.querySelector(":scope > rect.bg") || target).getBoundingClientRect();
@@ -3440,11 +3471,13 @@ async function goTo(look) {
   const {view: to, at} = "view" in look || "at" in look ? look : {view: look, at: null}, why = to && placed(to.groups).refused;
   if (why) { refusal = {why: `The groups an agent brought are not drawn. ${why}`, look}; return crumbs(); }
   // one that changes the groups, or has none, is a step as any other
-  if (to) { keepStep(() => setView(to)); plaatFit = true; back = null; }
+  const stood = view === "outline" && standsNow(), kept = to && keepStep(() => setView(to));
+  if (to) { plaatFit = true; back = null; }
   if (to || !isPicture()) {
     if (!isPicture()) showTab(V.outline ? "outline" : "plaat");
     await render();
   }
+  if (kept && view === "outline") { if (stood) kept.stood = [stood, standsNow()]; sayDone(stepSaid(OUTLINE, kept)); }
   if (at) point(at);
 }
 if (D.served) {

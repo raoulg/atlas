@@ -652,7 +652,7 @@ fn a_folder_that_holds_the_whole_is_the_whole() {
 /// is not opened keeps its place in the order of its layer. Asked by the layout engine the page has, of every program, for the
 /// program and each of its folders, with each block opened, with one more in it and with one beside it. It is asked as the page asks
 /// it, which lays out one graph at a time and keeps each layout for the next time its graph comes: so an address opens on the
-/// picture a person comes to by opening the blocks.
+/// picture a person comes to by opening the blocks. A picture has a size, also where a group elsewhere has every block of it.
 #[test]
 fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     // of one program in four with groups too, another four for another seed
@@ -671,6 +671,7 @@ fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
     assert!(answer["beside"].as_u64() > Some(200), "{} sets of blocks beside one another", answer["beside"]);
     assert!(answer["outside"].as_u64() > Some(100), "{} blocks with a group in them", answer["outside"]);
+    assert!(answer["emptied"].as_u64() > Some(20), "{} places a group elsewhere has all of", answer["emptied"]);
 }
 
 /// What `outlines_held.mjs` found broken of the laws `laws` in the outlines of every program, for the program and each of its

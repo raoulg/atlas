@@ -17,7 +17,7 @@ const size = (role, text) => text.length * ({title: 9, name: 7.2, chip: 6.6, lin
 const WIDE = {w: 1380, h: 620}, NARROW = {w: 580, h: 540};
 
 const faults = [];
-let laid = 0, opened = 0, beside = 0, outside = 0;
+let laid = 0, opened = 0, beside = 0, outside = 0, emptied = 0;
 const opening = ids => ({parts: ids.filter(id => id.startsWith("part:")).map(id => id.slice(5)), units: ids.filter(id => !id.startsWith("part:"))});
 const programs = JSON.parse(fs.readFileSync(askedJson, "utf8"));
 const laysOut = async ({name, data, views}) => {
@@ -41,6 +41,7 @@ const laysOut = async ({name, data, views}) => {
     laid++;
     const P = await M.outlineLaid(size, lay, room), said = `${name} ${JSON.stringify({part: view.part, focus: view.focus, beside: view.beside, groups: view.groups})} open ${open.join(", ") || "none"} in ${room.w} by ${room.h}${many === glance ? "" : ` with ${many} at a glance`}`;
     faults.push(...[...broken(P, M.CARD, many), ...(P.O.place.beside ? inColumns(P, M) : [])].map(why => `${said}: ${why}`));
+    if (![P.w, P.h, ...[...P.pos.values()].flatMap(q => [q.x, q.y, q.w, q.h])].every(Number.isFinite)) faults.push(`${said}: it is ${P.w} by ${P.h}, with ${[...P.pos].map(([k, q]) => `${k} ${q.w} by ${q.h}`)}`);
     return {...P, said};
   };
   // what is not opened keeps its row and its place in it, in every frame there was
@@ -98,6 +99,12 @@ const laysOut = async ({name, data, views}) => {
       const P = await draw({...view, groups: [{name: "Runs", holds: [one, other]}]}, []), of = Q => JSON.stringify([[...Q.pos], [...Q.runs], [...Q.cards]]);
       outside++;
       if (of(P) !== of(closed)) faults.push(`${P.said}: with a group in ${b.id} the picture around it is another`);
+    }
+    // a place of which a group elsewhere has all is a picture without blocks, and has a size
+    const all = b => (M.CUT.inside[b.id] || []).filter(k => k !== b.id), full = view.groups ? null : wide.find(b => all(b).length), away = full && [...closed.O.blocks.values()].find(b => b.id && b !== full && !b.rest && !b.id.startsWith(full.id));
+    if (away) {
+      const P = await draw({focus: [full.id], groups: [{name: "Runs", holds: [...all(full), away.id]}]}, []);
+      emptied += [...P.O.blocks.values()].every(b => b.rest);
     }
     M.takeView({outline: true, part: view.part, focus: view.focus});
     await draw(view, [], NARROW);
@@ -254,4 +261,4 @@ function broken({O, pos, runs, cards, links, stands, w}, CARD, glance) {
   }
   return [...new Set(out)];
 }
-process.stdout.write(JSON.stringify({laid, opened, beside, outside, faults}));
+process.stdout.write(JSON.stringify({laid, opened, beside, outside, emptied, faults}));
