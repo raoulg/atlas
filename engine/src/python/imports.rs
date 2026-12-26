@@ -135,23 +135,26 @@ fn has_each(takes: &[&Import], named: &dyn Fn(&Import) -> Option<Named>, gives: 
     })
 }
 
-/// The names the statements `body` of a module may give; none where that may be any: with a star import, a `__getattr__` or
-/// `globals()`.
+/// The names the statements `body` of a module define, assign or import at its own level; none where it may have any: with a star
+/// import, a `__getattr__` or `globals()`.
 pub(crate) fn gives(body: &[ast::Stmt]) -> Option<HashSet<String>> {
     #[derive(Default)]
     struct Gives(HashSet<String>);
     impl<'a> Visitor<'a> for Gives {
         fn visit_stmt(&mut self, stmt: &'a ast::Stmt) {
-            if let ast::Stmt::FunctionDef(ast::StmtFunctionDef { name, .. }) | ast::Stmt::ClassDef(ast::StmtClassDef { name, .. }) = stmt {
-                self.0.insert(name.to_string());
+            match stmt {
+                // what stands in it is not the module's
+                ast::Stmt::FunctionDef(ast::StmtFunctionDef { name, .. }) | ast::Stmt::ClassDef(ast::StmtClassDef { name, .. }) => {
+                    self.0.insert(name.to_string());
+                }
+                _ => visitor::walk_stmt(self, stmt),
             }
-            visitor::walk_stmt(self, stmt);
         }
         fn visit_alias(&mut self, a: &'a ast::Alias) {
             self.0.extend(a.asname.as_ref().unwrap_or(&a.name).split('.').next().map(str::to_string));
         }
         fn visit_expr(&mut self, e: &'a ast::Expr) {
-            self.0.extend(e.as_name_expr().map(|n| n.id.to_string()));
+            self.0.extend(e.as_name_expr().filter(|n| n.ctx.is_store() || n.id == "globals").map(|n| n.id.to_string()));
             visitor::walk_expr(self, e);
         }
     }
@@ -826,7 +829,8 @@ mod tests {
         }
     }
 
-    /// A module gives the names its code binds, by whatever statement; of one that may bind any, no name is said to be missing.
+    /// A module gives the names its code binds at its own level, by whatever statement; of one that may bind any, no name is said to
+    /// be missing.
     #[test]
     fn a_module_gives_the_names_its_code_binds() {
         let of = |code: &str| gives(ruff_python_parser::parse_module(code).expect("the code parses").suite());
@@ -844,10 +848,23 @@ mod tests {
             "from part import load",
             "from part import name as load",
             "try:\n    import x\nexcept ImportError:\n    load = None",
+            "if name:\n    def load(): ...",
         ] {
             assert!(of(code).is_some_and(|names| names.contains("load")), "{code}");
         }
-        for code in ["", "'load'", "# load", "from load import name", "import part.load", "import load as name", "name.load = 1"] {
+        for code in [
+            "",
+            "'load'",
+            "# load",
+            "from load import name",
+            "import part.load",
+            "import load as name",
+            "name.load = 1",
+            "print(load)",
+            "def name(load): ...",
+            "def name():\n    load = 1",
+            "class name:\n    load = 1",
+        ] {
             assert!(of(code).is_some_and(|names| !names.contains("load")), "{code}");
         }
         for code in ["from part import *", "def __getattr__(name): ...", "globals()['load'] = 1", "globals().update(load=1)"] {

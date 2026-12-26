@@ -1958,8 +1958,8 @@ run, but it says a good deal of it.
      `from shop import a`, the module of `import shop.cart`, and `b` of `shop.b` where `shop` is imported whole, also as another
      name. Python stops at the first that is not there, so where one is missing another is meant, a library that may not be
      installed: a `transformers` in an added folder is not what `transformers.GPT2Model` is of, unless it has one. What every
-     module has (`__file__`, `__name__`) says nothing of which it is. A module has a name where its code defines or
-     imports it, or a module below it is called so, and it may have any with a star import, a `__getattr__` or
+     module has (`__file__`, `__name__`) says nothing of which it is. A module has a name where its code defines, assigns or
+     imports it at its own level, or a module below it is called so, and it may have any with a star import, a `__getattr__` or
      `globals()`. A module that itself imports the name it would answer to (`numpy.py` with `import numpy`) means another by it,
      and is not what is meant either.
    - *Two files, no answer.* A program has one package by a name, so all that a file asks for by one first name is asked of one
