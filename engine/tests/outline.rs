@@ -486,6 +486,360 @@ fn an_import_that_only_hands_on_is_no_use() {
     }
 }
 
+// ---------- what a body reads ----------
+
+/// Definitions that use what the module `base` writes, in one language, each beside what it uses: `~` stands before each name of
+/// `base`, for how the module that holds the definition writes it.
+struct Reads {
+    language: &'static str,
+    /// What `base` writes: a constant, an alias, a function, two classes and an enum, each read as a value somewhere below.
+    base: &'static str,
+    /// The definitions of a function `f`, which read a name in a way of the language, or do more with it than read it.
+    forms: &'static [(&'static str, &'static [&'static str])],
+    /// Those that hide a name of `base` by one of their own, which they read.
+    hidden: &'static [&'static str],
+    /// The definitions in which a constant `~LIMIT` may as well be the function that gives it, `~limit()`: several of a module, and code
+    /// of the module's own.
+    constant: &'static [&'static str],
+}
+
+const READS: [Reads; 3] = [
+    Reads {
+        language: "python",
+        base: "from enum import Enum\n\nLIMIT = 3\nMoney = int\n\n\nclass Bad(Exception):\n    pass\n\n\nclass Shape:\n    side: int = 1\n\n    @classmethod\n    def of(cls, side: int) -> \"Shape\":\n        return cls()\n\n\nclass Role(Enum):\n    ADMIN = 1\n\n\ndef key(x: int) -> int:\n    return -x\n\n\ndef traced(f):\n    return f\n\n\ndef named(x: int):\n    return traced\n",
+        forms: &[
+            ("def f(x: int) -> bool:\n    return x > ~LIMIT\n", &["LIMIT"]),
+            ("def f(x: int) -> str:\n    return f\"{x} of {~LIMIT}\"\n", &["LIMIT"]),
+            ("def f(x: int = ~LIMIT) -> int:\n    return x\n", &["LIMIT"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return [x for x in xs if x < ~LIMIT]\n", &["LIMIT"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=lambda x: x % ~LIMIT)\n", &["LIMIT"]),
+            ("def f(x: int) -> int:\n    def more() -> int:\n        return x + ~LIMIT\n\n    return more()\n", &["LIMIT"]),
+            ("def f(x: int) -> int:\n    limit = ~LIMIT\n    limit += ~LIMIT\n    return limit\n", &["LIMIT"]),
+            ("def f(x: ~Money) -> int:\n    return x\n", &["Money"]),
+            ("def f(x: int) -> \"list[~Money]\":\n    return [x]\n", &["Money"]),
+            ("def f(x: dict[~Shape, int]) -> int:\n    return len(x)\n", &["Shape"]),
+            ("def f(x: int) -> int:\n    y: ~Money = x\n    return y\n", &["Money"]),
+            ("def f(x: int) -> int:\n    try:\n        return x\n    except ~Bad as why:\n        return len(str(why))\n", &["Bad"]),
+            ("def f(x: object) -> bool:\n    return isinstance(x, ~Shape)\n", &["Shape"]),
+            ("def f(x: object) -> bool:\n    match x:\n        case ~Shape(side=1):\n            return True\n    return False\n", &["Shape"]),
+            ("def f(x: ~Shape) -> bool:\n    return isinstance(x, ~Shape)\n", &["Shape"]),
+            ("def f(x: int) -> bool:\n    return x == ~Role.ADMIN\n", &["Role"]),
+            ("def f(x: object) -> bool:\n    match x:\n        case ~Role.ADMIN:\n            return True\n    return False\n", &["Role"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=~key)\n", &["key"]),
+            ("def f(x: int) -> object:\n    return {\"by\": ~key}\n", &["key"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=~key) + [~key(1)]\n", &["key"]),
+            ("def f(x: int) -> object:\n    return [~Shape(), ~Shape, isinstance(x, ~Shape)]\n", &["Shape"]),
+            ("@~traced\ndef f(x: int) -> int:\n    return x\n", &["traced"]),
+            ("@~named(~LIMIT)\ndef f(x: int) -> int:\n    return x\n", &["LIMIT", "named"]),
+            ("class f:\n    top = ~LIMIT\n", &["LIMIT"]),
+            ("class f(~Shape):\n    def more(self) -> int:\n        return ~LIMIT\n", &["LIMIT", "Shape"]),
+        ],
+        hidden: &[
+            "def f(LIMIT: int) -> int:\n    return LIMIT\n",
+            "def f(x: int) -> int:\n    LIMIT = x\n    return LIMIT\n",
+            "def f(xs: list[int]) -> int:\n    for LIMIT in xs:\n        return LIMIT\n    return 0\n",
+            "def f(xs: list[int]) -> list[int]:\n    return [LIMIT for LIMIT in xs]\n",
+            "def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=lambda LIMIT: -LIMIT)\n",
+            "def f(LIMIT: int) -> object:\n    return lambda x: x + LIMIT\n",
+            "def f(LIMIT: int) -> int:\n    def more() -> int:\n        return LIMIT\n\n    return more()\n",
+            "def f(x: str) -> str:\n    with open(x) as LIMIT:\n        return LIMIT.read()\n",
+            "def f(x: int) -> str:\n    try:\n        return str(x)\n    except ValueError as LIMIT:\n        return str(LIMIT)\n",
+            "def f(x: int) -> int:\n    if (LIMIT := x) > 1:\n        return LIMIT\n    return 0\n",
+            "def f(x: object) -> object:\n    match x:\n        case [LIMIT]:\n            return LIMIT\n    return x\n",
+            "def f(x: int) -> int:\n    def key(y: int) -> int:\n        return y\n\n    return max([x], key=key)\n",
+            "def f(x: object) -> object:\n    return dict(LIMIT=x.LIMIT)\n",
+        ],
+        constant: &[
+            "def f(x: int) -> bool:\n    return x > ~LIMIT\n\n\ndef g(x: int) -> str:\n    return f\"{x + ~LIMIT} of {~LIMIT}\"\n",
+            "class Line:\n    def many(self, x: int) -> bool:\n        return x > ~LIMIT\n\n    def few(self, x: int) -> bool:\n        return x < ~LIMIT\n",
+            "TOP = ~LIMIT + 1\n\n\ndef f(x: int) -> int:\n    return x * ~LIMIT\n",
+        ],
+    },
+    Reads {
+        language: "rust",
+        base: "pub const LIMIT: i32 = 3;\npub static SAID: &str = \"in\";\npub type Money = i32;\n\npub trait Told {\n    fn told(&self) -> i32 {\n        1\n    }\n}\n\npub struct Shape {\n    pub side: i32,\n}\n\npub enum Role {\n    Admin,\n    Guest,\n}\n\npub fn key(x: i32) -> i32 {\n    -x\n}\n",
+        forms: &[
+            ("pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) -> String {\n    format!(\"{} of {}\", x, ~LIMIT)\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) {\n    assert!(x < ~LIMIT);\n}\n", &["LIMIT"]),
+            ("pub fn f() -> String {\n    ~SAID.to_string()\n}\n", &["SAID"]),
+            ("pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().filter(|x| *x < ~LIMIT).collect()\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) -> bool {\n    match x {\n        ~LIMIT => true,\n        _ => false,\n    }\n}\n", &["LIMIT"]),
+            ("pub fn f(x: [i32; ~LIMIT as usize]) -> usize {\n    x.len()\n}\n", &["LIMIT"]),
+            ("pub fn f(x: ~Money) -> i32 {\n    x\n}\n", &["Money"]),
+            ("pub fn f(x: Vec<(~Money, i32)>) -> usize {\n    x.len()\n}\n", &["Money"]),
+            ("pub fn f(x: i32) -> i32 {\n    let y: ~Money = x;\n    y\n}\n", &["Money"]),
+            ("pub fn f<T: ~Told>(x: T) -> i32 {\n    1\n}\n", &["Told"]),
+            ("pub fn f(x: i32) -> Result<i32, ~Shape> {\n    Ok(x)\n}\n", &["Shape"]),
+            ("pub fn f() -> usize {\n    Vec::<~Shape>::new().len()\n}\n", &["Shape"]),
+            ("pub fn f(x: &~Role) -> bool {\n    matches!(x, ~Role::Admin)\n}\n", &["Role"]),
+            ("pub fn f(x: i32) -> i32 {\n    let role = if x > 1 { ~Role::Admin } else { ~Role::Guest };\n    role as i32\n}\n", &["Role"]),
+            ("pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().map(~key).collect()\n}\n", &["key"]),
+            ("pub fn f(x: i32) -> i32 {\n    let by: fn(i32) -> i32 = ~key;\n    by(x) + ~key(x)\n}\n", &["key"]),
+            ("pub struct f {\n    pub side: ~Money,\n}\n", &["Money"]),
+        ],
+        hidden: &[
+            "pub fn f(key: i32) -> i32 {\n    key\n}\n",
+            "pub fn f(x: i32) -> i32 {\n    let key = x;\n    key\n}\n",
+            "pub fn f(xs: Vec<i32>) -> i32 {\n    for key in xs {\n        return key;\n    }\n    0\n}\n",
+            "pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().map(|key| key + 1).collect()\n}\n",
+            "pub fn f(key: i32) -> impl Fn(i32) -> i32 {\n    move |x| x + key\n}\n",
+            "pub fn f(x: Option<i32>) -> i32 {\n    match x {\n        Some(key) => key,\n        None => 0,\n    }\n}\n",
+            "pub fn f(x: Option<i32>) -> i32 {\n    if let Some(key) = x {\n        return key;\n    }\n    0\n}\n",
+            "pub fn f(x: Option<i32>) -> i32 {\n    let Some(key) = x else { return 0 };\n    key\n}\n",
+            "pub fn f(x: i32) -> String {\n    let key = x;\n    format!(\"{key} and {}\", key)\n}\n",
+            "pub fn f<Told>(x: Told) -> Told {\n    x\n}\n",
+            "pub struct f {\n    pub key: i32,\n}\n\nimpl f {\n    pub fn more(&self) -> i32 {\n        self.key\n    }\n}\n",
+        ],
+        constant: &[
+            "pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    x + ~LIMIT * ~LIMIT\n}\n",
+            "pub struct Line;\n\nimpl Line {\n    pub fn many(&self, x: i32) -> bool {\n        x > ~LIMIT\n    }\n\n    pub fn few(&self, x: i32) -> bool {\n        x < ~LIMIT\n    }\n}\n",
+        ],
+    },
+    Reads {
+        language: "typescript",
+        base: "export const LIMIT = 3;\nexport type Money = number;\n\nexport class Bad extends Error {}\n\nexport class Shape {\n  constructor(readonly side: number) {}\n}\n\nexport enum Role {\n  Admin,\n  Guest,\n}\n\nexport function key(x: number): number {\n  return -x;\n}\n",
+        forms: &[
+            ("export function f(x: number): boolean {\n  return x > ~LIMIT;\n}\n", &["LIMIT"]),
+            ("export function f(x: number): string {\n  return `${x} of ${~LIMIT}`;\n}\n", &["LIMIT"]),
+            ("export function f(x: number = ~LIMIT): number {\n  return x;\n}\n", &["LIMIT"]),
+            ("export function f(xs: number[]): number[] {\n  return xs.filter((x) => x < ~LIMIT);\n}\n", &["LIMIT"]),
+            ("export const f = (x: number): number => x * ~LIMIT;\n", &["LIMIT"]),
+            ("export function f(x: number): object {\n  return { x, limit: ~LIMIT };\n}\n", &["LIMIT"]),
+            ("export function f(x: ~Money): number {\n  return x;\n}\n", &["Money"]),
+            ("export function f(x: Map<~Money, number>): number {\n  return x.size;\n}\n", &["Money"]),
+            ("export function f(x: number): number {\n  const y: ~Money = x;\n  return y;\n}\n", &["Money"]),
+            ("export function f(x: unknown): number {\n  return x as ~Money;\n}\n", &["Money"]),
+            ("export function f(x: unknown): boolean {\n  return x instanceof ~Shape;\n}\n", &["Shape"]),
+            ("export function f(x: number): number {\n  try {\n    return x;\n  } catch (why) {\n    return why instanceof ~Bad ? 1 : 0;\n  }\n}\n", &["Bad"]),
+            ("export function f(x: number): boolean {\n  return x === ~Role.Admin;\n}\n", &["Role"]),
+            ("export function f(x: number): boolean {\n  switch (x) {\n    case ~Role.Guest:\n      return true;\n  }\n  return false;\n}\n", &["Role"]),
+            ("export function f(xs: number[]): number[] {\n  return xs.map(~key);\n}\n", &["key"]),
+            ("export function f(xs: number[]): object {\n  return { by: ~key, first: ~key(xs[0]) };\n}\n", &["key"]),
+            ("export function f(x: unknown): object {\n  return [new ~Shape(1), x instanceof ~Shape];\n}\n", &["Shape"]),
+            ("export class f {\n  readonly top = ~LIMIT;\n}\n", &["LIMIT"]),
+        ],
+        hidden: &[
+            "export function f(LIMIT: number): number {\n  return LIMIT;\n}\n",
+            "export function f(x: number): number {\n  const LIMIT = x;\n  return LIMIT;\n}\n",
+            "export function f(xs: number[]): number {\n  for (const LIMIT of xs) return LIMIT;\n  return 0;\n}\n",
+            "export function f(xs: number[]): number[] {\n  return xs.map((LIMIT) => LIMIT + 1);\n}\n",
+            "export function f(LIMIT: number): (x: number) => number {\n  return (x) => x + LIMIT;\n}\n",
+            "export function f({ LIMIT }: { LIMIT: number }): number {\n  return LIMIT;\n}\n",
+            "export function f(x: { LIMIT: number }): number {\n  const { LIMIT } = x;\n  return LIMIT;\n}\n",
+            "export function f(x: number): string {\n  try {\n    return `${x}`;\n  } catch (LIMIT) {\n    return `${LIMIT}`;\n  }\n}\n",
+            "export function f(xs: number[]): number[] {\n  function key(x: number): number {\n    return x;\n  }\n  return xs.map(key);\n}\n",
+            "export function f<Money>(x: Money): Money {\n  return x;\n}\n",
+            "export function f(x: { LIMIT: number }): object {\n  return { LIMIT: x.LIMIT };\n}\n",
+        ],
+        constant: &[
+            "export function f(x: number): boolean {\n  return x > ~LIMIT;\n}\n\nexport function g(x: number): string {\n  return `${x + ~LIMIT} of ${~LIMIT}`;\n}\n",
+            "export class Line {\n  many(x: number): boolean {\n    return x > ~LIMIT;\n  }\n\n  few(x: number): boolean {\n    return x < ~LIMIT;\n  }\n}\n",
+            "export const TOP = ~LIMIT + 1;\n\nexport function f(x: number): number {\n  return x * ~LIMIT;\n}\n",
+        ],
+    },
+];
+
+/// Where a definition stands that uses names of `base`: beside them, or in a module of its own, `work`, which takes each by its name or
+/// the whole module.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Stands {
+    Beside,
+    ByName,
+    ByModule,
+}
+
+impl Reads {
+    /// The program `pack` with `code` where it `stands`, and `names` the names of `base` it writes.
+    fn program(&self, base: &str, code: &str, names: &[&str], stands: Stands) -> Graph {
+        let names = names.join(", ");
+        let (file, taken, by) = match self.language {
+            "python" => ("pack/", [format!("from pack.base import {names}\n\n\n"), "from pack import base\n\n\n".to_string()], "base."),
+            "rust" => ("src/", [format!("use crate::base::{{{names}}};\n\n"), "use crate::base;\n\n".to_string()], "base::"),
+            _ => (
+                "src/",
+                [format!("import {{ {names} }} from \"./base.js\";\n\n"), "import * as base from \"./base.js\";\n\n".to_string()],
+                "base.",
+            ),
+        };
+        let ends = |name: &str| {
+            format!(
+                "{file}{name}.{}",
+                match self.language {
+                    "python" => "py",
+                    "rust" => "rs",
+                    _ => "ts",
+                }
+            )
+        };
+        let plain = code.replace('~', "");
+        let (base, work) = match stands {
+            Stands::Beside => (format!("{base}\n\n{plain}"), String::new()),
+            Stands::ByName => (base.to_string(), format!("{}{plain}", taken[0])),
+            Stands::ByModule => (base.to_string(), format!("{}{}", taken[1], code.replace('~', by))),
+        };
+        let mut files = vec![(ends("base"), base), (ends("work"), work)];
+        match self.language {
+            "python" => files.extend([
+                ("pyproject.toml".to_string(), "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n".to_string()),
+                (ends("__init__"), String::new()),
+            ]),
+            "rust" => files.extend([
+                ("Cargo.toml".to_string(), "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n".to_string()),
+                (ends("lib"), "pub mod base;\npub mod work;\n".to_string()),
+            ]),
+            _ => files
+                .push(("package.json".to_string(), "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n".to_string())),
+        }
+        written(&files.iter().map(|(file, text)| (file.as_str(), text.as_str())).collect::<Vec<_>>())
+    }
+}
+
+/// What the code of the piece that goes by `name`, or of what is written in it, uses of the module `base`, by the names `base` gives
+/// it, each as often as it counts.
+fn used_of_base(g: &Graph, name: &str) -> Vec<String> {
+    let of = |id: &str| id.strip_prefix("pack.base.").or(id.strip_prefix("pack.work.")).and_then(|own| own.split('.').next()) == Some(name);
+    let own = |id: &str| id.strip_prefix("pack.base.").map(|own| own.split('.').next().unwrap_or_default().to_string());
+    let uses = g.dependences(false).into_iter().filter(|u| of(u.src) && (u.dst == "pack.base" || own(u.dst).is_some_and(|to| to != name)));
+    let mut used: Vec<String> =
+        uses.map(|u| u.via.filter(|_| u.dst == "pack.base").map(str::to_string).or(own(u.dst)).unwrap_or_default()).collect();
+    used.sort();
+    used
+}
+
+/// A body that reads a name of the program uses it, whatever stands around the name: a constant, an alias, a class that is caught or
+/// asked about, a member of an enum, a function that decorates or is handed on. It uses it once, however often it reads it and
+/// whatever else it does with it. A definition moved to another module, with the import it then needs, has the uses it had: beside the
+/// names, by their names, and through their module. The import is the trace of those uses, and is no use beside them.
+#[test]
+fn a_definition_has_the_uses_it_had_wherever_it_is_written() {
+    let mut broken = vec![];
+    for reads in &READS {
+        for (code, names) in reads.forms {
+            for stands in [Stands::Beside, Stands::ByName, Stands::ByModule] {
+                let g = reads.program(reads.base, code, names, stands);
+                let used = used_of_base(&g, "f");
+                if used != *names {
+                    broken.push(format!("{}, {stands:?}, uses {used:?} and not {names:?}:\n{code}", reads.language));
+                }
+                let module: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src == "pack.work").collect();
+                if !module.is_empty() {
+                    broken.push(format!("{}, {stands:?}, the module beside it uses {module:?}:\n{code}", reads.language));
+                }
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// A name that a parameter, a local or a pattern of a body binds is not the module's: such a body uses nothing of `base`, also where it is
+/// written beside the constant of that name. Neither does a label: a field, a keyword, a key.
+#[test]
+fn a_name_the_body_binds_is_not_the_module_s() {
+    let mut broken = vec![];
+    for reads in &READS {
+        for code in reads.hidden {
+            let used = used_of_base(&reads.program(reads.base, code, &[], Stands::Beside), "f");
+            if !used.is_empty() {
+                broken.push(format!("{}, uses {used:?}:\n{code}", reads.language));
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// A name that is only imported counts once, for the module that imports it: in the languages whose imports the graph has, whether the
+/// name is of a constant, a class or a function, and also where a definition of the module hides it.
+#[test]
+fn a_name_that_is_only_imported_counts_once() {
+    for reads in READS.iter().filter(|reads| reads.language != "typescript") {
+        for name in ["LIMIT", "Money", "Shape", "key"] {
+            for code in ["", reads.hidden[0], reads.hidden[1]] {
+                let g = reads.program(reads.base, code, &[name], Stands::ByName);
+                let uses: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src.starts_with("pack.work")).collect();
+                let [one] = uses.as_slice() else { panic!("{}, `{name}`: {uses:?}", reads.language) };
+                let named = one.via.map_or(one.dst.to_string(), |via| format!("{}.{via}", one.dst));
+                assert_eq!((one.src, one.kind, named), ("pack.work", EdgeKind::Imports, format!("pack.base.{name}")), "{}", reads.language);
+            }
+        }
+    }
+}
+
+/// A constant is a function without parameters (`mathematics.md`, "The terminal object"): a program with a constant, and the same with
+/// the function that gives it in its place, called where the constant was read, have one outline at every level, but for the function
+/// they count. The function is a block of its own in its module, where the constant stands in the module's own code. So the interface
+/// of the block that holds it names the constant with who uses it, a class and a function of the same module among them.
+#[test]
+fn a_constant_is_a_function_without_parameters() {
+    let mut told = 0;
+    for reads in &READS {
+        let (constant, function) = match reads.language {
+            "python" => ("LIMIT = 3\n", "def limit() -> int:\n    return 3\n"),
+            "rust" => ("pub const LIMIT: i32 = 3;\n", "pub const fn limit() -> i32 {\n    3\n}\n"),
+            _ => ("export const LIMIT = 3;\n", "export function limit(): number {\n  return 3;\n}\n"),
+        };
+        // every outline by what it is of: its blocks with their interfaces, its lines, its layers and its cycles
+        let outlines = |g: &Graph| -> BTreeMap<String, serde_json::Value> {
+            let says = |name: &str| if name.eq_ignore_ascii_case("limit") { "base itself".to_string() } else { name.to_string() };
+            let whole = |o: Outline| {
+                let offers = |b: &Outlined| -> Vec<_> {
+                    let by = |n: &atlas_engine::outline::Name| n.by.iter().map(|u| (says(&u.block), u.uses)).collect::<BTreeMap<_, _>>();
+                    b.interface.iter().map(|n| (n.name.to_lowercase(), n.uses, by(n))).collect()
+                };
+                let blocks: BTreeMap<String, _> = o.blocks.iter().map(|b| (says(&b.name), offers(b))).collect();
+                let names = |l: &atlas_engine::outline::Line| l.names.iter().map(|n| (n.name.to_lowercase(), n.uses)).collect::<Vec<_>>();
+                let lines: BTreeMap<String, _> =
+                    o.lines.iter().map(|l| (format!("{} {}", says(&l.from), says(&l.to)), (l.uses, names(l)))).collect();
+                let set = |names: &[String]| names.iter().map(|n| says(n)).collect::<BTreeSet<_>>();
+                let cycles: BTreeSet<_> =
+                    o.cycles.iter().map(|c| (set(&c.blocks), c.links.iter().map(|l| l.uses).collect::<Vec<_>>())).collect();
+                serde_json::json!([blocks, lines, o.layers.iter().map(|l| set(l)).collect::<Vec<_>>(), cycles])
+            };
+            asked(g).iter().map(|blocks| (format!("{} {}", blocks.of(), blocks.blocks().len()), whole(Outline::of(g, blocks)))).collect()
+        };
+        for code in reads.constant {
+            for stands in [Stands::Beside, Stands::ByName, Stands::ByModule] {
+                let kept = reads.program(constant, code, &["LIMIT"], stands);
+                let given = reads.program(function, &code.replace("~LIMIT", "~limit()"), &["limit"], stands);
+                let (kept, given) = (outlines(&kept), outlines(&given));
+                assert_eq!(kept, given, "{}, {stands:?}:\n{code}", reads.language);
+                told += kept.values().filter(|o| o.to_string().contains("[[\"limit\",")).count();
+            }
+        }
+    }
+    assert!(told > 20, "the interfaces name the constant: {told}");
+}
+
+/// Atlas tells a constant kept where it is used from one another module's class reaches for, once the module is opened, in each
+/// language. On the clean side the rate stands with the tariff that alone reads it, and the heaviest parcel in a module that the
+/// parcels and the tariff both take it from. In the shortcut the parcels' class reaches into the tariff's constants for both. Closed,
+/// the lines say how much, and opened, who.
+#[test]
+fn a_constant_kept_where_it_is_used_is_told_from_one_reached_for() {
+    for language in ["python", "rust", "typescript"] {
+        let p = common::pair(&format!("outline/kept/{language}"));
+        let opened = |g: &Graph, module: &str| Outline::of(g, &Hierarchy::of(g).inside(module).expect("a module of the post office"));
+        // who reads each constant of the tariff, the tariff's module opened
+        let readers = |g: &Graph| -> BTreeMap<String, BTreeSet<String>> {
+            let o = opened(g, "tariff");
+            let own = &block(&o, "tariff itself").interface;
+            own.iter().map(|n| (n.name.clone(), n.by.iter().map(|u| u.block.clone()).collect())).collect()
+        };
+        let who = |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
+        assert_eq!(readers(&p.clean), BTreeMap::from([("PER_KILO".to_string(), who(&["Tariff"]))]), "{language}");
+        let (rate, heaviest) =
+            (("PER_KILO".to_string(), who(&["Tariff", "the rest"])), ("HEAVIEST".to_string(), who(&["Tariff", "the rest"])));
+        assert_eq!(readers(&p.shortcut), BTreeMap::from([rate, heaviest]), "{language}");
+        // and the one that reaches is the class, not the module around it
+        let reaches = |g: &Graph| -> BTreeMap<String, usize> {
+            let o = opened(g, "parcels");
+            o.lines.iter().filter(|l| l.to == "the rest").map(|l| (l.from.clone(), l.uses)).collect()
+        };
+        assert_eq!(reaches(&p.clean), BTreeMap::from([("Parcel".to_string(), 1)]), "{language}: the heaviest");
+        assert_eq!(reaches(&p.shortcut), BTreeMap::from([("Parcel".to_string(), 2)]), "{language}: the heaviest and the rate");
+    }
+}
+
 /// What the world runs is counted apart: the command starts in the desk, which no block uses, so the desk opens nothing to
 /// another block, has no interface, and says its one command.
 #[test]
@@ -737,7 +1091,9 @@ fn graphs() -> &'static [(String, Graph)] {
 
 /// The program of `files`, each by its path and its text, read from a folder of its own.
 fn written(files: &[(&str, &str)]) -> Graph {
-    let root = std::env::temp_dir().join(format!("atlas-outline-{}", std::process::id()));
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let nth = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("atlas-outline-{}-{nth}", std::process::id()));
     for (file, text) in files {
         let file = root.join(file);
         std::fs::create_dir_all(file.parent().expect("has a folder")).expect("makes the folder");
