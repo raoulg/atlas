@@ -3808,12 +3808,14 @@ const blocksCalled = text => {
   return [...new Map((own.length ? own : found).map(b => [b.id, b])).values()];
 };
 // The block a name in focus stands for, one for each name: a package the picture passes through (`shop`) is the block of those that
-// stand in it, or the part they are all of. None where the program has no block of that name
+// stand in it, or the part they are all of. It is looked for in every part and group, wherever these stand (`codeTops`). None where the
+// program has no block of that name
+const codeTops = () => { const around = id => CUT.parts[id] || isGroup(id); return [...CUT.top, ...Object.keys(CUT.inside).filter(around).flatMap(blocksIn)].filter(id => !around(id)); };
 const blockAsked = name => {
   const part = `part:${partNamed(name)}`, id = name.replace(/^cls:/, "");
   if (CUT.parts[part]) return part;
   // a module's own code that is no block is the module
-  const own = [id, id.replace(/\$$/, "")].find(b => CUT.known.has(b)), of = own ? [own] : blocksOfCode(id, outlineTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
+  const own = [id, id.replace(/\$$/, "")].find(b => CUT.known.has(b)), of = own ? [own] : blocksOfCode(id, codeTops(), blocksIn), all = id => blocksIn(id).length === of.length && of.every(b => CUT.inside[id].includes(b));
   return (of.length > 1 ? Object.keys(CUT.inside).find(all) : of.find(b => CUT.known.has(b))) ?? null;
 };
 // The blocks in focus, by whatever names: of a part what the others leave of it, so it is none beside the one block that is all of it

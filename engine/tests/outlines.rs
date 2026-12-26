@@ -1403,6 +1403,50 @@ fn under_groupings(groupings: &[Vec<Value>], most: usize, rounds: usize) -> (Vec
     (faults.concat().into_iter().chain(broken).collect(), views, opened)
 }
 
+/// A package the picture passes through is a place by its name, wherever the groups put the part or the package it stands in: the page shows
+/// the blocks the engine has there, or what stands in one that is alone.
+#[test]
+fn a_package_is_found_by_its_name_in_whatever_group_it_stands() {
+    let mut groupings = drawn_on("passed", 4, (3, 0));
+    // and each part, and the first block of each, in a group of a group
+    for ((_, g), of) in graphs().iter().zip(&mut groupings) {
+        let held = Cut::of(g).parts.into_iter().take(3).flat_map(|(part, holds)| [Some(part), holds.into_iter().next()]);
+        of.extend(held.flatten().map(|id| json!([{"name": "Out", "holds": [{"name": "In", "holds": [id]}]}])));
+    }
+    let asked: Vec<Vec<(Value, Vec<String>)>> = of_each(&groupings, |i, of| {
+        let g = &graphs()[i].1;
+        let known: BTreeSet<String> = ids(g).into_iter().collect();
+        let modules = g.nodes.iter().filter(|n| !n.library && n.kind == NodeKind::Module);
+        let passed: BTreeSet<&str> = modules.filter_map(|n| Some(n.id.rsplit_once('.')?.0)).filter(|id| !known.contains(*id)).collect();
+        let accepted = of.iter().filter_map(|groups| Some((groups, grouped(g, groups).ok()?)));
+        let of_each = |(groups, h): (&Value, Hierarchy)| {
+            let names = names_of(groups);
+            let places =
+                passed.iter().take(4).filter(|id| !names.iter().any(|name| name == **id)).filter_map(|id| Some((id, h.inside(id).ok()?)));
+            let blocks = |b: &Blocks| b.blocks().iter().flat_map(|b| b.holds.clone()).collect::<Vec<_>>();
+            places.map(|(id, asked)| (with(&json!({"focus": [id]}), groups), blocks(&asked))).collect::<Vec<_>>()
+        };
+        accepted.flat_map(of_each).collect()
+    });
+    let views: Vec<(&Graph, Vec<Value>)> =
+        graphs().iter().zip(&asked).map(|((_, g), of)| (g, of.iter().map(|(view, _)| view.clone()).collect())).collect();
+    let (mut faults, mut met) = (vec![], 0);
+    for (((name, _), of), answers) in graphs().iter().zip(&asked).zip(drawn(&views)) {
+        for ((view, blocks), page) in of.iter().zip(answers) {
+            let shown: BTreeSet<&str> = page["place"].as_array().expect("a place").iter().filter_map(Value::as_str).collect();
+            let is_in = |id: &str, block: &String| id == block || id.strip_prefix(block.as_str()).is_some_and(|rest| rest.starts_with('.'));
+            let found =
+                shown.iter().all(|id| blocks.iter().any(|b| is_in(id, b))) && blocks.iter().all(|b| shown.iter().any(|id| is_in(id, b)));
+            if !found {
+                faults.push(format!("{name} {view}: the page has {shown:?}, the engine {blocks:?}"));
+            }
+            met += 1;
+        }
+    }
+    none_of(faults, "packages the page does not find by their names");
+    assert!(met > 50, "{met} packages are passed through under a grouping");
+}
+
 /// The page's outline under a grouping is the engine's (mathematics.md, "An outline as a picture", groups): for groupings drawn at random,
 /// at every place of a program, closed and with one block after another opened, each block, each line, the order in each frame and what is
 /// said of the groups are those of the engine.
