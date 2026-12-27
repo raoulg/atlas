@@ -48,8 +48,8 @@ pub struct Sight {
     /// folder are, drawn as what stands in it (`mathematics.md`, "An outline as a picture"). It says nothing of fewer than two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub beside: bool,
-    /// The groups the outline is drawn with, each a name and what it holds, as `atlas-code outline --groups` takes them
-    /// (`mathematics.md`, "Grouping"). In `focus` and `open.units` a group goes by its id, `group:Runs`, or by its name where no code
+    /// The groups the outline is drawn with, each a name, what it holds and, where it stands further out than that, the block it
+    /// stands outside, as `atlas-code outline --groups` takes them (`mathematics.md`, "Grouping"). In `focus` and `open.units` a group goes by its id, `group:Runs`, or by its name where no code
     /// has that for its id. The flowchart draws none of them; a group in focus is there the code it names.
     #[serde(default, skip_serializing_if = "Grouping::is_empty")]
     pub groups: Grouping,
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&outline.parse::<Sight>().unwrap()).unwrap(), outline, "an outline says so");
         let beside = r#"{"outline":true,"focus":["a","b.c"],"beside":true,"tests":true}"#;
         assert_eq!(serde_json::to_string(&beside.parse::<Sight>().unwrap()).unwrap(), beside, "blocks beside one another say so");
-        let groups = r#"{"outline":true,"focus":["group:Runs"],"groups":[{"name":"Runs","holds":["a",{"name":"In","holds":["b.c"]}]}]}"#;
+        let groups = r#"{"outline":true,"focus":["group:Runs"],"groups":[{"name":"Runs","holds":["a",{"name":"In","holds":["b.c"],"outside":"b"}]}]}"#;
         assert_eq!(serde_json::to_string(&groups.parse::<Sight>().unwrap()).unwrap(), groups, "groups stand as they are given");
         let none = r#"{"outline":true,"groups":[]}"#.parse::<Sight>().unwrap();
         assert_eq!(none, r#"{"outline":true}"#.parse().unwrap(), "an empty grouping is none");

@@ -45,6 +45,7 @@ fn graphs() -> &'static [(String, Graph)] {
             let threads: Vec<_> = (0..threads).map(|_| s.spawn(work)).collect();
             threads.into_iter().flat_map(|t| t.join().expect("reads")).collect()
         });
+        read.push(("made/ends".to_string(), common::ends_alike()));
         read.sort_by(|a, b| a.0.cmp(&b.0));
         assert!(read.len() > 100, "{} programs", read.len());
         read
@@ -651,7 +652,7 @@ fn a_folder_that_holds_the_whole_is_the_whole() {
 /// is not opened keeps its place in the order of its layer. Asked by the layout engine the page has, of every program, for the
 /// program and each of its folders, with each block opened, with one more in it and with one beside it. It is asked as the page asks
 /// it, which lays out one graph at a time and keeps each layout for the next time its graph comes: so an address opens on the
-/// picture a person comes to by opening the blocks.
+/// picture a person comes to by opening the blocks. A picture has a size, also where a group elsewhere has every block of it.
 #[test]
 fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     // of one program in four with groups too, another four for another seed
@@ -670,6 +671,7 @@ fn an_outline_stands_in_its_order_and_opening_a_block_keeps_it() {
     assert!(answer["opened"].as_u64() > Some(200), "{} blocks opened in {} pictures", answer["opened"], answer["laid"]);
     assert!(answer["beside"].as_u64() > Some(200), "{} sets of blocks beside one another", answer["beside"]);
     assert!(answer["outside"].as_u64() > Some(100), "{} blocks with a group in them", answer["outside"]);
+    assert!(answer["emptied"].as_u64() > Some(20), "{} places a group elsewhere has all of", answer["emptied"]);
 }
 
 /// What `outlines_held.mjs` found broken of the laws `laws` in the outlines of every program, for the program and each of its
@@ -811,10 +813,11 @@ fn the_rows_of_an_outline_keep_the_order_in_every_window() {
 
 /// A line of more uses is thicker, on one scale for a place whatever is opened in it, and a link of a cycle never runs back the way it
 /// came; a card stands in the window, beside the
-/// picture where there is room; and a page with a block opened stands where the names can be read and that block is whole.
+/// picture where there is room; a page with a block opened stands where the names can be read and that block is whole; and one that is
+/// pointed at comes into the window by the least move, which is none where it stands whole in it.
 #[test]
 fn the_measures_of_an_outline_follow_from_what_they_stand_for() {
-    held(&["width", "curve", "card", "stand"]);
+    held(&["width", "curve", "card", "stand", "after", "sight"]);
 }
 
 /// A view has its groups (mathematics.md, "An outline as a picture", groups): its address is read back as it and gives the same picture,
@@ -1092,11 +1095,13 @@ enum Said {
 }
 
 /// A grouping as it is drawn on a program: what is named, anywhere or inside something named before it, how, and in which group; which
-/// group is written in which; and whether one goes by the name of a block of the program.
+/// group is written in which; which stands outside a block that is around something it names, or outside one of any kind, or of none; and
+/// whether one goes by the name of a block of the program.
 #[derive(Clone, Debug)]
 struct Drawn {
     names: Vec<(Index, Option<Index>, Said, usize)>,
     within: Vec<Option<Index>>,
+    outside: Vec<Option<(u32, Index)>>,
     called: Option<Index>,
 }
 
@@ -1105,7 +1110,13 @@ fn grouping((ends, others): (u32, u32)) -> impl Strategy<Value = Drawn> {
     let said = prop_oneof![6 => Just(Said::Id), ends => any::<Index>().prop_map(Said::End), others => any::<Index>().prop_map(Said::Other)];
     let names = prop::collection::vec((any::<Index>(), prop::option::of(any::<Index>()), said, 0..NAMES.len()), 1..9);
     let within = prop::collection::vec(prop::option::of(any::<Index>()), NAMES.len());
-    (names, within, prop::option::of(any::<Index>())).prop_map(|(names, within, called)| Drawn { names, within, called })
+    let outside = prop::collection::vec(prop::option::weighted(0.3, (0..10u32, any::<Index>())), NAMES.len());
+    (names, within, outside, prop::option::of(any::<Index>())).prop_map(|(names, within, outside, called)| Drawn {
+        names,
+        within,
+        outside,
+        called,
+    })
 }
 
 /// The ids an outline of a program gives, at any level.
@@ -1143,7 +1154,23 @@ impl Drawn {
             Some(at) if i == 0 => at.get(&ids).trim_start_matches("part:").trim_end_matches('$').to_string(),
             _ => NAMES[i].to_string(),
         };
-        let mut made: Vec<Value> = holds.into_iter().enumerate().map(|(i, holds)| json!({"name": name(i), "holds": holds})).collect();
+        // what an id stands in by its own words, and the parts
+        let around = |holds: &[Value]| -> Vec<String> {
+            let id = holds.first().and_then(Value::as_str).unwrap_or_default();
+            let ups = id.match_indices(['.', '$']).map(|(i, _)| id[..i].to_string());
+            ups.chain(g.parts.iter().map(|p| format!("part:{}", p.id))).collect()
+        };
+        let mut made: Vec<Value> = (holds.into_iter().enumerate())
+            .map(|(i, holds)| {
+                let mut group = json!({"name": name(i), "holds": holds});
+                let blocks = |kind: &u32| if *kind < 8 { around(group["holds"].as_array().expect("a list")) } else { others.clone() };
+                let out = self.outside[i].as_ref().map(|(kind, at)| (blocks(kind), at)).filter(|(of, _)| !of.is_empty());
+                if let Some(out) = out.map(|(of, at)| json!(at.get(&of))) {
+                    group["outside"] = out;
+                }
+                group
+            })
+            .collect();
         // a group is written in one drawn before it, so none in itself
         for i in (1..made.len()).rev() {
             if let Some(at) = self.within[i].map(|at| at.index(i)) {
@@ -1187,7 +1214,7 @@ fn with(view: &Value, groups: &Value) -> Value {
 
 /// What has not the form of groups, as an address written by hand may have it: no list, a group with no name, with no list of what it holds
 /// or with a member no group has, and in one what is no id and no group.
-fn malformed(id: &str) -> [Value; 7] {
+fn malformed(id: &str) -> [Value; 9] {
     [
         json!({"name": "Runs", "holds": [id]}),
         json!([id]),
@@ -1196,6 +1223,8 @@ fn malformed(id: &str) -> [Value; 7] {
         json!([{"name": "Runs", "holds": id}]),
         json!([{"name": "Runs", "holds": [id], "why": "they run"}]),
         json!([{"name": "Runs", "holds": [id, 3]}]),
+        json!([{"name": "Runs", "holds": [id], "outside": 3}]),
+        json!([{"name": "Runs", "holds": [id], "outside": " "}]),
     ]
 }
 
@@ -1241,7 +1270,8 @@ fn the_page_reads_a_grouping_as_the_engine_does() {
         })
         .collect();
     let answers = drawn(&asked);
-    let beside = ["No block, class or function goes by", " names, is the name of ", "Nothing is left of the group"];
+    let beside =
+        ["No block, class or function goes by", " names, is the name of ", "Nothing is left of the group", " is to stand outside `"];
     let (refused, unknown) = (std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0));
     let faults: Vec<Vec<String>> = of_each(&asked, |i, (g, views)| {
         let mut out = vec![];
@@ -1330,55 +1360,19 @@ fn beside(g: &Graph, asked: &Blocks, page: &Value) -> Option<String> {
     (ours != theirs).then(|| format!("elsewhere the page has {theirs:?}, the engine {ours:?}"))
 }
 
-/// The page's outline under a grouping is the engine's (mathematics.md, "An outline as a picture", groups): for groupings drawn at random,
-/// at every place of a program, closed and with one block after another opened, each block, each line, the order in each frame and what is
-/// said of the groups are those of the engine.
-#[test]
-fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
-    let mut groupings = drawn_on("outlined", 2, (3, 0));
-    // one of a program of many parts, which has as many places as some hundred others
-    graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() >= 5).for_each(|(_, of)| of.truncate(1));
-    // and in a program of a few parts the first package of each, which leaves the parts without it; and each package's own module alone in a
-    // group, which is a way into that module, in a group that takes something it writes
-    for ((_, g), of) in graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() < 5) {
-        let cut = Cut::of(g);
-        let first: Vec<&String> = cut.parts.values().filter_map(|held| held.first()).collect();
-        of.extend((!first.is_empty()).then(|| json!([{"name": "Firsts", "holds": first}])));
-        let own = cut.inside.iter().filter(|(id, _)| id.ends_with('$'));
-        let own = own.filter_map(|(own, held)| Some((own, held.iter().find(|id| *id != own)?)));
-        let alone =
-            |(i, (own, writes))| json!({"name": format!("Apart {i}"), "holds": [writes, {"name": format!("Alone {i}"), "holds": [own]}]});
-        let alone: Vec<Value> = own.enumerate().map(alone).collect();
-        of.extend((!alone.is_empty()).then(|| json!(alone)));
-        // and parts as all of a group that has another part's name, whole and with one block left, the part's own code where it has any: a part
-        // that holds one block is that block on the way in
-        let took = |part: &str| -> Vec<&String> {
-            let held: Vec<&String> = cut.inside.get(part).into_iter().flatten().collect();
-            let own = |id: &&String| id.ends_with('$');
-            held.iter().filter(|id| !own(id)).skip(usize::from(!held.iter().any(own))).copied().collect()
-        };
-        for ((part, holds), (other, _)) in cut.parts.iter().zip(cut.parts.iter().skip(1)).flat_map(|(a, b)| [(a, b), (b, a)]).take(4) {
-            let named = |id: &str| json!({"name": other.trim_start_matches("part:"), "holds": [id]});
-            let took = took(part);
-            // the part, and the first package it holds, which may be all of it
-            let left = [part].into_iter().chain(holds).take(2).map(|id| json!([named(id), {"name": "Took", "holds": took}]));
-            of.push(json!([named(part)]));
-            of.extend(left.filter(|_| !took.is_empty()));
-        }
-        // and a group called as a block in another package is, by the least of its name: beside that block it stands in the rest
-        let last = |id: &str| id.trim_end_matches('$').rsplit('.').next().unwrap_or(id).to_string();
-        let mut opens = cut
-            .top
-            .iter()
-            .filter(|id| !id.starts_with("part:"))
-            .filter_map(|id| Some((id, cut.inside.get(id)?.iter().find(|k| *k != id)?)));
-        let called = opens.next().and_then(|(id, held)| Some((cut.top.iter().find(|other| *other != id)?, last(held))));
-        of.extend(called.map(|(other, name)| json!([{"name": name, "holds": [other]}])));
-    }
-    let asked: Vec<Vec<(Value, String, Value)>> = of_each(&groupings, |i, of| {
+/// What is broken between the page and the engine under the groupings of each program, at up to `most` of its groups and `most` of its other
+/// places, closed and with one block after another opened (`opening`): of the outline, and of what is said of the groups beside it.
+fn under_groupings(groupings: &[Vec<Value>], most: usize, rounds: usize) -> (Vec<String>, usize, usize) {
+    let asked: Vec<Vec<(Value, String, Value)>> = of_each(groupings, |i, of| {
         let g = &graphs()[i].1;
         let accepted = of.iter().filter_map(|groups| Some((groups, grouped(g, groups).ok()?)));
-        accepted.flat_map(|(groups, h)| grouped_places(g, &h, groups).into_iter().map(|(id, view)| (groups.clone(), id, view))).collect()
+        let of_each = |(groups, h): (&Value, Hierarchy)| {
+            let places = grouped_places(g, &h, groups).into_iter();
+            let (of_groups, others): (Vec<_>, Vec<_>) = places.partition(|(id, _)| id.starts_with("group:"));
+            let some = others.into_iter().take(most).chain(of_groups.into_iter().take(most));
+            some.map(|(id, view)| (groups.clone(), id, view)).collect::<Vec<_>>()
+        };
+        accepted.flat_map(of_each).collect()
     });
     let views: Vec<(&Graph, Vec<Value>)> =
         graphs().iter().zip(&asked).map(|((_, g), of)| (g, of.iter().map(|(groups, _, view)| with(view, groups)).collect())).collect();
@@ -1407,8 +1401,200 @@ fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
         (faults, closed)
     });
     let (faults, closed): (Vec<Vec<String>>, Vec<Views>) = told.into_iter().unzip();
-    none_of(faults.concat(), "places of which the page says something else of the groups");
-    let (faults, views, opened) = opening(closed, 3);
+    let (broken, views, opened) = opening(closed, rounds);
+    (faults.concat().into_iter().chain(broken).collect(), views, opened)
+}
+
+/// A package the picture passes through is a place by its name, wherever the groups put the part or the package it stands in: the page shows
+/// the blocks the engine has there, or what stands in one that is alone.
+#[test]
+fn a_package_is_found_by_its_name_in_whatever_group_it_stands() {
+    let mut groupings = drawn_on("passed", 4, (3, 0));
+    // and each part, and the first block of each, in a group of a group
+    for ((_, g), of) in graphs().iter().zip(&mut groupings) {
+        let held = Cut::of(g).parts.into_iter().take(3).flat_map(|(part, holds)| [Some(part), holds.into_iter().next()]);
+        of.extend(held.flatten().map(|id| json!([{"name": "Out", "holds": [{"name": "In", "holds": [id]}]}])));
+    }
+    let asked: Vec<Vec<(Value, Vec<String>)>> = of_each(&groupings, |i, of| {
+        let g = &graphs()[i].1;
+        let known: BTreeSet<String> = ids(g).into_iter().collect();
+        let modules = g.nodes.iter().filter(|n| !n.library && n.kind == NodeKind::Module);
+        let passed: BTreeSet<&str> = modules.filter_map(|n| Some(n.id.rsplit_once('.')?.0)).filter(|id| !known.contains(*id)).collect();
+        let accepted = of.iter().filter_map(|groups| Some((groups, grouped(g, groups).ok()?)));
+        let of_each = |(groups, h): (&Value, Hierarchy)| {
+            let names = names_of(groups);
+            let places =
+                passed.iter().take(4).filter(|id| !names.iter().any(|name| name == **id)).filter_map(|id| Some((id, h.inside(id).ok()?)));
+            let blocks = |b: &Blocks, id| itself(Place::of(b), id).blocks.into_iter().flat_map(|b| b.holds).collect::<Vec<_>>();
+            places.map(|(id, asked)| (with(&json!({"focus": [id]}), groups), blocks(&asked, id))).collect::<Vec<_>>()
+        };
+        accepted.flat_map(of_each).collect()
+    });
+    let views: Vec<(&Graph, Vec<Value>)> =
+        graphs().iter().zip(&asked).map(|((_, g), of)| (g, of.iter().map(|(view, _)| view.clone()).collect())).collect();
+    let (mut faults, mut met) = (vec![], 0);
+    for (((name, _), of), answers) in graphs().iter().zip(&asked).zip(drawn(&views)) {
+        for ((view, blocks), page) in of.iter().zip(answers) {
+            let shown: BTreeSet<&str> = page["place"].as_array().expect("a place").iter().filter_map(Value::as_str).collect();
+            let is_in = |id: &str, block: &String| id == block || id.strip_prefix(block.as_str()).is_some_and(|rest| rest.starts_with('.'));
+            let found =
+                shown.iter().all(|id| blocks.iter().any(|b| is_in(id, b))) && blocks.iter().all(|b| shown.iter().any(|id| is_in(id, b)));
+            if !found {
+                faults.push(format!("{name} {view}: the page has {shown:?}, the engine {blocks:?}"));
+            }
+            met += 1;
+        }
+    }
+    none_of(faults, "packages the page does not find by their names");
+    assert!(met > 50, "{met} packages are passed through under a grouping");
+}
+
+/// The page's outline under a grouping is the engine's (mathematics.md, "An outline as a picture", groups): for groupings drawn at random,
+/// at every place of a program, closed and with one block after another opened, each block, each line, the order in each frame and what is
+/// said of the groups are those of the engine.
+#[test]
+fn the_outline_of_a_grouping_on_the_page_is_the_engines() {
+    let mut groupings = drawn_on("outlined", 2, (3, 0));
+    // one of a program of many parts, which has as many places as some hundred others
+    graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() >= 5).for_each(|(_, of)| of.truncate(1));
+    // and in a program of a few parts the first package of each, which leaves the parts without it; and each package's own module alone in a
+    // group, which is a way into that module, in a group that takes something it writes
+    for ((_, g), of) in graphs().iter().zip(&mut groupings).filter(|((_, g), _)| parts(g).len() < 5) {
+        let cut = Cut::of(g);
+        let first: Vec<&String> = cut.parts.values().filter_map(|held| held.first()).collect();
+        of.extend((!first.is_empty()).then(|| json!([{"name": "Firsts", "holds": first}])));
+        let own = cut.inside.iter().filter(|(id, _)| id.ends_with('$'));
+        let own = own.filter_map(|(own, held)| Some((own, held.iter().find(|id| *id != own)?)));
+        let alone =
+            |(i, (own, writes))| json!({"name": format!("Apart {i}"), "holds": [writes, {"name": format!("Alone {i}"), "holds": [own]}]});
+        let alone: Vec<Value> = own.enumerate().map(alone).collect();
+        of.extend((!alone.is_empty()).then(|| json!(alone)));
+        // and parts as all of a group that has another part's name, whole and with one block left, the part's own code where it has any: a part
+        // that holds one block is that block on the way in
+        let took = |part: &str| -> Vec<&String> {
+            let held: Vec<&String> = cut.inside.get(part).into_iter().flatten().collect();
+            let own = |id: &&String| id.ends_with('$');
+            held.iter().filter(|id| !own(id)).skip(usize::from(!held.iter().any(own))).copied().collect()
+        };
+        for ((part, holds), (other, others)) in cut.parts.iter().zip(cut.parts.iter().skip(1)).flat_map(|(a, b)| [(a, b), (b, a)]).take(4) {
+            let named = |id: &str| json!({"name": other.trim_start_matches("part:"), "holds": [id]});
+            let took = took(part);
+            // the part, and the first package it holds, which may be all of it
+            let left = [part].into_iter().chain(holds).take(2).map(|id| json!([named(id), {"name": "Took", "holds": took}]));
+            of.push(json!([named(part)]));
+            // and a part of which one group is all that stands in it, which has something of a package that went elsewhere
+            let first = holds.first().and_then(|id| Some((id, cut.inside.get(id)?.iter().find(|k| *k != id)?)));
+            of.extend(first.map(|(id, one)| json!([{"name": "Alone", "holds": [one], "outside": id}, {"name": "All", "holds": holds.iter().chain(others.first()).collect::<Vec<_>>()}])));
+            of.extend(left.filter(|_| !took.is_empty()));
+        }
+        // and a group called as a block in another package is, by the least of its name: beside that block it stands in the rest
+        let last = |id: &str| id.trim_end_matches('$').rsplit('.').next().unwrap_or(id).to_string();
+        let mut opens = cut
+            .top
+            .iter()
+            .filter(|id| !id.starts_with("part:"))
+            .filter_map(|id| Some((id, cut.inside.get(id)?.iter().find(|k| *k != id)?)));
+        let called = opens.next().and_then(|(id, held)| Some((cut.top.iter().find(|other| *other != id)?, last(held))));
+        of.extend(called.map(|(other, name)| json!([{"name": name, "holds": [other]}])));
+    }
+    let (faults, views, opened) = under_groupings(&groupings, usize::MAX, 3);
     none_of(faults, &format!("of {views} views broken"));
     assert!(opened > 1000, "{opened} blocks opened in {views} views");
+}
+
+// ---------- the steps a reader takes on the groups ----------
+
+/// The laws of a step that `outlines_steps.mjs` found broken, of steps drawn one after another on every program: from the program and a few
+/// of its places, without groups and with some.
+fn steps() -> &'static Value {
+    static ANSWER: OnceLock<Value> = OnceLock::new();
+    ANSWER.get_or_init(|| {
+        let views = |g: &Graph, of: &[Value]| {
+            let grouped = of.iter().flat_map(|groups| some_places(g, groups, 1).into_iter().map(|view| with(&view, groups)));
+            some_places(g, &json!([{"name": "All", "holds": [ids(g)[0]]}]), 1).into_iter().take(2).chain(grouped).collect::<Vec<_>>()
+        };
+        let programs: Vec<Value> = (graphs().iter().zip(drawn_on("steps", 1, (3, 1))))
+            .map(|((name, g), of)| json!({"name": name.replace('\\', "/"), "data": page(g), "views": views(g, &of)}))
+            .collect();
+        node("outlines_steps.mjs", &[], &programs)
+    })
+}
+
+fn stepped(laws: &[&str]) {
+    let answer = steps();
+    let taken = |kind: &str| answer["taken"][kind].as_u64();
+    assert!(["one", "into", "out", "apart", "called", "dropped"].iter().all(|kind| taken(kind) > Some(100)), "steps: {}", answer["taken"]);
+    assert!(
+        ["back", "ground", "beside", "never", "there"].iter().all(|kind| taken(kind) > Some(10)),
+        "steps further out: {}",
+        answer["taken"]
+    );
+    let faults: Vec<&str> =
+        laws.iter().filter_map(|law| answer["faults"][law].as_array()).flatten().map(|why| why.as_str().expect("a sentence")).collect();
+    let shown = faults.iter().take(12).copied().collect::<Vec<_>>().join("\n");
+    assert!(faults.is_empty(), "{} faults, {}:\n{shown}", faults.len(), common::drawn_with());
+}
+
+/// A step and its undo give back the view as it was, and taken again it gives the view it gave, one after another and with a block opened
+/// since, which stays open (mathematics.md, "An outline as a picture", steps).
+#[test]
+fn a_step_taken_back_gives_the_view_there_was() {
+    stepped(&["back"]);
+}
+
+/// After a step, taken, taken back or taken again, the box that is lit shows what the step was about, and stands where it stood itself or where
+/// what the step was about was shown before.
+#[test]
+fn a_step_lights_what_it_is_about_where_that_stood() {
+    stepped(&["lit"]);
+}
+
+/// The row of the groups starts with the way back from the last step and the way to take it again, with how many are left, whatever the folds
+/// and the groups in it are; and each group in it says where it stands.
+#[test]
+fn the_way_back_stands_before_all_a_step_can_change() {
+    stepped(&["row"]);
+}
+
+/// What a step does is what it says and no more: every piece of the code stands in the groups the step puts it in, with those of the block
+/// it moved in, and any other stands where it stood. So does the grouping written by hand, since a group holds what it names.
+#[test]
+fn a_step_moves_what_it_says_and_nothing_else() {
+    stepped(&["moves", "refused"]);
+}
+
+/// A group that is taken out of a block stands in what is around that, by its button, dropped on the ground there or written so by hand, and
+/// back in it stands where it did (mathematics.md, "Grouping", further out).
+#[test]
+fn a_group_is_taken_out_of_the_block_it_stands_in() {
+    stepped(&["further"]);
+}
+
+/// What a gesture makes its button makes, and what the bar offers is what can be done with the blocks that are chosen.
+#[test]
+fn a_gesture_and_its_button_are_one_step() {
+    stepped(&["gesture", "offered", "words"]);
+}
+
+/// After a step the view has no group that is gone, what was looked at is in the picture by the group it went into, and what the picture
+/// does not show of the step is said.
+#[test]
+fn a_step_keeps_in_sight_what_it_is_about() {
+    stepped(&["seen"]);
+}
+
+/// Every step gives a grouping the engine takes, each name of which is the id of one block, and its outline is the one the page draws.
+#[test]
+fn a_step_gives_a_grouping_the_engine_takes() {
+    stepped(&["grouping"]);
+    let given: Vec<Vec<Value>> = serde_json::from_value(steps()["given"].clone()).expect("groupings of each program");
+    let refused = graphs().iter().zip(&given).flat_map(|((name, g), of)| {
+        of.iter().filter_map(move |groups| grouped(g, groups).err().map(|why| format!("{name} {groups}: {why}")))
+    });
+    none_of(refused.collect(), "groupings refused");
+    // of every program the last two, which come of as many steps as were taken
+    let last: Vec<Vec<Value>> = given.iter().map(|of| of.iter().rev().take(2).cloned().collect()).collect();
+    let (faults, views, opened) = under_groupings(&last, 2, 2);
+    none_of(faults, &format!("of {views} views broken"));
+    assert!(opened > 200, "{opened} blocks opened in {views} views");
 }

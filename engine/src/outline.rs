@@ -949,7 +949,8 @@ impl Outline {
                 _ if e.at.is_empty() => {
                     format!("The {groups} {stands} beside the parts of the program, which an outline of the whole shows.")
                 }
-                _ => format!("The {groups} {stands} in `{}`, which {opens}.", bare(&e.at)),
+                _ if e.at.starts_with(PART) => format!("The {groups} {stands} in the part `{}`, which {opens}.", bare(&e.at)),
+                _ => format!("The {groups} {stands} in `{}`, which {opens}.", e.at),
             }
         });
         without.into_iter().chain(unknown).chain(elsewhere).collect()
@@ -1177,9 +1178,9 @@ fn own_first(mut ids: Vec<String>, is_test: impl Fn(&str) -> bool) -> Vec<String
     ids
 }
 
-/// The blocks that hold one id each, named by it, and a group by the name it was given.
+/// The blocks that hold one id each, named by it, and a part and a group by their own names.
 fn blocks<'i>(ids: impl IntoIterator<Item = &'i String>) -> Vec<Block> {
-    ids.into_iter().map(|id| Block { name: group_name(id).unwrap_or(id).to_string(), holds: vec![id.clone()] }).collect()
+    ids.into_iter().map(|id| Block { name: bare(id).to_string(), holds: vec![id.clone()] }).collect()
 }
 
 impl<'g> Hierarchy<'g> {
@@ -1192,7 +1193,7 @@ impl<'g> Hierarchy<'g> {
     pub fn grouped(g: &'g Graph, grouping: &Grouping) -> Result<Hierarchy<'g>, String> {
         let mut program = Hierarchy::of(g);
         let groups = Groups::of(grouping, &|name| program.named(name))?;
-        program.tree.place(groups);
+        program.tree.place(groups, program.units.tops.len() > 1);
         program.acts = program.acting();
         Ok(program)
     }
@@ -1286,16 +1287,25 @@ impl<'g> Hierarchy<'g> {
         }
     }
 
-    /// A part as a block: it holds the outermost packages and modules of its code, which no other part holds, and the groups that
-    /// stand in none of these.
+    /// A part as a block: it holds what stands in it (`in_part`). Where that is one group, the part is around it and is not it, and goes by
+    /// its own id.
     fn part(&self, name: &str) -> Block {
+        let mut holds = self.in_part(name);
+        if matches!(holds.as_slice(), [one] if group_name(one).is_some()) {
+            holds = vec![format!("{PART}{name}")];
+        }
+        Block { name: name.to_string(), holds }
+    }
+
+    /// The outermost packages and modules of the code of a part, which no other part holds, and the groups that stand in none of these.
+    fn in_part(&self, name: &str) -> Vec<String> {
         let theirs = self.modules.iter().filter(|(_, part)| part == name);
         let heads: BTreeSet<&str> = theirs.map(|(n, _)| n.id.split('.').next().unwrap_or(&n.id)).collect();
         let id = format!("{PART}{name}");
         let mut holds: Vec<String> = heads.into_iter().map(str::to_string).collect();
         holds.retain(|head| self.tree.stands_in(head, &id));
         holds.extend(self.tree.groups().filter(|group| self.tree.way(group).get(1) == Some(&id)).cloned());
-        Block { name: name.to_string(), holds }
+        holds
     }
 
     /// Whether `id` is the own module of a package that holds no code.
@@ -1311,7 +1321,7 @@ impl<'g> Hierarchy<'g> {
             return holds.iter().any(|id| self.counts(id, tests));
         }
         if let Some(part) = id.strip_prefix(PART) {
-            return self.part(part).holds.iter().any(|id| self.counts(id, tests));
+            return self.in_part(part).iter().any(|id| self.counts(id, tests));
         }
         if let Some(n) = self.tree.definition(id) {
             return tests || !self.tree.is_test(n);
@@ -1663,6 +1673,14 @@ impl<'g> Hierarchy<'g> {
         self.units.tops.iter().any(|(id, _)| id == part).then(|| format!("{PART}{part}"))
     }
 
+    /// Whether `id` is the whole id of a block in a module: a class, a function, or the module's own code beside them. The ids of others may
+    /// end in it (`web.page`, a function of the module `web`, beside the module `shop.web.page`).
+    fn is_written(&self, id: &str) -> bool {
+        let defined = self.tree.definition(id).filter(|n| !n.library && n.kind != NodeKind::External);
+        let own = || self.tree.told_apart(id) && self.modules.iter().any(|(n, _)| id.strip_suffix('$') == Some(&n.id));
+        defined.is_some_and(|n| self.tree.within(id, &n.module) == [id]) || own() && self.stands_beside(id, true)
+    }
+
     /// The blocks that go by `name`, by their ids or as an outline prints them: those of the levels, else any other module or package.
     fn called(&self, name: &str) -> Vec<String> {
         let ends = format!(".{name}");
@@ -1695,7 +1713,8 @@ impl<'g> Hierarchy<'g> {
     /// The ids `name`, that a group is said to hold, is of: the one it is, else those of the blocks that go by it, else those of the
     /// classes and functions. A name of code that stays with what holds it is refused with what that is.
     fn named(&self, name: &str) -> Result<Vec<String>, String> {
-        let blocks = self.by_id(name).map_or_else(|| self.outermost_of(self.called(name)), |id| vec![id]);
+        let itself = || self.is_written(name).then(|| name.to_string());
+        let blocks = itself().or_else(|| self.by_id(name)).map_or_else(|| self.outermost_of(self.called(name)), |id| vec![id]);
         if !blocks.is_empty() {
             return Ok(blocks);
         }

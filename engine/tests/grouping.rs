@@ -144,7 +144,12 @@ fn graphs() -> &'static [(String, Graph)] {
             threads.into_iter().map(|t| t.join().expect("reads")).collect()
         });
         read.extend(["python", "rust", "typescript"].map(|language| (format!("a package of its own, {language}"), own_module(language))));
-        read.extend([("many".to_string(), many()), ("deep".to_string(), deep()), ("values".to_string(), values())]);
+        read.extend([
+            ("many".to_string(), many()),
+            ("deep".to_string(), deep()),
+            ("values".to_string(), values()),
+            ("ends".to_string(), common::ends_alike()),
+        ]);
         let parts = read.iter().filter(|(_, g)| g.parts.len() > 1).count();
         assert!(read.len() > 20 && parts > 2, "{} programs, {parts} of several parts", read.len());
         read
@@ -216,15 +221,20 @@ impl<'g> Code<'g> {
     }
 }
 
-/// The groups of a grouping by their ids, `group:` and the name, each with what it holds.
-fn groups(of: &[Group]) -> BTreeMap<String, Vec<String>> {
+/// A group of the code `holds`, by its ids.
+fn group(name: &str, holds: impl IntoIterator<Item = String>) -> Group {
+    Group { name: name.into(), holds: holds.into_iter().map(Held::Code).collect(), outside: None }
+}
+
+/// The groups of a grouping by their ids, `group:` and the name, each with what it holds and the block it stands outside of.
+fn groups(of: &[Group]) -> BTreeMap<String, (Vec<String>, Option<String>)> {
     let mut out = BTreeMap::new();
     for group in of {
         let holds = group.holds.iter().map(|h| match h {
             Held::Code(id) => id.clone(),
             Held::Group(inner) => format!("group:{}", inner.name),
         });
-        out.insert(format!("group:{}", group.name), holds.collect());
+        out.insert(format!("group:{}", group.name), (holds.collect(), group.outside.clone()));
         let inner = group.holds.iter().filter_map(|h| if let Held::Group(inner) = h { Some(inner.clone()) } else { None });
         out.extend(groups(&inner.collect::<Vec<_>>()));
     }
@@ -236,12 +246,15 @@ fn groups(of: &[Group]) -> BTreeMap<String, Vec<String>> {
 struct Grouped<'g> {
     code: Code<'g>,
     groups: BTreeMap<String, Vec<String>>,
+    outside: BTreeMap<String, Option<String>>,
     places: BTreeMap<String, Option<String>>,
 }
 
 impl<'g> Grouped<'g> {
     fn of(g: &'g Graph, grouping: &Grouping) -> Grouped<'g> {
-        let mut out = Grouped { code: Code::of(g), groups: groups(&grouping.groups), places: BTreeMap::new() };
+        let of = groups(&grouping.groups).into_iter().map(|(id, (holds, outside))| ((id.clone(), holds), (id, outside)));
+        let (groups, outside) = of.unzip();
+        let mut out = Grouped { code: Code::of(g), groups, outside, places: BTreeMap::new() };
         for group in out.groups.keys().cloned().collect::<Vec<_>>() {
             out.place(&group);
         }
@@ -258,15 +271,20 @@ impl<'g> Grouped<'g> {
         self.groups.iter().find(|(_, holds)| holds.iter().any(|h| h == id)).map(|(group, _)| group.clone())
     }
 
-    /// Where a group stands: the smallest block of the code that holds blocks and all of the group. If that stands in a group this one is
-    /// not written in, beside that group, wherever it stands; and never outside the group this one is written in.
+    /// Where a group stands: the smallest block of the code that holds blocks and all of the group, of those outside the block it is said to
+    /// stand outside of; outside a part beside the parts, where there are more. If that block stands in a group this one is not written
+    /// in, beside that group, wherever it stands; and never outside the group this one is written in.
     fn place(&mut self, group: &str) -> Option<String> {
         if let Some(place) = self.places.get(group) {
             return place.clone();
         }
         let around = self.holder(group);
-        let above: Vec<String> = self.code.above(&self.names(group)).into_iter().map(str::to_string).collect();
-        let mut at = above.into_iter().find(|id| !beside_definitions(self.code.g, id));
+        let above = self.code.above(&self.names(group)).into_iter().filter(|id| !beside_definitions(self.code.g, id));
+        let mut above: Vec<String> = above.map(str::to_string).collect();
+        if let Some(i) = self.outside[group].as_ref().and_then(|out| above.iter().position(|id| id == out)) {
+            above.drain(..if self.code.g.parts.len() > 1 { i + 1 } else { (i + 1).min(above.len() - 1) });
+        }
+        let mut at = above.into_iter().next();
         let place = loop {
             let Some(here) = at else { break around };
             let up = self.up_to(&here);
@@ -346,13 +364,14 @@ fn nameable(g: &Graph) -> Vec<String> {
     Code::of(g).sets.into_keys().filter(named).collect()
 }
 
-/// A grouping as it is drawn: which program, what each group of four names, anything or something in what another names, and which is
-/// written in which.
+/// A grouping as it is drawn: which program, what each group of four names, anything or something in what another names, which is
+/// written in which, and which stands outside a block that holds something of it, or outside one of any kind.
 #[derive(Clone, Debug)]
 struct Drawn {
     program: Index,
     names: Vec<(Index, Option<Index>, usize)>,
     within: Vec<Option<Index>>,
+    outside: Vec<Option<(bool, Index)>>,
 }
 
 /// The names of the groups: one that a package of some programs has, and one a shell reads otherwise.
@@ -378,10 +397,17 @@ impl Drawn {
                 holds[*group].insert(id.to_string());
             }
         }
+        let out = |holds: &BTreeSet<String>, at: &Option<(bool, Index)>| {
+            let (around, at) = at.as_ref()?;
+            let around = holds.first().filter(|_| *around).map_or(vec![], |id| code.above(&[id.as_str()]));
+            let blocks = if around.is_empty() { ids.iter().map(String::as_str).collect() } else { around };
+            Some(at.get(&blocks).to_string())
+        };
         let mut made: Vec<Group> = holds
             .into_iter()
             .zip(NAMES)
-            .map(|(holds, name)| Group { name: name.into(), holds: holds.into_iter().map(Held::Code).collect() })
+            .zip(&self.outside)
+            .map(|((holds, name), at)| Group { outside: out(&holds, at), ..group(name, holds) })
             .collect();
         // a group is written in one drawn before it, so none in itself
         for i in (1..made.len()).rev() {
@@ -399,7 +425,8 @@ impl Drawn {
 fn drawn() -> impl Strategy<Value = Drawn> {
     let names = prop::collection::vec((any::<Index>(), prop::option::of(any::<Index>()), 0..NAMES.len()), 1..9);
     let within = prop::collection::vec(prop::option::of(any::<Index>()), NAMES.len());
-    (any::<Index>(), names, within).prop_map(|(program, names, within)| Drawn { program, names, within })
+    let outside = prop::collection::vec(prop::option::weighted(0.4, (prop::bool::weighted(0.8), any::<Index>())), NAMES.len());
+    (any::<Index>(), names, within, outside).prop_map(|(program, names, within, outside)| Drawn { program, names, within, outside })
 }
 
 /// Asks `law` of `cases` programs with a grouping drawn on each, the same ones for each law.
@@ -476,7 +503,7 @@ fn one_grouping_has_one_outline_however_it_is_written() {
             Held::Group(inner) => Held::Group(turned(std::slice::from_ref(inner)).remove(0)),
             code => code.clone(),
         };
-        groups.iter().rev().map(|g| Group { name: g.name.clone(), holds: g.holds.iter().rev().map(held).collect() }).collect()
+        groups.iter().rev().map(|g| Group { holds: g.holds.iter().rev().map(held).collect(), ..g.clone() }).collect()
     }
     on_drawn_groupings(300, |g, grouping| {
         let (one, other) = (grouped(g, grouping), grouped(g, &Grouping { groups: turned(&grouping.groups) }));
@@ -611,7 +638,7 @@ fn a_grouping_that_repeats_a_level_is_that_level() {
     for (name, g) in graphs() {
         for level in Hierarchy::of(g).levels().into_iter().filter(|l| l.blocks().len() > 1) {
             let id = |b: &Block| if level.of().is_empty() { format!("part:{}", b.name) } else { b.holds[0].clone() };
-            let group = |b: &Block| Group { name: b.name.clone(), holds: vec![Held::Code(id(b))] };
+            let group = |b: &Block| group(&b.name, [id(b)]);
             let h = grouped(g, &Grouping { groups: level.blocks().iter().map(group).collect() });
             let again = h.levels().into_iter().find(|l| l.of() == level.of() && l.blocks().len() == level.blocks().len());
             let again = again.unwrap_or_else(|| panic!("{name}: the level of `{}` stands", level.of()));
@@ -625,7 +652,7 @@ fn a_grouping_that_repeats_a_level_is_that_level() {
 }
 
 /// Groups of groups, closed, are what one grouping by the outer groups gives: a quotient of a quotient is the quotient by the
-/// composite. Only what an outer group is said to hold differs, which is what someone wrote.
+/// composite. Only what an outer group is said to hold differs, and what is said of the groups in it, which is what someone wrote.
 #[test]
 fn grouping_twice_is_grouping_by_the_composite() {
     let nested = std::sync::atomic::AtomicUsize::new(0);
@@ -634,7 +661,7 @@ fn grouping_twice_is_grouping_by_the_composite() {
             let held = |h: &Held| if let Held::Group(inner) = h { code(inner) } else { vec![h.clone()] };
             of.holds.iter().flat_map(held).collect()
         }
-        let outer = Grouping { groups: grouping.groups.iter().map(|g| Group { name: g.name.clone(), holds: code(g) }).collect() };
+        let outer = Grouping { groups: grouping.groups.iter().map(|g| Group { holds: code(g), ..g.clone() }).collect() };
         nested.fetch_add(usize::from(outer != *grouping), std::sync::atomic::Ordering::Relaxed);
         let (twice, once) = (grouped(g, grouping), grouped(g, &outer));
         let own = |h: &Hierarchy| -> BTreeSet<String> {
@@ -655,7 +682,7 @@ fn grouping_twice_is_grouping_by_the_composite() {
             let told = |blocks: &Blocks| -> Value {
                 let mut o = Outline::of(g, blocks);
                 o.blocks.iter_mut().filter(|b| b.group).for_each(|b| b.holds.clear());
-                without(data(&o), &["next", "elsewhere"])
+                without(data(&o), &["next", "elsewhere", "unknown"])
             };
             // a place that is one group is passed through to what that holds, which is where the two differ
             if a.asked().is_empty() && b.asked().is_empty() {
@@ -667,16 +694,18 @@ fn grouping_twice_is_grouping_by_the_composite() {
     assert!(nested.into_inner() > 20, "groups are drawn in groups");
 }
 
-/// Outside a block that holds all of a group's code nothing changes by the group, not a line, a name or a number: outside an opened
-/// block stands the picture it had closed. Three things are said beside that: that the group stands in the block; the way on, which may
+/// Outside a block that a group stands in nothing changes by the group, not a line, a name or a number: outside an opened
+/// block stands the picture it had closed. So it is of a group in the smallest block that holds all of its code, and of one that is said to
+/// stand further out, as long as that is in the block. Three things are said beside that: that the group stands in the block; the way on, which may
 /// lead into the block where it held no blocks; and in a program of several parts, whose rest is told by what stands in each part, a
 /// group that stands in one.
 #[test]
 fn outside_the_block_a_group_stands_in_nothing_changes() {
     let met = std::sync::atomic::AtomicUsize::new(0);
-    let draw = (any::<Index>(), any::<Index>(), prop::collection::vec(any::<Index>(), 1..5));
+    let further = std::sync::atomic::AtomicUsize::new(0);
+    let draw = (any::<Index>(), any::<Index>(), prop::collection::vec(any::<Index>(), 1..5), prop::option::of(any::<Index>()));
     let mut runner = common::draws(300 * common::times(), "a group in a block");
-    let asked = runner.run(&draw, |(program, around, names)| {
+    let asked = runner.run(&draw, |(program, around, names, outside)| {
         let (name, g) = program.get(graphs());
         let ids = nameable(g);
         let code = Code::of(g);
@@ -690,8 +719,11 @@ fn outside_the_block_a_group_stands_in_nothing_changes() {
         let Some(around) = blocks.get(around.index(blocks.len().max(1))) else { return Ok(()) };
         let within: Vec<&String> = ids.iter().filter(|id| inside(id, around)).collect();
         let holds: BTreeSet<&String> = names.iter().map(|i| *i.get(&within)).collect();
-        let grouping =
-            Grouping { groups: vec![Group { name: "Runs".into(), holds: holds.iter().map(|id| Held::Code(id.to_string())).collect() }] };
+        let held: Vec<&str> = holds.iter().map(|id| id.as_str()).collect();
+        let row: Vec<&str> = code.above(&held).into_iter().filter(|up| inside(up, around) && !beside_definitions(g, up)).collect();
+        let outside = outside.filter(|_| !row.is_empty()).map(|at| at.get(&row).to_string());
+        further.fetch_add(usize::from(outside.is_some()), std::sync::atomic::Ordering::Relaxed);
+        let grouping = Grouping { groups: vec![Group { outside, ..group("Runs", holds.iter().map(|id| id.to_string())) }] };
         let (h, with) = (Hierarchy::of(g), grouped(g, &grouping));
         let places: BTreeSet<String> = h.levels().iter().flat_map(|l| l.blocks().iter().flat_map(|b| b.holds.clone())).collect();
         let places = places.into_iter().filter(|id| id != *around && !inside(id, around));
@@ -708,7 +740,8 @@ fn outside_the_block_a_group_stands_in_nothing_changes() {
         Ok(())
     });
     asked.unwrap_or_else(|why| panic!("{why}\n{}", common::drawn_with()));
-    assert!(met.into_inner() > 100, "there are places outside the block");
+    let (met, further) = (met.into_inner(), further.into_inner());
+    assert!(met > 100 && further > 3, "there are places outside the block, and groups further out in it: {met}, {further}");
 }
 
 /// An opened group shows of its blocks what they show without it: each by the name it has beside the others, and between them the
@@ -731,8 +764,7 @@ fn an_opened_group_shows_its_blocks_as_they_are() {
         if holds.len() < 2 {
             return Ok(());
         }
-        let grouping =
-            Grouping { groups: vec![Group { name: "Runs".into(), holds: holds.iter().map(|id| Held::Code(id.to_string())).collect() }] };
+        let grouping = Grouping { groups: vec![group("Runs", holds.iter().map(|id| id.to_string()))] };
         let opened = grouped(g, &grouping).inside("Runs").expect("the group is a block");
         if opened.of() != "Runs" {
             return Ok(());
@@ -989,7 +1021,8 @@ fn no_line_of_a_group_warns() {
 
 /// No group goes unmentioned: each is a block of the outline, the place it is of or one on the way there, or is named beside the blocks
 /// with where it stands. The name that is given opens that block, of which the group is one; of a group of test code alone it opens the
-/// group; and one is empty exactly where nothing stands in it. The way on and the way to a group are one word to a shell.
+/// group; and one is empty exactly where nothing stands in it. The way on and the way to a group are one word to a shell. A group that is to
+/// stand outside a block that is around nothing it holds is said to.
 #[test]
 fn a_group_that_is_not_drawn_is_named_where_it_stands() {
     // what a shell takes for the word after `before`, as POSIX reads single quotes
@@ -1025,6 +1058,13 @@ fn a_group_that_is_not_drawn_is_named_where_it_stands() {
                 let times = usize::from(shown.contains(name)) + named.iter().filter(|n| **n == name).count();
                 if times != 1 {
                     return wrong(format!("`{name}` is told {times} times"));
+                }
+            }
+            for (group, out) in apart.outside.iter().filter_map(|(group, out)| Some((group, out.as_ref()?))) {
+                let around = apart.names(group).iter().any(|id| apart.code.above(&[id]).contains(&out.as_str()));
+                let said = o.unknown.iter().any(|u| u.apart && u.group == group["group:".len()..] && u.id == *out);
+                if said == around {
+                    return wrong(format!("`{group}` is to stand outside `{out}`, which is around something of it: {around}"));
                 }
             }
             for e in &o.elsewhere {
@@ -1103,6 +1143,58 @@ fn a_group_stands_in_another_where_it_is_written_in_it() {
     assert_eq!(shown(alone, Some("Work")), is(&[("Reading", &[]), ("desk", &[])]));
 }
 
+/// A group stands in the smallest block that holds all of its code, and further out where it is said to stand outside of that: beside the
+/// block it leaves, as far as the group it is written in reaches; in a program of several parts beside the parts, and in one of one part no
+/// further than that. A block that is not around it says nothing, and one the program does not have is named beside the outline.
+#[test]
+fn a_group_stands_outside_the_block_it_leaves() {
+    let parts = &graphs().iter().find(|(name, _)| name == "parts/python/clean").expect("a program of two parts").1;
+    let post = post("python");
+    let at = |g: &Graph, holds: &str, outside: &str| -> Vec<String> {
+        let text = format!(r#"{{"groups": [{{"name": "Runs", "holds": [{holds}], "outside": "{outside}"}}]}}"#);
+        let h = grouped(g, &Grouping::read(&text).expect("a grouping"));
+        let shown = |level: &Blocks| level.blocks().iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+        let levels = [h.levels(), vec![h.top()]].concat();
+        shown(levels.iter().find(|level| level.blocks().iter().any(|b| b.name == "Runs")).expect("the group is in a level"))
+    };
+    let table = r#""tariff.table""#;
+    for (outside, beside) in [
+        ("desk", ["Runs", "limits"].as_slice()),
+        ("tariff", &["Runs", "desk", "parcels", "tariff"]),
+        // the picture passes through the one package of the program, so outside that a group stands where its blocks do
+        ("post", &["Runs", "desk", "parcels", "tariff"]),
+        ("part:post", &["Runs", "desk", "parcels", "tariff"]),
+    ] {
+        let is = at(&post, table, outside);
+        assert_eq!(is.iter().map(String::as_str).collect::<BTreeSet<_>>(), beside.iter().copied().collect(), "outside `{outside}`");
+    }
+    assert_eq!(at(parts, r#""billing.main.read""#, "part:billing"), ["billing", "orders", "Runs"], "beside the parts");
+    // the one part of a program is all of it, and nothing stands around a group that holds that
+    for outside in ["", r#", "outside": "tariff""#] {
+        let all = format!(r#"{{"groups": [{{"name": "All", "holds": ["part:post"]{outside}}}]}}"#);
+        let top = grouped(&post, &Grouping::read(&all).expect("a grouping")).top();
+        assert!(top.blocks().iter().map(|b| b.name.as_str()).eq(["desk", "parcels", "tariff"]), "{top:?}");
+    }
+    let within = r#"{"groups": [{"name": "Work", "holds": ["tariff", {"name": "In", "holds": ["tariff.table"], "outside": "tariff"}]}]}"#;
+    let within = grouped(&post, &Grouping::read(within).expect("a grouping"));
+    let work = within.inside("Work").expect("a block");
+    let work: BTreeSet<&str> = work.blocks().iter().map(|b| b.name.as_str()).collect();
+    assert_eq!(work, ["In", "tariff"].into(), "in the group it is written in");
+    let gone = r#"{"groups": [{"name": "Runs", "holds": ["desk"], "outside": "ledger"}]}"#;
+    let gone = Outline::of(&post, &grouped(&post, &Grouping::read(gone).expect("a grouping")).top());
+    assert!(gone.text(&Look::plain()).contains("No block, class or function goes by `ledger`, which the group Runs names."));
+    // a part and its package go by one name, and which of the two a group stands in is said
+    let ends = common::ends_alike();
+    let stands = |outside: &str| {
+        let text = format!(r#"{{"groups": [{{"name": "Runs", "holds": ["shop.web.page"]{outside}}}]}}"#);
+        let h = grouped(&ends, &Grouping::read(&text).expect("a grouping"));
+        Outline::of(&ends, &h.inside("part:web").expect("a part")).text(&Look::plain())
+    };
+    assert!(stands("").contains("in `shop.web`"), "{}", stands(""));
+    let further = stands(r#", "outside": "shop""#);
+    assert!(further.contains("in the part `shop`") && !further.contains("in `shop`"), "{further}");
+}
+
 /// An outline without the tests is that of the program as if they were not written. The tests of a package stand in the module they test, or
 /// in the package's own module, which is then no block of the program: asked for by its name it shows the tests, and a group that holds
 /// nothing else is a group of test code, told as one. A module that keeps a table is a block, also where a test is all that reads it.
@@ -1130,7 +1222,7 @@ fn post(language: &str) -> Graph {
 }
 
 fn one(name: &str, holds: &[&str]) -> Grouping {
-    Grouping { groups: vec![Group { name: name.into(), holds: holds.iter().map(|id| Held::Code(id.to_string())).collect() }] }
+    Grouping { groups: vec![group(name, holds.iter().map(|id| id.to_string()))] }
 }
 
 /// What an outline gives an id of, a group can hold by that id: each block of each level and of each module opened, and of the names of an
@@ -1272,6 +1364,9 @@ fn what_is_no_map_is_refused() {
         (r#"{"groups": [], "colour": "red"}"#, &["`colour`"]),
         (r#"{"groups": [{"name": "Runs"}]}"#, &["Runs", "`holds`"]),
         (r#"{"groups": [{"name": "Runs", "holds": [7]}]}"#, &["Runs", "7"]),
+        (r#"{"groups": [{"name": "Runs", "holds": ["desk"], "outside": 7}]}"#, &["Runs", "`outside`", "7"]),
+        (r#"{"groups": [{"name": "Runs", "holds": ["desk"], "outside": " "}]}"#, &["Runs", "`outside`"]),
+        (r#"{"groups": [{"name": "Runs", "holds": ["desk"], "outside": "Tariff.price"}]}"#, &["Runs", "outside", "method"]),
         (r#"{"groups": [{"name": "Runs", "holds": ["desk"]}"#, &["JSON", "line 1"]),
     ] {
         let why = refused(text);
@@ -1416,9 +1511,8 @@ impl Sketch {
                 continue;
             }
             let ids = moved.iter().map(|&d| format!("{}.{}", self.id(was[d]), self.defs[d].name(d)));
-            let holds = [self.id(module)].into_iter().chain(ids).map(Held::Code).collect();
             let path = self.path(module);
-            let group = Group { name: path[path.len() - 1].clone(), holds };
+            let group = group(&path[path.len() - 1], [self.id(module)].into_iter().chain(ids));
             if !self.packages || !self.entered().contains(&path[0]) {
                 groups.push(group);
             } else {
@@ -1427,7 +1521,7 @@ impl Sketch {
                 held.push(Held::Group(group));
             }
         }
-        groups.extend(packages.into_iter().map(|(name, holds)| Group { name, holds }));
+        groups.extend(packages.into_iter().map(|(name, holds)| Group { holds, ..group(&name, []) }));
         Grouping { groups }
     }
 
