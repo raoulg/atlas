@@ -1033,6 +1033,10 @@ fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
                     said.push((code, one(value, "")));
                 }
             }
+            // a module is no value, so what reads a value of its name, among a macro's tokens, reads none of it
+            if function.is_empty() {
+                said.push(("use crate::home::*;\n\npub fn f() -> bool {\n    cfg!(sign)\n}\n".to_string(), Uses::new()));
+            }
             asks(&files, "src/{}.rs", said);
         }
     }
@@ -1042,10 +1046,10 @@ fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
     // what `home` binds `sign` to: where names asked of it are written, or that it is a value or a function
     let bindings = [
         ("", None, None),
-        ("def sign(x):\n    return x\n", None, Some(("pack.home.sign", ""))),
+        ("def sign(x):\n    return x\n", Some(one("pack.home.sign", "")), Some(("pack.home.sign", ""))),
         ("class Box:\n    LIMIT = Kind = key = 1\n\n\nsign = Box()\n", Some(one("pack.home", "sign")), Some(("pack.home", "sign"))),
         ("from pack import far as sign\n", Some(all_of("pack.far")), None),
-        ("from pack.far import key as sign\n", None, Some(("pack.far.key", ""))),
+        ("from pack.far import key as sign\n", Some(one("pack.far.key", "")), Some(("pack.far.key", ""))),
         ("import json as sign\n", Some(one("pack.home", "sign")), None),
         ("import typing\n\nif typing.TYPE_CHECKING:\n    from pack.home import sign\nelse:\n    sign = object()\n", None, None),
     ];
@@ -1119,12 +1123,12 @@ fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
     let whole = |at: &str| format!("export function f() {{\n  return [{at}LIMIT, {at}Kind, {at}key];\n}}\n");
     let bindings = [
         ("export const none = 1;\n", None, None),
-        ("export function sign(x: number) {\n  return x;\n}\n", None, Some(("pack.home.sign", ""))),
+        ("export function sign(x: number) {\n  return x;\n}\n", Some(one("pack.home.sign", "")), Some(("pack.home.sign", ""))),
         ("export const sign = { LIMIT: 1, Kind: 1, key: 1 };\n", Some(one("pack.home", "sign")), Some(("pack.home", "sign"))),
         ("export * as sign from \"../far.js\";\n", Some(all_of("pack.far")), None),
         ("import * as far from \"../far.js\";\nexport { far as sign };\n", Some(all_of("pack.far")), None),
         ("import * as sign from \"../far.js\";\nexport { sign };\n", Some(all_of("pack.far")), None),
-        ("export { key as sign } from \"../far.js\";\n", None, Some(("pack.far.key", ""))),
+        ("export { key as sign } from \"../far.js\";\n", Some(one("pack.far.key", "")), Some(("pack.far.key", ""))),
     ];
     let folders =
         [("", ""), ("src/home/sign.ts", "sign"), ("src/home/sign/index.ts", "sign/index"), ("src/home/sign/limits.ts", "sign/limits")];
@@ -1150,6 +1154,7 @@ fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
                     format!("import * as home from \"./home/index.js\";\n\n{}", whole("home.sign")),
                     format!("import {{ sign }} from \"./hub.js\";\n\n{}", whole("sign")),
                     format!("import {{ home }} from \"./hub.js\";\n\n{}", whole("home.sign")),
+                    format!("const {{ sign }} = await import(\"./home/index.js\");\n\n{}", whole("sign")),
                 ]
             };
             if let Some(names) = names {
@@ -1161,6 +1166,42 @@ fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
             asks(&files, "src/{}.ts", said);
         }
     }
+}
+
+/// What a language and its libraries have goes by its own name beside a module of the program that has it too: a primitive type where the
+/// module writes none of the names after it, and a crate that is named as one. And in a module written in place a path starts at the
+/// modules in that one, before those that the file takes.
+#[test]
+fn a_name_is_the_nearest_that_has_it() {
+    let code = "pub const LIMIT: i32 = 3;\n\npub struct Kind;\n\npub fn key() -> i32 {\n    1\n}\n";
+    let files = [
+        ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", "pub mod home;\n"),
+        ("src/home.rs", "pub mod mem;\npub mod str;\n"),
+        ("src/home/mem.rs", code),
+        ("src/home/str.rs", code),
+    ];
+    let files = files.map(|(file, text)| (file.to_string(), text.to_string()));
+    let said = [
+        ("use crate::home::*;\n\npub fn f() -> [fn(&str) -> String; 1] {\n    [str::to_owned]\n}\n", Uses::new()),
+        ("use crate::home::*;\n\npub fn f() -> i32 {\n    str::LIMIT\n}\n", one("pack.home.str", "LIMIT")),
+        ("use crate::home::str;\n\npub fn f() -> i32 {\n    str::LIMIT\n}\n", one("pack.home.str", "LIMIT")),
+        (
+            "extern crate core as mem;\nuse crate::home::*;\n\npub fn f() -> [fn() -> usize; 1] {\n    [mem::mem::size_of::<i32>]\n}\n",
+            Uses::new(),
+        ),
+        ("use crate::home::*;\n\npub fn f() -> i32 {\n    mem::LIMIT\n}\n", one("pack.home.mem", "LIMIT")),
+    ];
+    asks(&files, "src/{}.rs", said.map(|(code, uses)| (code.to_string(), uses)).to_vec());
+
+    let inner = format!(
+        "use crate::home::mem;\n\nmod inner {{\n    mod mem {{\n{code}}}\n\n    pub fn f() -> i32 {{\n        mem::LIMIT\n    }}\n}}\n"
+    );
+    let whole = format!("{}pub mod work;\n", files[1].1);
+    let files = files.iter().map(|(file, text)| (file.as_str(), if file == "src/lib.rs" { whole.as_str() } else { text.as_str() }));
+    let g = written(&files.chain([("src/work.rs", inner.as_str())]).collect::<Vec<_>>());
+    let of = g.dependences(true).into_iter().filter(|u| u.src == "pack.work.f");
+    assert_eq!(of.map(|u| (u.dst.to_string(), u.via.unwrap_or_default().to_string())).collect::<Uses>(), one("pack.work", "LIMIT"));
 }
 
 /// A module is used alike in a file of its own and written in place in another: by what the code takes of it, and, where all of that is

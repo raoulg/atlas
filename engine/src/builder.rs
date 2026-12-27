@@ -235,7 +235,8 @@ impl GraphBuilder {
         }
     }
 
-    /// Where what the code of the module `m` reads by `read` is written.
+    /// Where what the code of the module `m` reads by `read` is written: nowhere where that is a module that is no value, or what the
+    /// language itself has by a name that stands for a module too (`str::to_owned` beside `mod str;`).
     fn end_of(&self, m: &str, read: &Read, binds: &dyn Binds) -> Option<End> {
         let said = |names: &[&str]| names.iter().rev().map(|name| name.to_string()).collect::<Vec<_>>();
         let end = match &read.taken {
@@ -247,24 +248,25 @@ impl GraphBuilder {
             None if binds.bound(m, read.path[0]).is_some_and(|from| start(&from, binds).is_none()) => return None,
             None => self.follow(m, &said(&read.path), true, &mut vec![], binds),
         };
-        Some(end).filter(|end| self.nodes.contains_key(&end.piece))
+        let is_builtin = read.path.len() > 1 && binds.is_builtin(read.path[0]);
+        let is_module = |end: &End| self.nodes.get(&end.piece).is_none_or(|n| n.kind == NodeKind::Module);
+        Some(end).filter(|end| self.nodes.contains_key(&end.piece) && !(end.is_past && is_module(end)) && (end.is_found || !is_builtin))
     }
 
     /// Where the program writes what `names`, the last first, name one after the other from the place `at` (`Binds`), as its own code has
     /// them (`own`) or as others do. A name is what the place binds it to: what an import gives it, which is one name with what it names
     /// and is followed to where that is written, through however many hand it on; what the place writes itself; or the place below it that
-    /// has the name. The path is followed whole: it never goes on below a function, so a name that is a function too is, on the way to
-    /// another, the place of that name (`mod price; use price::price; price::CENT`), and at its end, where the language has no module as a
-    /// value, the function. `asked` are the names that are being followed.
+    /// has the name. The path is followed whole: where a module and a function are no values with names of their own (`Binds::is_value`), a
+    /// name that is both is on the way to another the module (`mod price; use price::price; price::CENT`), and at its end the function. `asked` are the names that are being followed.
     fn follow(&self, at: &str, names: &[String], own: bool, asked: &mut Vec<String>, binds: &dyn Binds) -> End {
         let home = binds.home(at).unwrap_or(at);
         let below = |path: &str| path.strip_prefix(home).map_or(path, |rest| rest.trim_start_matches('.')).to_string();
         let Some((name, rest)) = names.split_last() else {
             let place = Some(at.to_string()).filter(|at| at != home);
-            return End { piece: home.to_string(), name: place.as_deref().map(below), place, is_past: !binds.is_value() };
+            return End { piece: home.to_string(), name: place.as_deref().map(below), place, is_past: !binds.is_value(), is_found: true };
         };
         let path = format!("{at}.{name}");
-        let written = |name: String| End { piece: home.to_string(), name: Some(name), place: None, is_past: false };
+        let written = |is_found: bool| End { piece: home.to_string(), name: Some(name.clone()), place: None, is_past: false, is_found };
         let is_asked = asked.contains(&path);
         // where what gives the place the name has it from; what gives it to the place of that name means that place (`from . import views`)
         let given = |target: String, asked: &mut Vec<String>| {
@@ -282,7 +284,7 @@ impl GraphBuilder {
         let bound = if own { binds.bound(at, name) } else { binds.taken(at, name) };
         if let Some(target) = bound.filter(|_| !is_asked) {
             // a library's name is written past the program
-            let Some(end) = given(target, asked) else { return written(name.clone()) };
+            let Some(end) = given(target, asked) else { return written(true) };
             if !end.is_past {
                 return end;
             }
@@ -291,13 +293,14 @@ impl GraphBuilder {
         let beneath = binds.beneath(at, name).filter(|_| !is_asked);
         let piece = format!("{home}.{name}");
         if let Some(n) = self.nodes.get(&piece).filter(|n| n.kind != NodeKind::Module) {
-            let end = End { piece, name: None, place: None, is_past: n.kind == NodeKind::Function && !rest.is_empty() };
+            let is_past = n.kind == NodeKind::Function && !rest.is_empty() && !binds.is_value();
+            let end = End { piece, name: None, place: None, is_past, is_found: true };
             if !end.is_past {
                 return end;
             }
             past = past.or(Some(end));
         } else if binds.writes(at, name, !rest.is_empty()) {
-            return written(name.clone());
+            return written(true);
         }
         if binds.holds(at, name) {
             let end = self.follow(&path, rest, false, asked, binds);
@@ -308,7 +311,7 @@ impl GraphBuilder {
         }
         match beneath.and_then(|target| given(target, asked)) {
             Some(end) if !end.is_past || past.is_none() => end,
-            _ => past.unwrap_or_else(|| written(name.clone())),
+            _ => past.unwrap_or_else(|| written(false)),
         }
     }
 
@@ -1501,9 +1504,13 @@ pub trait Binds {
     /// Whether the place writes `name` itself, as something that a path can go on below where it does (`goes_on`): a constant or an
     /// alias, of which the graph holds no piece.
     fn writes(&self, at: &str, name: &str, goes_on: bool) -> bool;
-    /// Whether a module is a value, which a path can end at.
+    /// Whether a module and a function are values with names of their own: what is read can be the one, and goes on below the other.
     fn is_value(&self) -> bool {
         true
+    }
+    /// Whether the language itself has something by the name that has names below it.
+    fn is_builtin(&self, _name: &str) -> bool {
+        false
     }
     /// Whether the place below `at` that has the name `name` goes by it there.
     fn holds(&self, at: &str, name: &str) -> bool {
@@ -1520,8 +1527,10 @@ struct End {
     name: Option<String>,
     /// The place it names, where that is no piece.
     place: Option<String>,
-    /// Whether the path cannot be meant so: it goes on below a function, or ends at a module that is no value.
+    /// Whether the path cannot be meant so: it goes on below a function, or ends at a module, where neither is a value.
     is_past: bool,
+    /// Whether something in the program is seen to write it, or give it.
+    is_found: bool,
 }
 
 /// Where the path of an import starts: the place of the program whose address it is (`shop.core.*`), or that it takes a name of

@@ -2066,14 +2066,17 @@ only trace the graph holds, and it is counted. A name a module hands on is one n
 written, through however many modules hand it on, by its name or by a star or a glob that takes every name.
 
 A path is followed whole, one name after the other, from the place it starts in. A place is what holds names: a module, a
-folder that no file stands for, a module written in place in another (`mod imp { .. }`). The last two are no piece, and what is
-written in them is kept in the module around them. At each place a name is the first of these that the rest of the path can
-mean: what an import of the place gives it, a library's among them, also where a module of the place has that name
-(`settings`, from `orders/settings.py`); what the place writes itself; the place below it that has the name; what a glob
-brings, which in Rust the place's own names stand before. A path goes on below a module or a type and never below a function,
-and in Rust, where a module is no value, a name that is read ends at none. So `price::CENT` is of the module and `price::price`
-the function where both go by `price` (`mod price; pub use price::price;`). An import that gives the place its own module by the
-name it has (`from . import views`) means that module.
+folder that no file stands for, a module written in place in another (`mod imp { .. }`). The last two are no piece, and
+what is written in them is kept in the module around them. At each place a name is the first of these that the rest of the
+path can mean: what an import of the place gives it, a library's among them, also where a module of the place has that
+name (`settings`, from `orders/settings.py`); what the place writes itself; the place below it that has the name; what a
+glob brings, which in Rust the place's own names stand before. What can be meant is the language's to say. In Python and
+TypeScript a module and a function are values with names of their own: what is read can be the module, and
+`send.cache_clear` goes on below the function. In Rust neither is a value: a path goes on below a module or a type and
+never below a function, and what is read is never a module. So there `price::CENT` is of the module and `price::price` the
+function where both go by `price` (`mod price; pub use price::price;`). What the language itself has by a name comes last
+(`str::to_owned` beside `mod str;`). An import that gives the place its own module by the name it has (`from . import
+views`) means that module.
 
 A name a module exports something under (`export { price as cost }`) is one it gives others, and its own code goes by what
 it writes. What an import names is then one of three things: a definition with what it holds; a constant or an alias, by its

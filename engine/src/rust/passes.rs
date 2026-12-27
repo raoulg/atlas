@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
-use super::body::{link_calls, OWN};
+use super::body::{link_calls, OWN, PRIMITIVES};
 use super::globals;
 use super::module::{
     attrs_of, constructs, def_node, doc_of, fn_name, from_file, in_place, items, path_parts, path_to_id, placed, resolve, signature,
@@ -464,6 +464,10 @@ impl Binds for Written<'_> {
         false
     }
 
+    fn is_builtin(&self, name: &str) -> bool {
+        PRIMITIVES.contains(&name)
+    }
+
     /// Below a type a path goes on (`Kind::new`), and below no constant or macro.
     fn writes(&self, at: &str, name: &str, goes_on: bool) -> bool {
         self.places.get(at).is_some_and(|p| if goes_on { p.types.contains(name) } else { p.defines.contains(name) })
@@ -549,10 +553,15 @@ fn taken(
         from_file(&mut parts, u.start_byte(), placed, "self".to_string());
         path_to_id(m, &parts, crate_ids, &|id| module_ids.contains(id))
     };
-    let block = u.parent().filter(|p| p.kind() != "source_file").map(|p| (p.start_byte(), p.end_byte()));
     let names = named.iter().map(|(name, parts)| (name.clone(), id(parts))).collect();
     let globs = starred.iter().map(|parts| id(parts)).filter(|id| !ext::is(id)).collect();
-    Taken { scope: block.map_or(Scope::Module, Scope::Within), names, globs }
+    Taken { scope: block_of(u), names, globs }
+}
+
+/// Where the names that the declaration `u` brings are meant: in the block it stands in, or the module.
+fn block_of(u: TsNode) -> Scope {
+    let block = u.parent().filter(|p| p.kind() != "source_file").map(|p| (p.start_byte(), p.end_byte()));
+    block.map_or(Scope::Module, Scope::Within)
 }
 
 pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, module_ids: &HashSet<String>) {
@@ -571,6 +580,13 @@ pub(super) fn collect_uses(m: &mut Module, crate_ids: &HashMap<String, String>, 
         let test = (under_cfg_test(u, &m.src), u.start_position().row as u32 + 1, seen_outside(u, &m.src));
         tested.resize(out.len(), test);
         wild_tested.resize(wild.len(), test);
+    }
+    for c in walk(m.tree.root_node(), &["extern_crate_declaration"]) {
+        let named = |field: &str| c.child_by_field_name(field).map(|n| text(n, &m.src).to_string());
+        let Some(name) = named("name") else { continue };
+        let of = if name == "self" { Some(&m.krate) } else { crate_ids.get(&name) };
+        let names = HashMap::from([(named("alias").unwrap_or_else(|| name.clone()), of.cloned().unwrap_or_else(|| ext::of(&name)))]);
+        Taken { scope: block_of(c), names, globs: vec![] }.join(&mut m.taken);
     }
     let mut bindings = vec![];
     let mut uses = vec![];
