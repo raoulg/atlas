@@ -46,6 +46,7 @@ pub enum Scope {
 
 /// What the imports of one place give names there: of the module itself, or of a body or a module written in place in it. Each name with
 /// the path of what it names, as an import writes it (`Import::path`).
+#[derive(Clone)]
 pub struct Taken {
     /// Where those names are the ones meant.
     pub scope: Scope,

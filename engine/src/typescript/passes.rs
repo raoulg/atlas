@@ -18,7 +18,7 @@ use super::module::{
 };
 use super::names::{declared, names_of};
 use super::paths::{self, Eval};
-use crate::builder::{brought, foreign_type, ClassInfo, Declared, GraphBuilder};
+use crate::builder::{brought, foreign_type, Binds, ClassInfo, Declared, GraphBuilder};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Node, NodeKind, Resolved, Route, Touch, World};
 use crate::names::{at_the_top, Names, Taken};
@@ -1249,29 +1249,54 @@ fn globals(
     }
 }
 
-/// What the code of the package's modules reads by its names (`GraphBuilder::add_reads`): a module hands on what it exports by a name,
-/// what it takes from another by one, and what an `export *` brings of a module that has it.
-fn add_reads(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
-    let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
-    let names: HashMap<&str, (Names, Vec<String>)> = project.map(|m| (m.id.as_str(), names_of(m, store))).collect();
-    let writes = |module: &str, name: &str| names.get(module).is_some_and(|(n, _)| n.own.contains(name));
-    let bound = |module: &str, name: &str, _: Option<&str>| at_the_top(&modules.get(module)?.taken, name).cloned();
-    let handed = |module: &str, name: &str, _: Option<&str>| {
-        let m = modules.get(module)?;
+/// What the names of the package's modules stand for (`Binds`): a module hands on what it exports by a name, what it takes from another by
+/// one, and what an `export *` brings of a module that has it. `names` are the names the code of each reads and writes.
+struct Meant<'a> {
+    modules: &'a IndexMap<String, Module>,
+    names: HashMap<&'a str, (Names<'a>, Vec<String>)>,
+}
+
+impl Binds for Meant<'_> {
+    fn home(&self, at: &str) -> Option<&str> {
+        self.names.get_key_value(at).map(|(id, _)| *id)
+    }
+
+    fn taken(&self, at: &str, name: &str) -> Option<String> {
+        let m = self.modules.get(at)?;
         let default = m.default.as_ref().filter(|_| name == "default").map(|b| match b {
             Bound::Own(target) => target.clone(),
             Bound::Ext(path) => ext::of(path),
         });
         // a star brings what a module exports, and not what it imports
         let gives = |w: &Module| w.given.contains_key(name) || w.exported.iter().any(|e| e == name);
-        let has = |w: &str| writes(w, name) || modules.get(w).is_some_and(gives);
-        let starred = || brought(&m.wildcards, &has, &|w| modules.get(w).map_or(&[], |w| &w.wildcards)).map(|w| format!("{w}.{name}"));
-        let given = default.or_else(|| m.given.get(name).cloned()).or_else(|| bound(module, name, None));
-        given.or_else(|| if writes(module, name) { None } else { starred() })
-    };
-    for m in modules.values() {
-        let Some(read) = names.get(m.id.as_str()) else { continue };
-        store.add_reads(&m.id, read, &bound, &handed);
+        let has = |w: &str| self.writes(w, name, false) || self.modules.get(w).is_some_and(gives);
+        let theirs = |w: &str| self.modules.get(w).map_or(&[][..], |w| &w.wildcards);
+        let starred = || brought(&m.wildcards, &has, &theirs).map(|w| format!("{w}.{name}"));
+        let given = default.or_else(|| m.given.get(name).cloned()).or_else(|| self.bound(at, name));
+        given.or_else(|| if self.writes(at, name, false) { None } else { starred() })
+    }
+
+    /// The name a module exports something under is none of its own code's.
+    fn bound(&self, at: &str, name: &str) -> Option<String> {
+        at_the_top(&self.modules.get(at)?.taken, name).cloned()
+    }
+
+    fn writes(&self, at: &str, name: &str, _: bool) -> bool {
+        self.names.get(at).is_some_and(|(n, _)| n.own.contains(name))
+    }
+
+    /// A module is found by the path of its file, and goes by no name that another does not give it.
+    fn holds(&self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+/// What the code of the package's modules reads by its names (`GraphBuilder::add_reads`).
+fn add_reads(modules: &IndexMap<String, Module>, store: &mut GraphBuilder) {
+    let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
+    let binds = Meant { modules, names: project.map(|m| (m.id.as_str(), names_of(m, store))).collect() };
+    for (m, read) in modules.values().filter_map(|m| Some((m, binds.names.get(m.id.as_str())?))) {
+        store.add_reads(&m.id, read, &binds);
     }
 }
 

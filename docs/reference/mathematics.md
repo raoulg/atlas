@@ -2063,18 +2063,24 @@ An import is not a use but the trace of one, and it is asked of each name it bri
 what a name names, the use is an element already, and the import would count it twice; where none does, the import is the
 only trace the graph holds, and it is counted. A name a module hands on is one name with the one it hands on
 (`orders.price` is `orders.lines.price`, where `orders/__init__.py` imports it), so an import ends where what it names is
-written, through however many modules hand it on, by its name or by a star or a glob that takes every name. A package may
-hand on a name that one of its modules has too (`settings`, from `orders/settings.py`): the path `orders.settings` then names
-what the package hands on, as it does where the program runs, and not the module. So it is at each step of a path: the module
-the step stands in says first what it binds the name to, a library's among them, and only a name it binds to nothing is the
-piece that has that path. A folder that no file stands for and a module written in place (`mod imp { .. }`) hold names and are
-no piece: the path goes on through the first to what stands below it, and through the second in the module around it, which
-holds what is written there. A name a module exports something under (`export { price as cost }`) is one it gives others, and
-its own code goes by what it writes. What an import names is then one of three
-things: a definition with what it holds; a constant or an alias, by its own name in the module that writes it
-(`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a module, for what is written in it
-and what it hands on from below it. The rule is about the module that imports and what the import names, and about no block,
-so it is settled before any quotient is taken.
+written, through however many modules hand it on, by its name or by a star or a glob that takes every name.
+
+A path is followed whole, one name after the other, from the place it starts in. A place is what holds names: a module, a
+folder that no file stands for, a module written in place in another (`mod imp { .. }`). The last two are no piece, and what is
+written in them is kept in the module around them. At each place a name is the first of these that the rest of the path can
+mean: what an import of the place gives it, a library's among them, also where a module of the place has that name
+(`settings`, from `orders/settings.py`); what the place writes itself; the place below it that has the name; what a glob
+brings, which in Rust the place's own names stand before. A path goes on below a module or a type and never below a function,
+and in Rust, where a module is no value, a name that is read ends at none. So `price::CENT` is of the module and `price::price`
+the function where both go by `price` (`mod price; pub use price::price;`). An import that gives the place its own module by the
+name it has (`from . import views`) means that module.
+
+A name a module exports something under (`export { price as cost }`) is one it gives others, and its own code goes by what
+it writes. What an import names is then one of three things: a definition with what it holds; a constant or an alias, by its
+own name in the module that writes it (`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a
+module, for what is written in it and what it hands on from below it. A place that is no piece is named by the module around
+it, with its name (`use crate::prelude::*`), and that import is counted where the code takes nothing by it. The rule is about the
+module that imports and what the import names, and about no block, so it is settled before any quotient is taken.
 
 Handing on is no use either. A name a module hands on is one with the one it hands on, and an identity is one on both
 sides: for who imports the name, whose use ends where it is written, and for the module that hands it on, whose import
@@ -2101,7 +2107,8 @@ Atlas follows no use between them, which is not to say that there is none.
 **Where.** Which names a module's code reads, `names.rs`: one walk of the module, the same for each language, which says by a
 table (`Syntax`, in the reader's own `names.rs`) how it writes a name and what binds one. `GraphBuilder::add_import` and
 `add_reads`, where an import and a name that is read end, with the name of a constant or an alias (`Edge::via`), and whether
-an import only hands on (`Edge::hands_on`); `settle_reads`, which names are uses of their own. `Graph::uses`; the uses that
+an import only hands on (`Edge::hands_on`); `GraphBuilder::follow`, the path, by what a reader says of its language's places
+(`Binds`); `settle_reads`, which names are uses of their own. `Graph::uses`; the uses that
 count, `Graph::counted`: `Graph::dependences` between the program's own code, which `layers` and the outline read, and
 `Graph::between_modules`, which the page's module panel reads. The laws are in `engine/tests/outline.rs`, the pair is
 `engine/tests/pairs/outline/kept`.

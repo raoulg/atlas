@@ -18,7 +18,7 @@ use super::module::{
 };
 use super::names::{import_scope, names_of};
 use super::paths::{self, At, Built, Eval};
-use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder, Import};
+use crate::builder::{brought, foreign_type, Binds, ClassInfo, GraphBuilder, Import};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Methods, Node, NodeKind, Resolved, Route, Touch, World};
 use crate::names::{at_the_top, Names, Scope, Taken};
@@ -321,9 +321,43 @@ impl<'m> Written<'m> {
     }
 }
 
-/// The lines of the imports of the project's own code (`GraphBuilder::add_import`). `names` are the names the code of each module
-/// reads.
-fn add_imports(store: &mut GraphBuilder, own: &Own, written: &Written, names: &HashMap<&str, (Names, Vec<String>)>) {
+/// What the names of the project's modules stand for (`Binds`). `names` are the names the code of each reads and writes.
+struct Meant<'a, 'm> {
+    written: &'a Written<'m>,
+    names: &'a HashMap<&'m str, (Names<'m>, Vec<String>)>,
+    /// The modules, and the folders above them that no file stands for, each with the module that is there or the nearest above.
+    homes: HashMap<&'m str, &'m str>,
+}
+
+impl<'a, 'm> Meant<'a, 'm> {
+    fn of(written: &'a Written<'m>, names: &'a HashMap<&'m str, (Names<'m>, Vec<String>)>) -> Self {
+        let above = |id: &'m str| std::iter::successors(Some(id), |id| Some(id.rsplit_once('.')?.0));
+        let home = |place: &'m str| above(place).find(|at| names.contains_key(at)).unwrap_or_default();
+        let homes = names.keys().flat_map(|id| above(id)).map(|place| (place, home(place))).collect();
+        Meant { written, names, homes }
+    }
+}
+
+impl Binds for Meant<'_, '_> {
+    fn home(&self, at: &str) -> Option<&str> {
+        self.homes.get(at).copied()
+    }
+
+    /// A library's name that the module writes too, where the import fails or on another version, is what the module writes there.
+    fn taken(&self, at: &str, name: &str) -> Option<String> {
+        let library =
+            |t: &String| !std::iter::successors(Some(t.as_str()), |t| Some(t.rsplit_once('.')?.0)).any(|t| self.homes.contains_key(t));
+        self.written.handed(at, name).filter(|t| !(self.writes(at, name, false) && library(t)))
+    }
+
+    fn writes(&self, at: &str, name: &str, _: bool) -> bool {
+        self.written.assigns(at, name) || self.names.get(at).is_some_and(|(n, _)| n.own.contains(name))
+    }
+}
+
+/// The lines of the imports of the project's own code (`GraphBuilder::add_import`).
+fn add_imports(store: &mut GraphBuilder, own: &Own, binds: &Meant) {
+    let (written, names) = (binds.written, binds.names);
     for m in written.modules.values().filter(|m| m.imports.iter().any(|i| own.holds(&i.path))) {
         // the names the author gives others, where the module is not the package's own, which gives every name it has
         let offers: Vec<String> = declared_all(m).into_iter().flatten().chain(m.offers.iter().cloned()).collect();
@@ -345,22 +379,16 @@ fn add_imports(store: &mut GraphBuilder, own: &Own, written: &Written, names: &H
             let brings = |name: &str| !(star && named(name)) && import.brings(name, &|s| written.has(s, name), &|s| written.stars(s));
             let anew = import.given.as_deref().is_some_and(|name| own_name(name) || rebound(name));
             let gives = (whole || offers.iter().any(|n| brings(n))) && !anew && !read.iter().any(|n| brings(n));
-            store.add_import(&m.id, import, gives, &|module, name, _| written.handed(module, name));
+            store.add_import(&m.id, import, gives, names.get(m.id.as_str()).map(|(n, _)| n), binds);
         }
     }
 }
 
 /// What the code of the project's modules reads by its names (`GraphBuilder::add_reads`).
-fn add_reads(store: &mut GraphBuilder, written: &Written, names: &HashMap<&str, (Names, Vec<String>)>) {
-    let writes = |module: &str, name: &str| names.get(module).is_some_and(|(n, _)| n.own.contains(name));
-    // a library's name that the module writes too, where the import fails or on another version, is what the module writes there
-    let handed = |module: &str, name: &str, _: Option<&str>| {
-        let library = |t: &String| !std::iter::successors(Some(t.as_str()), |t| Some(t.rsplit_once('.')?.0)).any(|t| names.contains_key(t));
-        written.handed(module, name).filter(|t| !(writes(module, name) && library(t)))
-    };
-    for m in written.modules.values() {
-        let Some(read) = names.get(m.id.as_str()) else { continue };
-        store.add_reads(&m.id, read, &handed, &handed);
+fn add_reads(store: &mut GraphBuilder, binds: &Meant) {
+    for m in binds.written.modules.values() {
+        let Some(read) = binds.names.get(m.id.as_str()) else { continue };
+        store.add_reads(&m.id, read, binds);
     }
 }
 
@@ -520,7 +548,8 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
     let written = Written::of(modules, own);
     let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
     let names: HashMap<&str, (Names, Vec<String>)> = project.map(|m| (m.id.as_str(), names_of(m, store))).collect();
-    add_imports(store, own, &written, &names);
+    let binds = Meant::of(&written, &names);
+    add_imports(store, own, &binds);
     let ids: Vec<String> = store.nodes.keys().cloned().collect();
     // bases and annotated fields
     for id in &ids {
@@ -765,7 +794,7 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
     drop(callers);
     let _globals = crate::clock::stage("globals");
     globals(modules, store, types, &sites, own);
-    add_reads(store, &written, &names);
+    add_reads(store, &binds);
     // the work handed to a managed transaction (`session.execute_read(work)`) goes its way
     for (work, kind, dir) in handed {
         if let Some(n) = store.nodes.get_mut(&work) {

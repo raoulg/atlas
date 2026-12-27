@@ -628,6 +628,7 @@ const READS: [Reads; 3] = [
             "pub fn f(x: Option<i32>) -> i32 {\n    let Some(key) = x else { return 0 };\n    key\n}\n",
             "pub fn f(x: i32) -> String {\n    let key = x;\n    format!(\"{key} and {}\", key)\n}\n",
             "pub fn f<Money>(x: Money) -> Money {\n    x\n}\n",
+            "pub fn f(x: i32) -> i32 {\n    let _said = stringify! {\n        mod key {}\n        struct Shape;\n        enum Role {}\n        trait Told {}\n        fn key() -> i32 {\n            1\n        }\n    };\n    x\n}\n",
             "pub fn f(x: i32) -> i32 {\n    const LIMIT: i32 = 1;\n\n    x * LIMIT\n}\n",
             "pub fn test() {}\n\n#[test]\nfn f() {\n    assert!(true);\n}\n",
             "pub struct f {\n    pub key: i32,\n}\n\nimpl f {\n    pub fn more(&self) -> i32 {\n        self.key\n    }\n}\n",
@@ -922,6 +923,286 @@ fn a_path_goes_on_through_what_has_no_code_of_its_own() {
         let said = if hands.is_empty() { &by_hand[..1] } else { &by_hand[..] };
         let got: Vec<_> = uses(&files).into_iter().filter(|(by, ..)| !hands.is_empty() || by.starts_with("pack.core")).collect();
         assert_eq!(got, of(said), "{core_file}");
+    }
+}
+
+/// What code uses: each by the piece or the module, and the name where that is no piece.
+type Uses = BTreeSet<(String, String)>;
+
+/// The three names of a module, a constant, a class and a function, as uses of the module `home` that the graph keeps them in.
+fn all_of(home: &str) -> Uses {
+    [(home.to_string(), "LIMIT".to_string()), (format!("{home}.Kind"), String::new()), (format!("{home}.key"), String::new())].into()
+}
+
+fn one(of: &str, name: &str) -> Uses {
+    [(of.to_string(), name.to_string())].into()
+}
+
+/// The modules that ask for names, each by its code and what the function in it uses, asked of the program of `files`: each uses what it
+/// names, and nothing beside.
+fn asks(files: &[(String, String)], file: &str, asks: Vec<(String, Uses)>) {
+    let modules = asks.iter().enumerate().map(|(i, (code, _))| (file.replace("{}", &format!("ask{i}")), code.clone()));
+    let mut files: Vec<(String, String)> = files.iter().cloned().chain(modules).collect();
+    if let Some((_, root)) = files.iter_mut().find(|(file, _)| file == "src/lib.rs") {
+        root.push_str(&(0..asks.len()).map(|i| format!("pub mod ask{i};\n")).collect::<String>());
+    }
+    let g = written(&files.iter().map(|(file, text)| (file.as_str(), text.as_str())).collect::<Vec<_>>());
+    let uses = g.dependences(true);
+    for (i, (code, said)) in asks.iter().enumerate() {
+        let of = uses.iter().filter(|u| u.src == format!("pack.ask{i}.f"));
+        let got: Uses = of.map(|u| (u.dst.to_string(), u.via.unwrap_or_default().to_string())).collect();
+        let all =
+            files.iter().filter(|(file, _)| !file.contains("ask")).map(|(file, text)| format!("--- {file}\n{text}")).collect::<String>();
+        assert_eq!(&got, said, "{code}\nin the program\n{all}");
+    }
+}
+
+/// A name is what its language says it is, whatever else in the program goes by it: a function and a module of one name, a module in a
+/// file of its own or written in place, one that hands on all it has from elsewhere, a folder with a file that stands for it or without.
+/// Every program in which `sign` of `home` is any of those that the language lets stand together, asked in every way a module is asked.
+#[test]
+fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
+    let code = "pub const LIMIT: i32 = 3;\n\npub struct Kind;\n\npub fn key() -> i32 {\n    1\n}\n";
+    let far = format!("{code}\npub fn sign() -> i32 {{\n    2\n}}\n");
+    let whole = |at: &str| {
+        format!("pub fn f() -> usize {{\n    let one: [fn() -> i32; 1] = [{at}key];\n    one.len() + std::mem::size_of::<{at}Kind>() + {at}LIMIT as usize\n}}\n")
+    };
+    // the module `sign` of `home`: how `home` writes it, the files below it, the path of its names, and where they are written
+    let modules = [
+        ("", vec![], "", ""),
+        ("pub mod sign;\n", vec![("src/home/sign.rs", code.to_string())], "sign", "pack.home.sign"),
+        ("pub mod sign {\n{code}}\n", vec![], "sign", "pack.home"),
+        ("pub use crate::far as sign;\n", vec![], "sign", "pack.far"),
+        ("pub mod sign {\n    pub use crate::far::{key, Kind, LIMIT};\n}\n", vec![], "sign", "pack.far"),
+        ("pub mod sign {\n    pub use crate::far::*;\n}\n", vec![], "sign", "pack.far"),
+        ("pub mod sign {\n    pub mod deep;\n}\n", vec![("src/home/sign/deep.rs", code.to_string())], "sign::deep", "pack.home.sign.deep"),
+        ("pub mod sign {\n    pub mod deep {\n{code}}\n}\n", vec![], "sign::deep", "pack.home"),
+        (
+            "#[cfg(windows)]\npub mod sign {\n    pub use crate::far::{key, Kind, LIMIT};\n}\n\n#[cfg(not(windows))]\npub mod sign {\n{code}}\n",
+            vec![],
+            "sign",
+            "pack.home",
+        ),
+    ];
+    let functions = [
+        ("", ""),
+        ("pub fn sign() -> i32 {\n    1\n}\n", "pack.home.sign"),
+        ("pub use crate::far::sign;\n", "pack.far.sign"),
+        ("pub use crate::wide::*;\n", "pack.wide.sign"),
+        ("macro_rules! sign {\n    () => {\n        1\n    };\n}\n", ""),
+    ];
+    for (module, below, path, home) in &modules {
+        for (function, value) in &functions {
+            // one name given by two `use`s of one module
+            if module.starts_with("pub use") && function.ends_with("sign;\n") {
+                continue;
+            }
+            let module = module.replace("{code}", code);
+            let mut files = vec![
+                ("Cargo.toml".to_string(), "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n".to_string()),
+                ("src/lib.rs".to_string(), "pub mod far;\npub mod home;\npub mod wide;\n".to_string()),
+                ("src/far.rs".to_string(), far.clone()),
+                ("src/wide.rs".to_string(), "pub mod sign;\n\npub fn sign() -> i32 {\n    3\n}\n".to_string()),
+                ("src/wide/sign.rs".to_string(), format!("{code}\npub mod deep {{\n{code}}}\n")),
+                ("src/home.rs".to_string(), format!("{function}\n{module}")),
+            ];
+            files.extend(below.iter().map(|(file, text)| (file.to_string(), text.clone())));
+            let mut said = vec![];
+            if !path.is_empty() {
+                let last = path.rsplit("::").next().unwrap_or_default();
+                for code in [
+                    whole(&format!("crate::home::{path}::")),
+                    format!("use crate::home;\n\n{}", whole(&format!("home::{path}::"))),
+                    format!("use crate::home::{path};\n\n{}", whole(&format!("{last}::"))),
+                    format!("use crate::home::{path} as by;\n\n{}", whole("by::")),
+                    format!("use crate::home::*;\n\n{}", whole(&format!("{path}::"))),
+                    format!("use crate::home::{path}::{{key, Kind, LIMIT}};\n\n{}", whole("")),
+                    format!("use crate::home::{path}::*;\n\n{}", whole("")),
+                    whole("").replace("    let one", &format!("    use crate::home::{path}::{{key, Kind, LIMIT}};\n    let one")),
+                ] {
+                    said.push((code, all_of(home)));
+                }
+            }
+            if !value.is_empty() {
+                let whole = |at: &str| format!("pub fn f() -> [fn() -> i32; 1] {{\n    [{at}sign]\n}}\n");
+                for code in [
+                    whole("crate::home::"),
+                    format!("use crate::home;\n\n{}", whole("home::")),
+                    format!("use crate::home::sign;\n\n{}", whole("")),
+                ] {
+                    said.push((code, one(value, "")));
+                }
+            }
+            asks(&files, "src/{}.rs", said);
+        }
+    }
+
+    let code = "LIMIT = 3\n\n\nclass Kind:\n    pass\n\n\ndef key(x):\n    return x\n";
+    let whole = |at: &str| format!("def f():\n    return [{at}LIMIT, {at}Kind, {at}key]\n");
+    // what `home` binds `sign` to: where names asked of it are written, or that it is a value or a function
+    let bindings = [
+        ("", None, None),
+        ("def sign(x):\n    return x\n", None, Some(("pack.home.sign", ""))),
+        ("class Box:\n    LIMIT = Kind = key = 1\n\n\nsign = Box()\n", Some(one("pack.home", "sign")), Some(("pack.home", "sign"))),
+        ("from pack import far as sign\n", Some(all_of("pack.far")), None),
+        ("from pack.far import key as sign\n", None, Some(("pack.far.key", ""))),
+        ("import json as sign\n", Some(one("pack.home", "sign")), None),
+        ("import typing\n\nif typing.TYPE_CHECKING:\n    from pack.home import sign\nelse:\n    sign = object()\n", None, None),
+    ];
+    let folders: [(&[(&str, &str)], &str); 5] = [
+        (&[], ""),
+        (&[("pack/home/sign.py", code)], "sign"),
+        (&[("pack/home/sign/__init__.py", code)], "sign"),
+        (&[("pack/home/sign/limits.py", code)], "sign.limits"),
+        (&[("pack/home/sign/__init__.py", ""), ("pack/home/sign/limits.py", code)], "sign.limits"),
+    ];
+    for (binding, names, value) in &bindings {
+        // whether `sign` of `home` is the module below it: nothing else has the name, or `home` takes that module by it
+        let is_below = binding.is_empty() || binding.contains("from pack.home import sign\n");
+        for (below, path) in &folders {
+            let mut files = vec![
+                ("pyproject.toml".to_string(), "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n".to_string()),
+                ("pack/__init__.py".to_string(), String::new()),
+                ("pack/far.py".to_string(), code.to_string()),
+                ("pack/home/__init__.py".to_string(), binding.to_string()),
+            ];
+            files.extend(below.iter().map(|(file, text)| (file.to_string(), text.to_string())));
+            let mut said = vec![];
+            if !path.is_empty() {
+                // the module of an import statement is found by its files, whatever the package binds
+                let (above, last) =
+                    path.rsplit_once('.').map_or(("pack.home".to_string(), *path), |(above, last)| (format!("pack.home.{above}"), last));
+                for work in [
+                    format!("from pack.home.{path} import LIMIT, Kind, key\n\n\n{}", whole("")),
+                    format!("from .home.{path} import LIMIT, Kind, key\n\n\n{}", whole("")),
+                    whole("").replace("    return", &format!("    from pack.home.{path} import LIMIT, Kind, key\n    return")),
+                ] {
+                    said.push((work, all_of(&format!("pack.home.{path}"))));
+                }
+                if is_below || path.contains('.') {
+                    said.push((
+                        format!("from {above} import {last}\n\n\n{}", whole(&format!("{last}."))),
+                        all_of(&format!("pack.home.{path}")),
+                    ));
+                }
+                if is_below {
+                    for work in [
+                        format!("import pack.home.{path}\n\n\n{}", whole(&format!("pack.home.{path}."))),
+                        format!("import pack.home.{path} as by\n\n\n{}", whole("by.")),
+                        format!("from pack import home\n\n\n{}", whole(&format!("home.{path}."))),
+                    ] {
+                        said.push((work, all_of(&format!("pack.home.{path}"))));
+                    }
+                }
+            }
+            if let Some(names) = names {
+                for work in [
+                    format!("from pack.home import sign\n\n\n{}", whole("sign.")),
+                    format!("from pack import home\n\n\n{}", whole("home.sign.")),
+                ] {
+                    said.push((work, names.clone()));
+                }
+            }
+            if let Some((of, name)) = value {
+                for work in [
+                    "from pack.home import sign\n\n\ndef f():\n    return [sign]\n",
+                    "from pack import home\n\n\ndef f():\n    return [home.sign]\n",
+                ] {
+                    said.push((work.to_string(), one(of, name)));
+                }
+            }
+            asks(&files, "pack/{}.py", said);
+        }
+    }
+
+    let code = "export const LIMIT = 3;\n\nexport class Kind {}\n\nexport function key(x: number) {\n  return x;\n}\n";
+    let whole = |at: &str| format!("export function f() {{\n  return [{at}LIMIT, {at}Kind, {at}key];\n}}\n");
+    let bindings = [
+        ("export const none = 1;\n", None, None),
+        ("export function sign(x: number) {\n  return x;\n}\n", None, Some(("pack.home.sign", ""))),
+        ("export const sign = { LIMIT: 1, Kind: 1, key: 1 };\n", Some(one("pack.home", "sign")), Some(("pack.home", "sign"))),
+        ("export * as sign from \"../far.js\";\n", Some(all_of("pack.far")), None),
+        ("import * as far from \"../far.js\";\nexport { far as sign };\n", Some(all_of("pack.far")), None),
+        ("import * as sign from \"../far.js\";\nexport { sign };\n", Some(all_of("pack.far")), None),
+        ("export { key as sign } from \"../far.js\";\n", None, Some(("pack.far.key", ""))),
+    ];
+    let folders =
+        [("", ""), ("src/home/sign.ts", "sign"), ("src/home/sign/index.ts", "sign/index"), ("src/home/sign/limits.ts", "sign/limits")];
+    for (binding, names, value) in &bindings {
+        for (below, path) in &folders {
+            let mut files = vec![
+                ("package.json".to_string(), "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n".to_string()),
+                ("src/far.ts".to_string(), code.to_string()),
+                ("src/hub.ts".to_string(), "export * from \"./home/index.js\";\nexport * as home from \"./home/index.js\";\n".to_string()),
+                ("src/home/index.ts".to_string(), binding.to_string()),
+            ];
+            files.extend(Some((below.to_string(), code.to_string())).filter(|_| !below.is_empty()));
+            let mut said = vec![];
+            if !path.is_empty() {
+                let of = format!("pack.home.{}", path.trim_end_matches("/index").replace('/', "."));
+                said.push((format!("import {{ LIMIT, Kind, key }} from \"./home/{path}.js\";\n\n{}", whole("")), all_of(&of)));
+                said.push((format!("import * as by from \"./home/{path}.js\";\n\n{}", whole("by.")), all_of(&of)));
+            }
+            let by = |whole: &dyn Fn(&str) -> String| {
+                [
+                    format!("import {{ sign }} from \"./home/index.js\";\n\n{}", whole("sign")),
+                    format!("import {{ sign as by }} from \"./home/index.js\";\n\n{}", whole("by")),
+                    format!("import * as home from \"./home/index.js\";\n\n{}", whole("home.sign")),
+                    format!("import {{ sign }} from \"./hub.js\";\n\n{}", whole("sign")),
+                    format!("import {{ home }} from \"./hub.js\";\n\n{}", whole("home.sign")),
+                ]
+            };
+            if let Some(names) = names {
+                said.extend(by(&|at| whole(&format!("{at}."))).map(|work| (work, names.clone())));
+            }
+            if let Some((of, name)) = value {
+                said.extend(by(&|at| format!("export function f() {{\n  return [{at}];\n}}\n")).map(|work| (work, one(of, name))));
+            }
+            asks(&files, "src/{}.ts", said);
+        }
+    }
+}
+
+/// A module is used alike in a file of its own and written in place in another: by what the code takes of it, and, where all of that is
+/// written elsewhere, by the import that names it, which is then the only trace of it.
+#[test]
+fn a_module_is_used_alike_in_a_file_and_in_place() {
+    let code = "pub const LIMIT: i32 = 3;\n\npub fn key() -> i32 {\n    1\n}\n";
+    let f = |at: &str| format!("pub fn f() -> i32 {{\n    let one: [fn() -> i32; 1] = [{at}key];\n    one.len() as i32 + {at}LIMIT\n}}\n");
+    let none = "pub fn f() -> i32 {\n    1\n}\n".to_string();
+    for sign in [
+        code.to_string(),
+        "pub use crate::far::{key, LIMIT};\n".to_string(),
+        "pub use crate::far::*;\n".to_string(),
+        "pub use crate::far::key;\n\npub const LIMIT: i32 = 1;\n".to_string(),
+    ] {
+        for (import, body) in [
+            ("use crate::home::sign;", f("sign::")),
+            ("use crate::home::sign::*;", f("")),
+            ("use crate::home::sign::{key, LIMIT};", f("")),
+            ("use crate::home::sign::*;\nuse crate::home::other;", f("").replace("LIMIT", "LIMIT + other()")),
+            ("use crate::home::sign::*;\nuse crate::home::other;", none.replace("    1", "    other()")),
+            ("use crate::home::sign as _;", none.clone()),
+            ("", f("crate::home::sign::")),
+        ] {
+            let work = format!("{import}\n\n{body}");
+            let uses = |home: &str, more: &[(&str, &str)]| -> BTreeSet<(String, String)> {
+                let files = [
+                    ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+                    ("src/lib.rs", "pub mod far;\npub mod home;\npub mod work;\n"),
+                    ("src/far.rs", code),
+                    ("src/home.rs", home),
+                    ("src/work.rs", &work),
+                ];
+                let g = written(&files.into_iter().chain(more.iter().copied()).collect::<Vec<_>>());
+                let uses = g.dependences(true).into_iter().filter(|u| u.src.starts_with("pack.work"));
+                uses.map(|u| (u.src.to_string(), u.dst.replace("pack.home.sign", "pack.home"))).collect()
+            };
+            let other = "pub fn other() -> i32 {\n    1\n}\n";
+            let in_a_file = uses(&format!("pub mod sign;\n\n{other}"), &[("src/home/sign.rs", &sign)]);
+            let in_place = uses(&format!("pub mod sign {{\n{sign}}}\n\n{other}"), &[]);
+            assert_eq!(in_a_file, in_place, "{work}\nof\n{sign}");
+        }
     }
 }
 

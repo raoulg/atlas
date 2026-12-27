@@ -2,7 +2,7 @@
 //! their docs and attributes, the paths and types they name, the signature of a function, and
 //! where a path resolves to.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -353,21 +353,25 @@ pub(super) fn fn_name(f: TsNode, src: &[u8]) -> String {
     f.child_by_field_name("name").map(|n| text(n, src)).unwrap_or("").to_string()
 }
 
-/// The modules of a file written in place in it (`mod tests { .. }`), one in another among them: each with where its body stands.
-pub(super) fn placed(root: TsNode) -> Vec<(TsNode, Range)> {
-    let (mut out, mut todo) = (vec![], named_children(root));
-    while let Some(i) = todo.pop() {
-        if let Some(body) = i.child_by_field_name("body").filter(|_| i.kind() == "mod_item") {
-            out.push((i, (body.start_byte(), body.end_byte())));
-            todo.extend(named_children(body));
+/// The modules of a file written in place in it (`mod tests { .. }`), one in another among them, those around first: each by its names
+/// from the file on (`tests.near`), with its body.
+pub(super) fn placed<'t>(root: TsNode<'t>, src: &[u8]) -> Vec<(String, TsNode<'t>)> {
+    let mut todo: VecDeque<(String, TsNode)> = [(String::new(), root)].into();
+    let mut out = vec![];
+    while let Some((above, holds)) = todo.pop_front() {
+        for m in named_children(holds).into_iter().filter(|i| i.kind() == "mod_item") {
+            let (Some(name), Some(body)) = (m.child_by_field_name("name"), m.child_by_field_name("body")) else { continue };
+            let name = if above.is_empty() { text(name, src).to_string() } else { format!("{above}.{}", text(name, src)) };
+            out.push((name.clone(), body));
+            todo.push_back((name, body));
         }
     }
     out
 }
 
 /// Where the bodies of the modules written in place in a file stand (`placed`).
-pub(super) fn in_place(root: TsNode) -> Vec<Range> {
-    placed(root).into_iter().map(|(_, body)| body).collect()
+pub(super) fn in_place(root: TsNode, src: &[u8]) -> Vec<Range> {
+    placed(root, src).into_iter().map(|(_, body)| (body.start_byte(), body.end_byte())).collect()
 }
 
 /// The path `path`, written at `at`, as the module that is the file writes it: `super` in a module written in place there (`placed`) is

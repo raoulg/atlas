@@ -1827,8 +1827,10 @@ def main() -> None:
                         assert!(uses.iter().any(|(.., to)| to == "tools.check.Check.by"), "{id}: {uses:#?}");
                     }
                     let (before, after) = (uses(&without), uses(&with));
-                    let written = |by: &str| after.iter().any(|(src, _, to)| src == by && to.starts_with("tools.check"));
-                    let kept = |u: &(String, String, String)| after.contains(u) || (u.2 == "app.deep.context" && written(&u.0));
+                    // the file that writes the name, or by the name what is written there
+                    let instead = |kind: &str| if kind == "Imports" { "tools.check" } else { "tools.check.make_check" };
+                    let written = |by: &str, kind: &str| after.iter().any(|(src, _, to)| src == by && to == instead(kind));
+                    let kept = |u: &(String, String, String)| after.contains(u) || (u.2 == "app.deep.context" && written(&u.0, &u.1));
                     assert_eq!(before.iter().filter(|u| !kept(u)).collect::<Vec<_>>(), Vec::<&(String, String, String)>::new(), "{id}");
                     assert_eq!(after, uses(&configured), "{id}");
                     assert!(with.nodes.iter().all(|n| n.breaks.is_none()), "{id}");

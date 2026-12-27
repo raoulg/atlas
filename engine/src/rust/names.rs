@@ -7,12 +7,12 @@ use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
 use super::body::{formats, inline_names};
-use super::module::{from_file, in_place, items, path_parts, path_to_id, resolve, Module};
+use super::module::{from_file, items, path_parts, path_to_id, placed, resolve, Module};
 use crate::body::Range;
 use crate::builder::GraphBuilder;
 use crate::knowledge;
 use crate::model::{NodeKind, Resolved};
-use crate::names::{names, Around, Names, Read, Scope, Syntax, Taken};
+use crate::names::{at_the_top, names, Around, Names, Read, Scope, Syntax, Taken};
 use crate::tree::{named_children, text};
 
 const SYNTAX: Syntax = Syntax {
@@ -40,7 +40,7 @@ fn range(n: TsNode) -> Range {
 }
 
 /// Whether the name `n` names nothing of the module where it stands: a part of a path that starts elsewhere, an associated type or
-/// function by the name its trait gives it, and among the tokens of a macro a field. Of the tokens of an attribute only those of a
+/// function by the name its trait gives it, and among the tokens of a macro a field or the name of an item declared there. Of the tokens of an attribute only those of a
 /// `derive` are names, and an attribute of the language's own is none.
 fn label(n: TsNode, around: &Around, src: &[u8]) -> bool {
     let Some(p) = around.up(0) else { return false };
@@ -54,9 +54,10 @@ fn label(n: TsNode, around: &Around, src: &[u8]) -> bool {
         "token_tree" => {
             let kind = |by| around.beside(0, by).map_or("", |s| s.kind());
             let field = matches!(kind(-1), "." | "::") || matches!(kind(1), ":" | "=");
+            let declared = matches!(kind(-1), "mod" | "fn" | "struct" | "enum" | "trait" | "type");
             let mut out = around.all().skip_while(|p| p.kind() == "token_tree");
             let attribute = out.next().filter(|p| p.kind() == "attribute").and_then(|a| a.named_child(0));
-            field || attribute.is_some_and(|a| text(a, src) != "derive") || imported(around)
+            field || declared || attribute.is_some_and(|a| text(a, src) != "derive") || imported(around)
         }
         _ => false,
     }
@@ -211,9 +212,28 @@ pub(super) fn names_of<'m>(
         }
         piece(item, id);
     }
-    let mut read = names(root, &m.src, &SYNTAX, &pieces, &m.taken, globbed);
+    // a name that a body or a module written in place takes from the module that is the file is one that module has
+    let around = |name: &str, id: &str| id.strip_prefix(m.id.as_str()).and_then(|rest| rest.strip_prefix('.')) == Some(name);
+    let mut taken = m.taken.clone();
+    taken.iter_mut().for_each(|t| t.names.retain(|name, id| !around(name, id)));
+    let globbed = |taken: &Taken, name: &str| globbed(taken, name).filter(|id| !around(name, id));
+    let mut read = names(root, &m.src, &SYNTAX, &pieces, &taken, &globbed);
     read.reads.retain(|r| r.by.is_some() || !tested(r.at));
-    let placed = in_place(root);
+    let places = placed(root, &m.src);
+    let placed: Vec<Range> = places.iter().map(|(_, body)| (body.start_byte(), body.end_byte())).collect();
+    // in a module written in place a path starts at the modules in it before those around it, and with a crate only where the module
+    // has none of that name
+    let has = |name: &str| read.own.contains(name) || at_the_top(&m.taken, name).is_some();
+    let first = |r: &Read| {
+        let around = places.iter().zip(&placed).rev().filter(|(_, (from, to))| (*from..*to).contains(&r.at)).map(|((place, _), _)| place);
+        let of = around.map(|place| format!("{place}.{}", r.path[0])).find(|of| places.iter().any(|(place, _)| place == of));
+        let krate = crate_ids.get(r.path[0]).filter(|_| !has(r.path[0]));
+        of.map(|of| format!("{}.{of}.*", m.id)).or_else(|| krate.map(|id| format!("{id}.*")))
+    };
+    let firsts: Vec<_> = read.reads.iter().map(|r| Some(r).filter(|r| r.taken.is_none() && r.path.len() > 1).and_then(first)).collect();
+    for (r, first) in read.reads.iter_mut().zip(firsts).filter(|(_, first)| first.is_some()) {
+        r.taken = first;
+    }
     // the words a path starts with name a module: `super::super` of `super::super::LIMIT`
     let words = |r: &Read| r.path.iter().take_while(|p| matches!(**p, "crate" | "self" | "super")).count();
     read.reads.retain(|r| r.path.len() > words(r));
