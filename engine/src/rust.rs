@@ -19,6 +19,7 @@ use indexmap::IndexMap;
 
 use crate::builder::GraphBuilder;
 use crate::model::{Node, NodeKind};
+use crate::names::Taken;
 use crate::repo::Repo;
 use crate::tree::span;
 
@@ -26,6 +27,7 @@ mod body;
 mod globals;
 mod libraries;
 mod module;
+mod names;
 mod passes;
 mod paths;
 
@@ -185,6 +187,7 @@ pub fn parse(repo: &Repo, opts: &crate::Options) -> Result<(GraphBuilder, String
                     tree,
                     bindings: HashMap::new(),
                     wildcards: vec![],
+                    taken: Taken::none(),
                     uses: vec![],
                     globs: vec![],
                     generics,

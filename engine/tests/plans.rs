@@ -425,9 +425,9 @@ fn modules_said(program: &Path, g: &Graph) -> BTreeSet<String> {
 }
 
 /// Every module of every program can be selected, and what its panel says is what the graph says: of two modules, that one
-/// uses the other exactly where the code in it uses something of the other (`Graph::uses`), each use counted once; and of
-/// one, that it defines the classes and functions written in it. A sum written in place is written in no module, and code
-/// that writes it uses its variants, whichever other module writes it too.
+/// uses the other exactly where the code in it uses something of the other, by the uses that count (`Graph::between_modules`),
+/// each counted once; and of one, that it defines the classes and functions written in it. A sum written in place is written
+/// in no module, and code that writes it uses its variants, whichever other module writes it too.
 #[test]
 fn a_module_says_what_the_graph_says_of_it() {
     let (tests, all) = all_programs();
@@ -435,25 +435,17 @@ fn a_module_says_what_the_graph_says_of_it() {
     for program in &all {
         let name = program.strip_prefix(&tests).unwrap().display().to_string();
         let g = parts::analyze_repo(&[program.to_path_buf()], &Options::default()).expect("reads the program");
-        let nodes = g.index();
-        let module = |id: &str| {
-            let n = nodes.get(id).filter(|n| n.kind != NodeKind::External)?;
-            nodes.get(if n.kind == NodeKind::Module { id } else { n.module.as_str() }).filter(|m| m.kind == NodeKind::Module).map(|m| &m.id)
-        };
-        let mut uses: BTreeMap<(&String, &String), usize> = BTreeMap::new();
-        for u in g.uses() {
-            if let (Some(a), Some(b)) = (module(u.src), module(u.dst)) {
-                if a != b {
-                    *uses.entry((a, b)).or_default() += 1;
-                }
-            }
-        }
+        let of = |i: usize| g.nodes[i].id.as_str();
+        let uses: Vec<String> = g
+            .between_modules()
+            .iter()
+            .map(|u| format!("uses {} > {} {}", of(u.from), of(u.to), u.by.iter().map(|(_, by)| by.len()).sum::<usize>()))
+            .collect();
         related += uses.len();
         let modules = g.nodes.iter().filter(|n| n.kind == NodeKind::Module).map(|n| format!("module {}", n.id));
         let defined = |n: &&Node| matches!(n.kind, NodeKind::Class | NodeKind::Function) && !n.library && !sum::is(&n.id);
         let defines = g.nodes.iter().filter(defined).map(|n| format!("defines {} {}", n.module, n.id));
-        let expected: BTreeSet<String> =
-            modules.chain(defines).chain(uses.into_iter().map(|((a, b), n)| format!("uses {a} > {b} {n}"))).collect();
+        let expected: BTreeSet<String> = modules.chain(defines).chain(uses).collect();
         let said: BTreeSet<String> = modules_said(program, &g)
             .into_iter()
             .filter(|f| ["module ", "defines ", "uses "].iter().any(|word| f.starts_with(word)))

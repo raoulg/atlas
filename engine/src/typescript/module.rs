@@ -12,6 +12,7 @@ use tree_sitter::{Node as TsNode, Parser, Tree};
 use crate::builder::SigInfo;
 use crate::knowledge;
 use crate::model::{ext, Node, Param, Resolved, Returns};
+use crate::names::Taken;
 use crate::tree::{first_sentence, named_children, text, walk, Wrappers};
 
 pub(crate) const EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -40,11 +41,19 @@ pub(super) struct Module {
     pub(super) aliases: HashMap<String, (Vec<Vec<String>>, bool)>,
     /// Function node id -> the byte range of its body (a block, an arrow, an initializer).
     pub(super) bodies: HashMap<String, (usize, usize)>,
+    /// Where each function and type of the graph is declared, with its id: every declaration of one that has several.
+    pub(super) defs: Vec<((usize, usize), String)>,
     /// The package names the module imports from.
     pub(super) ext_pkgs: HashSet<String>,
     /// Module-level values by the type they hold: `const provider: ProviderLike = ..`,
     /// `const api = new Api()`.
     pub(super) values: HashMap<String, Vec<String>>,
+    /// What its imports give names for its own code, by where each is meant: its own first, then those a body makes as it runs
+    /// (`const { ApiProvider } = await import("./api-provider")`).
+    pub(super) taken: Vec<Taken>,
+    /// What others take from it by a name it exports something under, which is no name of its own code: `export { a as b }`,
+    /// `export { c } from "./c"`, `export * as d from "./d"`.
+    pub(super) given: HashMap<String, String>,
     /// Names a body imports when it runs: `const { ApiProvider } = await import("./api-provider")`.
     pub(super) dynamic: HashMap<String, Bound>,
     /// The names the module exports: `export function`, `export { a as b }`, `export * from`.
@@ -95,8 +104,11 @@ impl Module {
             wildcards: vec![],
             aliases: HashMap::new(),
             bodies: HashMap::new(),
+            defs: vec![],
             ext_pkgs: HashSet::new(),
             values: HashMap::new(),
+            taken: Taken::none(),
+            given: HashMap::new(),
             dynamic: HashMap::new(),
             exported: vec![],
             routers: HashSet::new(),

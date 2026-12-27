@@ -9,19 +9,21 @@ use indexmap::IndexMap;
 use tree_sitter::Node as TsNode;
 
 use super::body::{
-    bound_in_scope, by_name, changed, changed_params, changed_whole, field_default, handed, library_change, link_calls, positional,
-    root_name, sites, Arg, Changing, Evaluated, Seen, OWN,
+    by_name, changed, changed_params, changed_whole, field_default, handed, library_change, link_calls, positional, root_name, sites, Arg,
+    Changing, Evaluated, Seen, OWN,
 };
 use super::module::{
     call_path, declared, def_node, defined, doc_of, dotted, iter_defs, lib_of, module_at, package_of, private, resolve, signature,
     top_assignments, type_names, Module, Own, DOOR,
 };
+use super::names::{import_scope, names_of};
 use super::paths::{self, At, Built, Eval};
-use crate::builder::{brought, foreign_type, ClassInfo, GraphBuilder, Import};
+use crate::builder::{brought, foreign_type, Binds, ClassInfo, GraphBuilder, Import};
 use crate::knowledge;
 use crate::model::{ext, Dir, EdgeKind, Entry, EntryKind, Methods, Node, NodeKind, Resolved, Route, Touch, World};
+use crate::names::{at_the_top, Names, Scope, Taken};
 use crate::pytypes::{Target, Types};
-use crate::tree::{field_children, literals, named_children, parent, span, text, unquote, walk};
+use crate::tree::{field_children, literals, named_children, span, text, unquote, walk};
 
 /// A web app's routes at the paths a client asks for: under the prefix an app is mounted at
 /// (`app.mount("/api", sub)`), a router is included with (`app.include_router(r, prefix="/v1")`,
@@ -268,77 +270,126 @@ fn resolve_relative(m: &Module, dots: usize, name: Option<&str>) -> String {
     base.join(".")
 }
 
-/// The lines of the imports of the project's own code (`GraphBuilder::add_import`). A module hands on what it imports under the
-/// name, and what a star brings of a module that assigns it or stars one that does. A name it assigns is written in it, but for
-/// a second name of a definition beside it (`graaf = triple`), which is that definition.
-fn add_imports(modules: &IndexMap<String, Module>, store: &mut GraphBuilder, own: &Own) {
-    let written =
-        |m: &Module| top_assignments(m).iter().filter_map(|a| a.child_by_field_name("left")).map(|l| text(l, &m.src).to_string()).collect();
-    let assigned: HashMap<&str, HashSet<String>> =
-        modules.values().filter(|m| own.holds(&m.id)).map(|m| (m.id.as_str(), written(m))).collect();
-    let assigns = |module: &str, name: &str| assigned.get(module).is_some_and(|names| names.contains(name));
-    let handed = |module: &str, name: &str| {
-        let m = modules.get(module)?;
-        let bound = m.bindings.get(name);
+/// Where the project's modules write the names they have: what each assigns at its top level.
+struct Written<'m> {
+    modules: &'m IndexMap<String, Module>,
+    assigned: HashMap<&'m str, HashSet<String>>,
+}
+
+impl<'m> Written<'m> {
+    fn of(modules: &'m IndexMap<String, Module>, own: &Own) -> Self {
+        let written = |m: &Module| {
+            top_assignments(m).iter().filter_map(|a| a.child_by_field_name("left")).map(|l| text(l, &m.src).to_string()).collect()
+        };
+        let assigned = modules.values().filter(|m| own.holds(&m.id)).map(|m| (m.id.as_str(), written(m))).collect();
+        Written { modules, assigned }
+    }
+
+    fn assigns(&self, module: &str, name: &str) -> bool {
+        self.assigned.get(module).is_some_and(|names| names.contains(name))
+    }
+
+    fn stars(&self, module: &str) -> &'m [String] {
+        self.modules.get(module).map_or(&[], |m| &m.stars)
+    }
+
+    /// What `module` binds `name` to at its own level: by an import of its own, or as a second name of a definition or what a star brings,
+    /// which an import in a body gives no name of the module.
+    fn bound(&self, m: &'m Module, name: &str) -> Option<&'m String> {
+        let in_a_body = || m.taken.iter().skip(1).any(|t| t.names.contains_key(name));
+        at_the_top(&m.taken, name).or_else(|| m.bindings.get(name).filter(|_| !in_a_body()))
+    }
+
+    /// What `module` hands on by `name`: what it imports under the name, a library's among them, and what a star brings of a module that
+    /// assigns it or stars one that does. A name it assigns is written in it, but for a second name of a definition beside it
+    /// (`graaf = triple`), which is that definition.
+    fn handed(&self, module: &str, name: &str) -> Option<String> {
+        let m = self.modules.get(module)?;
+        let bound = self.bound(m, name);
         let beside = bound.and_then(|t| t.rsplit_once('.')).is_some_and(|(home, _)| home == module);
-        if assigns(module, name) && !beside {
+        if self.assigns(module, name) && !beside {
             return None;
         }
         // what a star brings of a definition or an import is bound where it is written (`star_imports`)
-        let has = |s: &str| assigns(s, name);
-        let starred = || brought(&m.stars, &has, &|s| modules.get(s).map_or(&[], |s| &s.stars)).map(|s| format!("{s}.{name}"));
-        bound.cloned().or_else(starred).filter(|t| own.holds(t))
-    };
-    let has = |s: &str, name: &str| {
-        let holds = |s: &Module| s.symbols.contains_key(name) || s.bindings.contains_key(name);
-        assigns(s, name) || modules.get(s).is_some_and(holds)
-    };
-    for m in modules.values().filter(|m| m.imports.iter().any(|i| own.holds(&i.path))) {
+        let starred = || brought(&m.stars, &|s| self.assigns(s, name), &|s| self.stars(s)).map(|s| format!("{s}.{name}"));
+        bound.cloned().or_else(starred)
+    }
+
+    fn has(&self, module: &str, name: &str) -> bool {
+        let holds = |m: &'m Module| m.symbols.contains_key(name) || self.bound(m, name).is_some();
+        self.assigns(module, name) || self.modules.get(module).is_some_and(holds)
+    }
+}
+
+/// What the names of the project's modules stand for (`Binds`). `names` are the names the code of each reads and writes.
+struct Meant<'a, 'm> {
+    written: &'a Written<'m>,
+    names: &'a HashMap<&'m str, (Names<'m>, Vec<String>)>,
+    /// The modules, and the folders above them that no file stands for, each with the module that is there or the nearest above.
+    homes: HashMap<&'m str, &'m str>,
+}
+
+impl<'a, 'm> Meant<'a, 'm> {
+    fn of(written: &'a Written<'m>, names: &'a HashMap<&'m str, (Names<'m>, Vec<String>)>) -> Self {
+        let above = |id: &'m str| std::iter::successors(Some(id), |id| Some(id.rsplit_once('.')?.0));
+        let home = |place: &'m str| above(place).find(|at| names.contains_key(at)).unwrap_or_default();
+        let homes = names.keys().flat_map(|id| above(id)).map(|place| (place, home(place))).collect();
+        Meant { written, names, homes }
+    }
+}
+
+impl Binds for Meant<'_, '_> {
+    fn home(&self, at: &str) -> Option<&str> {
+        self.homes.get(at).copied()
+    }
+
+    /// A library's name that the module writes too, where the import fails or on another version, is what the module writes there.
+    fn taken(&self, at: &str, name: &str) -> Option<String> {
+        let library =
+            |t: &String| !std::iter::successors(Some(t.as_str()), |t| Some(t.rsplit_once('.')?.0)).any(|t| self.homes.contains_key(t));
+        self.written.handed(at, name).filter(|t| !(self.writes(at, name, false) && library(t)))
+    }
+
+    fn writes(&self, at: &str, name: &str, _: bool) -> bool {
+        self.written.assigns(at, name) || self.names.get(at).is_some_and(|(n, _)| n.own.contains(name))
+    }
+}
+
+/// The lines of the imports of the project's own code (`GraphBuilder::add_import`).
+fn add_imports(store: &mut GraphBuilder, own: &Own, binds: &Meant) {
+    let (written, names) = (binds.written, binds.names);
+    for m in written.modules.values().filter(|m| m.imports.iter().any(|i| own.holds(&i.path))) {
         // the names the author gives others, where the module is not the package's own, which gives every name it has
         let offers: Vec<String> = declared_all(m).into_iter().flatten().chain(m.offers.iter().cloned()).collect();
         let whole = m.package == m.id;
-        let read = if whole || !offers.is_empty() { names_read(m) } else { HashSet::new() };
-        let own_name = |name: &str| assigns(&m.id, name) || m.symbols.contains_key(name);
+        let reads = names.get(m.id.as_str()).into_iter().flat_map(|(n, _)| &n.reads).filter(|r| r.taken.is_none());
+        let read: HashSet<&str> = reads.map(|r| r.path[0]).collect();
+        let own_name = |name: &str| written.assigns(&m.id, name) || m.symbols.contains_key(name);
+        // a name given a value in a branch too; a definition there stands in for an import that fails (`except ImportError:`), so what
+        // the module hands on is the import
+        let defined = |name: &str| {
+            let goes_by = |d: TsNode| d.child_by_field_name("name").is_some_and(|n| text(n, &m.src) == name);
+            walk(m.tree.root_node(), &["function_definition", "class_definition"]).into_iter().any(goes_by)
+        };
+        let rebound = |name: &str| names.get(m.id.as_str()).is_some_and(|(n, _)| n.own.contains(name)) && !defined(name);
         for import in m.imports.iter().filter(|i| own.holds(&i.path)) {
             let star = import.path.ends_with(".*");
             // no star brings a name that the module writes, or imports by itself
             let named = |name: &str| own_name(name) || m.imports.iter().any(|i| i.given.as_deref() == Some(name));
-            let brings = |name: &str| {
-                !(star && named(name)) && import.brings(name, &|s| has(s, name), &|s| modules.get(s).map_or(&[], |s| &s.stars))
-            };
-            let anew = import.given.as_deref().is_some_and(own_name);
+            let brings = |name: &str| !(star && named(name)) && import.brings(name, &|s| written.has(s, name), &|s| written.stars(s));
+            let anew = import.given.as_deref().is_some_and(|name| own_name(name) || rebound(name));
             let gives = (whole || offers.iter().any(|n| brings(n))) && !anew && !read.iter().any(|n| brings(n));
-            store.add_import(&m.id, import, gives, &handed);
+            store.add_import(&m.id, import, gives, names.get(m.id.as_str()).map(|(n, _)| n), binds);
         }
     }
 }
 
-/// The names the code of a module reads: every name in it but one an import or a definition writes, a name after a point, the name
-/// of an argument, and one the function it stands in binds itself.
-fn names_read(m: &Module) -> HashSet<&str> {
-    let mut read = HashSet::new();
-    let mut todo = vec![m.tree.root_node()];
-    while let Some(n) = todo.pop() {
-        let field = match n.kind() {
-            "import_statement" | "import_from_statement" => continue,
-            "attribute" => "attribute",
-            _ => "name",
-        };
-        // what a node goes by is no name it reads: an attribute, an argument, a definition
-        let goes_by = n.child_by_field_name(field).filter(|_| n.kind() != "named_expression").map(|x| x.id());
-        for x in named_children(n).into_iter().filter(|x| Some(x.id()) != goes_by) {
-            match x.kind() {
-                "identifier" => {
-                    let name = text(x, &m.src);
-                    if !read.contains(name) && !bound_in_scope(x, name, &m.src) {
-                        read.insert(name);
-                    }
-                }
-                _ => todo.push(x),
-            }
-        }
+/// What the code of the project's modules reads by its names (`GraphBuilder::add_reads`).
+fn add_reads(store: &mut GraphBuilder, binds: &Meant) {
+    for m in binds.written.modules.values() {
+        let Some(read) = binds.names.get(m.id.as_str()) else { continue };
+        store.add_reads(&m.id, read, binds);
     }
-    read
 }
 
 /// The imports of a module and the names they bind. `named` gives the module an absolute import names, where it is one of those
@@ -349,19 +400,24 @@ pub(super) fn collect_imports(m: &mut Module, named: &dyn Fn(&str) -> Option<Str
     let tree_root = m.tree.root_node();
     let mut bindings: Vec<(String, String)> = vec![];
     let (mut imports, mut offers): (Vec<Import>, Vec<String>) = (vec![], vec![]);
+    let mut taken = Taken::none();
     for st in walk(tree_root, &["import_statement", "import_from_statement"]) {
         let src = &m.src;
         let line = st.start_position().row as u32 + 1;
         // what a function or a class imports is a name of its own, and no name of the module
-        let inner =
-            std::iter::successors(parent(st), |p| parent(*p)).any(|p| matches!(p.kind(), "function_definition" | "class_definition"));
-        let mut import = |path: String, given: Option<String>| imports.push(Import { path, line, given: given.filter(|_| !inner) });
+        let own = |name: &String| import_scope(st, name, src) == Scope::Module;
+        let mut import = |path: String, given: Option<String>| imports.push(Import { path, line, given: given.filter(own) });
+        let mut take = |name: &str, target: &str| {
+            Taken { scope: import_scope(st, name, src), names: HashMap::from([(name.to_string(), target.to_string())]), globs: vec![] }
+                .join(&mut taken)
+        };
         if st.kind() == "import_statement" {
             for n in field_children(st, "name") {
                 if n.kind() == "aliased_import" {
                     let target = n.child_by_field_name("name").map(|x| text(x, src)).unwrap_or("").to_string();
                     let target = address(&target).unwrap_or(target);
                     let alias = n.child_by_field_name("alias").map(|x| text(x, src)).unwrap_or("").to_string();
+                    take(&alias, &target);
                     bindings.push((alias.clone(), target.clone()));
                     import(target, Some(alias));
                 } else {
@@ -372,6 +428,7 @@ pub(super) fn collect_imports(m: &mut Module, named: &dyn Fn(&str) -> Option<Str
                     // the first name is the package the others are below
                     let below = written.matches('.').count();
                     let top = target.rsplitn(below + 1, '.').last().unwrap_or(&target).to_string();
+                    take(&head, &top);
                     bindings.push((head, top));
                     bindings.push((written, target.clone()));
                     import(target, None);
@@ -410,6 +467,7 @@ pub(super) fn collect_imports(m: &mut Module, named: &dyn Fn(&str) -> Option<Str
                 // a name may be a module of a package that no file of its own holds
                 let module = (mn.kind() != "relative_import").then(|| address(&format!("{}.{nm}", text(mn, src)))).flatten();
                 let target = module.unwrap_or_else(|| format!("{modname}.{nm}"));
+                take(&alias, &target);
                 bindings.push((alias.clone(), target.clone()));
                 import(target, Some(alias));
             }
@@ -435,7 +493,7 @@ pub(super) fn collect_imports(m: &mut Module, named: &dyn Fn(&str) -> Option<Str
         })
         .collect();
     m.bindings.extend(renamed);
-    (m.imports, m.offers) = (imports, offers);
+    (m.imports, m.offers, m.taken) = (imports, offers, taken);
 }
 
 /// The name an import gives by the name it has (`price as price`): so an author says that the module offers it.
@@ -487,7 +545,11 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
     let signatures = crate::clock::stage("signatures");
     let aliases = type_aliases(modules);
     add_sums(modules, store, &aliases, own);
-    add_imports(modules, store, own);
+    let written = Written::of(modules, own);
+    let project = modules.values().filter(|m| !store.nodes.get(&m.id).is_some_and(|n| n.library));
+    let names: HashMap<&str, (Names, Vec<String>)> = project.map(|m| (m.id.as_str(), names_of(m, store))).collect();
+    let binds = Meant::of(&written, &names);
+    add_imports(store, own, &binds);
     let ids: Vec<String> = store.nodes.keys().cloned().collect();
     // bases and annotated fields
     for id in &ids {
@@ -732,6 +794,7 @@ pub(super) fn link(modules: &IndexMap<String, Module>, store: &mut GraphBuilder,
     drop(callers);
     let _globals = crate::clock::stage("globals");
     globals(modules, store, types, &sites, own);
+    add_reads(store, &binds);
     // the work handed to a managed transaction (`session.execute_read(work)`) goes its way
     for (work, kind, dir) in handed {
         if let Some(n) = store.nodes.get_mut(&work) {

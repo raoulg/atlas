@@ -143,8 +143,8 @@ proptest! {
 
 /// An import is the trace of a use: each name it brings counts where no code of the importing module uses what that name names,
 /// and only there. The clean desk imports from the packages that hand them on `Parcel`, its reader, `Tariff` and the name of the
-/// currency, a value the graph holds no use of: the tariff's line weighs the uses of `Tariff` and the one import of the currency,
-/// which is written in the same module. The shortcut's desk imports the bound of a weight from the module it stands in as well.
+/// currency, and its code uses each of them, the constant as the class: so the lines weigh those uses, and no import beside them. The
+/// shortcut's desk imports the bound of a weight from the module it stands in as well, which its code reads.
 fn an_import_counts_where_it_is_the_only_trace(language: &str) {
     let p = post(language);
     let uses = |g: &Graph, to: &str| {
@@ -154,8 +154,8 @@ fn an_import_counts_where_it_is_the_only_trace(language: &str) {
     };
     let (c, s) = (top(&p.clean), top(&p.shortcut));
     assert_eq!(weight(&c, "desk", "parcels"), uses(&p.clean, "parcels"), "{language}: both names are used");
-    assert_eq!(weight(&c, "desk", "tariff"), uses(&p.clean, "tariff") + 1, "{language}: the currency beside them");
-    assert_eq!(weight(&s, "desk", "tariff"), uses(&p.shortcut, "tariff") + 2, "{language}: the currency and the bound");
+    assert_eq!(weight(&c, "desk", "tariff"), uses(&p.clean, "tariff"), "{language}: the currency among them");
+    assert_eq!(weight(&s, "desk", "tariff"), uses(&p.shortcut, "tariff"), "{language}: the currency and the bound");
     // each is offered by its own name, as written where it is: the package that hands the currency on is no name of its own
     let offered = |o: &Outline| -> BTreeMap<String, usize> {
         let values = block(o, "tariff").interface.iter().filter(|n| n.name.chars().all(|c| c.is_ascii_uppercase()));
@@ -179,7 +179,7 @@ fn an_import_counts_where_it_is_the_only_trace_in_rust() {
 /// What a package hands on is one name with where it is written, however it hands it on: by its name, by a star or a glob, and
 /// through as many modules as do. The till asks the shop's core for all it needs, and each name stands in the core's interface
 /// once, by where it is written. `settings` is the value and no module, though the module it is written in has the same name: the
-/// shop's door names it there, the till where it is handed on, and it is one name with two uses. A name the package brings in and
+/// shop's door names it there, by a star in the shortcut, the till where it is handed on, and it is one name with two uses. A name the package brings in and
 /// then sets itself is its own.
 #[test]
 fn a_name_handed_on_is_where_it_is_written() {
@@ -190,13 +190,12 @@ fn a_name_handed_on_is_where_it_is_written() {
     let is = |names: &[(&str, usize)]| -> BTreeMap<String, usize> { names.iter().map(|(n, uses)| (n.to_string(), *uses)).collect() };
     let (python, rust) = (common::pair("outline/handed/python"), common::pair("outline/handed/rust"));
     let settings = ("settings.settings", 2);
-    let (all, one) = (("settings", 1), ("settings.settings", 1));
     let clean = [("money.CURRENCY", 1), ("money.VAT", 1), ("money.Unpriced", 1), ("money.priced", 1), settings];
     assert_eq!(written(&python.clean), is(&clean));
-    let shortcut = [("coins.CURRENCY", 1), ("VAT", 1), ("faults.Unpriced", 1), ("money.priced", 1), all, one];
+    let shortcut = [("coins.CURRENCY", 1), ("VAT", 1), ("faults.Unpriced", 1), ("money.priced", 1), settings];
     assert_eq!(written(&python.shortcut), is(&shortcut));
     assert_eq!(written(&rust.clean), is(&[("money.CURRENCY", 1), ("money.VAT", 1), ("money.Price", 1), settings]));
-    assert_eq!(written(&rust.shortcut), is(&[("coins.CURRENCY", 1), ("money.VAT", 1), ("amounts.Price", 1), all, one]));
+    assert_eq!(written(&rust.shortcut), is(&[("coins.CURRENCY", 1), ("money.VAT", 1), ("amounts.Price", 1), settings]));
 }
 
 /// The blocks of a place cover every end of every use in it, so a package's own module is one where a use starts or ends in it,
@@ -399,14 +398,15 @@ fn a_door_that_hands_names_on_changes_no_use() {
 
 /// What an import of a package's own module is, by what the module does with it (`mathematics.md`, "Uses"). It hands on what it
 /// gives a second address and neither reads nor sets anew. Where the module reads the name, sets it anew or keeps it to itself,
-/// and where the import names a module by the address it has, the import is a use, told by what it names. In a module that is no
-/// package's own, the author says what it hands on.
+/// and where the import names a module by the address it has, there is a use, told by what it names: by the code that reads the name, and
+/// where none does by the import. A star or a glob is a use beside it where the module it takes every name of only hands on the name that
+/// is read. In a module that is no package's own, the author says what it hands on.
 #[test]
 fn an_import_that_only_hands_on_is_no_use() {
     let (table, limits) = ("post.tariff.table", "post.tariff.limits");
     let (currency, heaviest) = ("post.tariff.table CURRENCY", "post.tariff.limits HEAVIEST");
     let uses = |g: Graph, module: &str| -> Vec<String> {
-        let of: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src == module).collect();
+        let of: Vec<_> = g.dependences(false).into_iter().filter(|u| g.node(u.src).is_some_and(|n| n.module == module)).collect();
         of.iter().map(|u| u.value().map_or(u.dst.to_string(), |value| format!("{} {value}", u.dst))).collect()
     };
     let python: [(&str, &[&str]); 17] = [
@@ -415,13 +415,13 @@ fn an_import_that_only_hands_on_is_no_use() {
         ("from .table import *\n", &[]),
         ("from . import limits as bounds\n", &[]),
         ("from .table import CURRENCY\n\nSAID = f\"in {CURRENCY}\"\n", &[currency]),
-        ("from .table import *\n\nSAID = f\"in {CURRENCY}\"\n", &[table]),
+        ("from .table import *\n\nSAID = f\"in {CURRENCY}\"\n", &[currency]),
         ("from .table import CURRENCY\n\nCURRENCY = \"francs\"\n", &[currency]),
         ("from .table import CURRENCY\n\nif CURRENCY := \"francs\":\n    pass\n", &[currency]),
         ("from .table import CURRENCY\n\n\ndef CURRENCY():\n    return 1\n", &[currency]),
         ("from .table import CURRENCY\n\n\ndef said(CURRENCY):\n    return CURRENCY\n", &[]),
         ("from .table import CURRENCY\n\nSAID = dict(CURRENCY=1)\n", &[]),
-        ("from .table import *\n\nSAID = HEAVIEST\n", &[table]),
+        ("from .table import *\n\nSAID = HEAVIEST\n", &[table, heaviest]),
         ("from .table import *\nfrom .limits import HEAVIEST as CURRENCY\n\nSAID = CURRENCY\n", &[heaviest]),
         ("def said():\n    from .table import CURRENCY\n", &[currency]),
         ("from .table import CURRENCY\n\n\ndef said():\n    from .table import CURRENCY\n", &[currency]),
@@ -431,25 +431,30 @@ fn an_import_that_only_hands_on_is_no_use() {
     for (body, said) in python {
         assert_eq!(uses(DOORS[0].read(body, false), "post.tariff"), said, "{body}");
     }
-    let rust: [(&str, &[&str]); 21] = [
+    let rust: [(&str, &[&str]); 23] = [
         ("pub use table::CURRENCY;\n", &[]),
         ("pub(super) use table::CURRENCY as COIN;\n", &[]),
         ("pub use table::*;\n", &[]),
-        ("pub use table::CURRENCY;\n\npub fn said(of: &super::CURRENCY) {}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said(of: &super::CURRENCY) {}\n", &["post CURRENCY"]),
         ("use table::CURRENCY;\n", &[currency]),
         ("pub(self) use table::CURRENCY;\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub const SAID: &str = CURRENCY;\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub fn said() -> String {\n    format!(\"in {CURRENCY}\")\n}\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub const SAID: &str = self::CURRENCY;\n", &[currency]),
-        ("pub use table::CURRENCY;\n\npub fn said(of: &super::Said) -> String {\n    format!(\"{}\", of.CURRENCY)\n}\n", &[]),
+        ("pub use table::CURRENCY;\n\npub fn said(of: &super::Said) -> String {\n    format!(\"{}\", of.CURRENCY)\n}\n", &["post Said"]),
         ("mod CURRENCY;\n\npub use table::CURRENCY;\n", &[]),
+        ("feature! {\n    pub use table::{CURRENCY, Tariff as Rate};\n}\n", &[]),
+        ("feature! {\n    pub const SAID: &str = table::CURRENCY;\n}\n", &[currency]),
         ("pub use table::CURRENCY;\n\npub fn said() -> u8 {\n    let CURRENCY = 1;\n    CURRENCY\n}\n", &[]),
         ("pub use table::CURRENCY;\n\npub fn said(CURRENCY: u8) -> u8 {\n    CURRENCY\n}\n", &[]),
         ("pub use table::CURRENCY;\n\npub fn said() -> Option<u8> {\n    Some(1).map(|CURRENCY| CURRENCY)\n}\n", &[]),
         ("pub use table::CURRENCY;\n\npub fn said() -> &'static str {\n    let said = CURRENCY;\n    said\n}\n", &[currency]),
-        ("pub use table::CURRENCY as Coin;\n\npub fn said(of: super::Pair) {\n    let super::Pair(Coin { .. }, _) = of;\n}\n", &[currency]),
+        (
+            "pub use table::CURRENCY as Coin;\n\npub fn said(of: super::Pair) {\n    let super::Pair(Coin { .. }, _) = of;\n}\n",
+            &["post Pair", currency],
+        ),
         ("pub use table::CURRENCY;\n\n#[cfg(test)]\nmod tests {\n    use super::*;\n\n    const SAID: &str = CURRENCY;\n}\n", &[]),
-        ("pub use table::*;\n\npub const SAID: &str = CURRENCY;\n", &[table]),
+        ("pub use table::*;\n\npub const SAID: &str = CURRENCY;\n", &[currency]),
         ("pub use table::*;\n\npub const CURRENCY: &str = \"francs\";\npub const SAID: &str = CURRENCY;\n", &[]),
         ("pub use table::*;\nuse limits::HEAVIEST as CURRENCY;\n\npub const SAID: f64 = CURRENCY;\n", &[heaviest]),
         ("pub use table::*;\nuse limits::HEAVIEST;\n\npub const SAID: f64 = HEAVIEST;\n", &[heaviest]),
@@ -473,16 +478,970 @@ fn an_import_that_only_hands_on_is_no_use() {
     let rust = "pub use limits::*;\n\npub const SAID: &str = CURRENCY;\n";
     let outcome = "pub use limits::*;\n\npub fn said() -> Result<u8, u8> {\n    Ok(1)\n}\n";
     let in_turn: [(&Doors, &str, &str, &str, &[&str]); 5] = [
-        (&DOORS[0], python, "src/post/tariff/limits.py", "from post.tariff.table import *\n", &[limits]),
-        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::*;\n", &[limits]),
-        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::CURRENCY;\n", &[limits]),
-        (&DOORS[1], outcome, "src/tariff/limits.rs", "pub use super::table::Tariff as Result;\n", &[limits]),
+        (&DOORS[0], python, "src/post/tariff/limits.py", "from post.tariff.table import *\n", &[limits, currency]),
+        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::*;\n", &[limits, currency]),
+        (&DOORS[1], rust, "src/tariff/limits.rs", "pub use super::table::CURRENCY;\n", &[limits, currency]),
+        (&DOORS[1], outcome, "src/tariff/limits.rs", "pub use super::table::Tariff as Result;\n", &[limits, "post.tariff.table.Tariff"]),
         (&DOORS[1], outcome, "src/tariff/limits.rs", "use super::table::Tariff as Result;\n", &[]),
     ];
     for (doors, body, file, text, said) in in_turn {
         let files = [(doors.tariff.0, format!("{}{body}", doors.tariff.1)), (file, text.to_string())];
         let g = common::pair_with(&format!("outline/{}", doors.language), "clean", &files);
         assert_eq!(uses(g, "post.tariff"), said, "{body} of {text}");
+    }
+}
+
+// ---------- what a body reads ----------
+
+/// Definitions that use what the module `base` writes, in one language, each beside what it uses: `~` stands before each name of
+/// `base`, for how the module that holds the definition writes it.
+struct Reads {
+    language: &'static str,
+    /// The file of a module of the package, and how another module of it takes names of `base` (`{}`), or takes `base` and names one by it.
+    file: &'static str,
+    by_name: &'static str,
+    by_module: (&'static str, &'static str),
+    /// The files of the package beside its modules.
+    around: &'static [(&'static str, &'static str)],
+    /// What `base` writes: a constant, an alias, a function, two classes and an enum, each read as a value somewhere below.
+    base: &'static str,
+    /// The definitions of a function `f`, which read a name in a way of the language, or do more with it than read it.
+    forms: &'static [(&'static str, &'static [&'static str])],
+    /// Those that hide a name of `base` by one of their own, which they read.
+    hidden: &'static [&'static str],
+    /// The definitions in which a constant `~LIMIT` may as well be the function that gives it, `~limit()`: several of a module, and code
+    /// of the module's own.
+    constant: &'static [&'static str],
+    /// A value `SEEN` that a function of its module changes, and an `f` that reads it.
+    kept: &'static str,
+}
+
+const READS: [Reads; 3] = [
+    Reads {
+        language: "python",
+        file: "pack/{}.py",
+        by_name: "from pack.base import {}\n\n\n",
+        by_module: ("from pack import base\n\n\n", "base."),
+        around: &[("pyproject.toml", "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n"), ("pack/__init__.py", "")],
+        base: "from enum import Enum\n\nLIMIT = 3\nMoney = int\n\n\nclass Bad(Exception):\n    pass\n\n\nclass Shape:\n    side: int = 1\n\n    @classmethod\n    def of(cls, side: int) -> \"Shape\":\n        return cls()\n\n\nclass Role(Enum):\n    ADMIN = 1\n\n\ndef key(x: int) -> int:\n    return -x\n\n\ndef traced(f):\n    return f\n\n\ndef named(x: int):\n    return traced\n",
+        forms: &[
+            ("f = ~Shape | ~Bad\n", &["Bad", "Shape"]),
+            ("def f(x: int) -> bool:\n    return x > ~LIMIT\n", &["LIMIT"]),
+            ("def f(x: int) -> str:\n    return f\"{x} of {~LIMIT}\"\n", &["LIMIT"]),
+            ("def f(x: int = ~LIMIT) -> int:\n    return x\n", &["LIMIT"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return [x for x in xs if x < ~LIMIT]\n", &["LIMIT"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=lambda x: x % ~LIMIT)\n", &["LIMIT"]),
+            ("def f(x: int) -> int:\n    def more() -> int:\n        return x + ~LIMIT\n\n    return more()\n", &["LIMIT"]),
+            ("def f(x: int) -> int:\n    limit = ~LIMIT\n    limit += ~LIMIT\n    return limit\n", &["LIMIT"]),
+            ("def f(x: ~Money) -> int:\n    return x\n", &["Money"]),
+            ("def f(x: int) -> \"list[~Money]\":\n    return [x]\n", &["Money"]),
+            ("def f(x: dict[~Shape, int]) -> int:\n    return len(x)\n", &["Shape"]),
+            ("def f(x: int) -> int:\n    y: ~Money = x\n    return y\n", &["Money"]),
+            ("def f(x: int) -> int:\n    try:\n        return x\n    except ~Bad as why:\n        return len(str(why))\n", &["Bad"]),
+            ("def f(x: object) -> bool:\n    return isinstance(x, ~Shape)\n", &["Shape"]),
+            ("def f(x: object) -> bool:\n    match x:\n        case ~Shape(side=1):\n            return True\n    return False\n", &["Shape"]),
+            ("def f(x: ~Shape) -> bool:\n    return isinstance(x, ~Shape)\n", &["Shape"]),
+            ("def f(x: int) -> bool:\n    return x == ~Role.ADMIN\n", &["Role"]),
+            ("def f(x: object) -> bool:\n    match x:\n        case ~Role.ADMIN:\n            return True\n    return False\n", &["Role"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=~key)\n", &["key"]),
+            ("def f(x: int) -> object:\n    return {\"by\": ~key}\n", &["key"]),
+            ("def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=~key) + [~key(1)]\n", &["key"]),
+            ("def f(x: int) -> object:\n    return [~Shape(), ~Shape, isinstance(x, ~Shape)]\n", &["Shape"]),
+            ("@~traced\ndef f(x: int) -> int:\n    return x\n", &["traced"]),
+            ("@~named(~LIMIT)\ndef f(x: int) -> int:\n    return x\n", &["LIMIT", "named"]),
+            ("class f:\n    top = ~LIMIT\n", &["LIMIT"]),
+            ("class f(~Shape):\n    def more(self) -> int:\n        return ~LIMIT\n", &["LIMIT", "Shape"]),
+            ("def f(LIMIT: int = ~LIMIT) -> int:\n    return LIMIT\n", &["LIMIT"]),
+            // a method sees past its class
+            ("class f:\n    LIMIT = 0\n\n    def many(self, x: int) -> bool:\n        return x > ~LIMIT\n", &["LIMIT"]),
+        ],
+        hidden: &[
+            "def f(LIMIT: int) -> int:\n    return LIMIT\n",
+            "def f(x: int) -> int:\n    LIMIT = x\n    return LIMIT\n",
+            "def f(xs: list[int]) -> int:\n    for LIMIT in xs:\n        return LIMIT\n    return 0\n",
+            "def f(xs: list[int]) -> list[int]:\n    return [LIMIT for LIMIT in xs]\n",
+            "def f(xs: list[int]) -> list[int]:\n    return sorted(xs, key=lambda LIMIT: -LIMIT)\n",
+            "def f(LIMIT: int) -> object:\n    return lambda x: x + LIMIT\n",
+            "def f(LIMIT: int) -> int:\n    def more() -> int:\n        return LIMIT\n\n    return more()\n",
+            "def f(x: str) -> str:\n    with open(x) as LIMIT:\n        return LIMIT.read()\n",
+            "def f(x: int) -> str:\n    try:\n        return str(x)\n    except ValueError as LIMIT:\n        return str(LIMIT)\n",
+            "def f(x: int) -> int:\n    if (LIMIT := x) > 1:\n        return LIMIT\n    return 0\n",
+            "def f(x: object) -> object:\n    match x:\n        case [LIMIT]:\n            return LIMIT\n    return x\n",
+            "def f(x: int) -> int:\n    def key(y: int) -> int:\n        return y\n\n    return max([x], key=key)\n",
+            "def f(x: object) -> object:\n    return dict(LIMIT=x.LIMIT)\n",
+            "from typing import Literal\n\n\ndef f(by: Literal[\"key\", \"row\"]) -> int:\n    return 1\n",
+        ],
+        constant: &[
+            "def f(x: int) -> bool:\n    return x > ~LIMIT\n\n\ndef g(x: int) -> str:\n    return f\"{x + ~LIMIT} of {~LIMIT}\"\n",
+            "class Line:\n    def many(self, x: int) -> bool:\n        return x > ~LIMIT\n\n    def few(self, x: int) -> bool:\n        return x < ~LIMIT\n",
+            "TOP = ~LIMIT + 1\n\n\ndef f(x: int) -> int:\n    return x * ~LIMIT\n",
+        ],
+        kept: "SEEN: list[int] = []\n\n\ndef tell(x: int) -> None:\n    SEEN.append(x)\n\n\ndef f() -> int:\n    return len(SEEN)\n",
+    },
+    Reads {
+        language: "rust",
+        file: "src/{}.rs",
+        by_name: "use crate::base::{{}};\n\n",
+        by_module: ("use crate::base;\n\n", "base::"),
+        around: &[
+            ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ],
+        base: "pub const LIMIT: i32 = 3;\npub static SAID: &str = \"in\";\npub type Money = i32;\n\npub trait Told {\n    fn told(&self) -> i32 {\n        1\n    }\n}\n\npub struct Shape {\n    pub side: i32,\n}\n\npub enum Role {\n    Admin,\n    Guest,\n}\n\npub fn key(x: i32) -> i32 {\n    -x\n}\n",
+        forms: &[
+            ("pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) -> String {\n    format!(\"{} of {}\", x, ~LIMIT)\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) {\n    assert!(x < ~LIMIT);\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) -> i32 {\n    let base = ~LIMIT;\n    x * base\n}\n", &["LIMIT"]),
+            ("mod told {\n    pub fn f(x: i32) -> i32 {\n        x * super::~LIMIT\n    }\n}\n", &["LIMIT"]),
+            ("pub fn f() -> String {\n    ~SAID.to_string()\n}\n", &["SAID"]),
+            ("pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().filter(|x| *x < ~LIMIT).collect()\n}\n", &["LIMIT"]),
+            ("pub fn f(x: i32) -> bool {\n    match x {\n        ~LIMIT => true,\n        _ => false,\n    }\n}\n", &["LIMIT"]),
+            ("pub fn f(x: [i32; ~LIMIT as usize]) -> usize {\n    x.len()\n}\n", &["LIMIT"]),
+            ("pub fn f(x: ~Money) -> i32 {\n    x\n}\n", &["Money"]),
+            ("pub fn f(x: Vec<(~Money, i32)>) -> usize {\n    x.len()\n}\n", &["Money"]),
+            ("pub fn f(x: i32) -> i32 {\n    let y: ~Money = x;\n    y\n}\n", &["Money"]),
+            ("pub fn f<T: ~Told>(x: T) -> i32 {\n    1\n}\n", &["Told"]),
+            ("pub fn f(x: i32) -> Result<i32, ~Shape> {\n    Ok(x)\n}\n", &["Shape"]),
+            ("pub fn f() -> usize {\n    Vec::<~Shape>::new().len()\n}\n", &["Shape"]),
+            ("pub fn f(x: &~Role) -> bool {\n    matches!(x, ~Role::Admin)\n}\n", &["Role"]),
+            ("pub fn f(x: i32) -> i32 {\n    let role = if x > 1 { ~Role::Admin } else { ~Role::Guest };\n    role as i32\n}\n", &["Role"]),
+            ("pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().map(~key).collect()\n}\n", &["key"]),
+            ("pub fn f(x: i32) -> i32 {\n    let by: fn(i32) -> i32 = ~key;\n    by(x) + ~key(x)\n}\n", &["key"]),
+            (
+                "pub fn f(x: i32) -> i32 {\n    x * ~LIMIT\n}\n\n#[cfg(test)]\nmod told {\n    use super::{f, ~LIMIT};\n\n    pub fn g(x: i32) -> i32 {\n        f(x) * LIMIT\n    }\n}\n",
+                &["LIMIT"],
+            ),
+            (
+                "#[cfg(windows)]\npub fn f(x: i32) -> i32 {\n    x * ~LIMIT\n}\n\n#[cfg(not(windows))]\npub fn f(x: ~Money) -> i32 {\n    x\n}\n",
+                &["LIMIT", "Money"],
+            ),
+            ("pub struct f {\n    pub side: ~Money,\n}\n", &["Money"]),
+        ],
+        hidden: &[
+            "pub fn f(key: i32) -> i32 {\n    key\n}\n",
+            "pub fn f(x: i32) -> i32 {\n    let key = x;\n    key\n}\n",
+            "pub fn f(xs: Vec<i32>) -> i32 {\n    for key in xs {\n        return key;\n    }\n    0\n}\n",
+            "pub fn f(xs: Vec<i32>) -> Vec<i32> {\n    xs.into_iter().map(|key| key + 1).collect()\n}\n",
+            "pub fn f(key: i32) -> impl Fn(i32) -> i32 {\n    move |x| x + key\n}\n",
+            "pub fn f(x: Option<i32>) -> i32 {\n    match x {\n        Some(key) => key,\n        None => 0,\n    }\n}\n",
+            "pub fn f(x: Option<i32>) -> i32 {\n    if let Some(key) = x {\n        return key;\n    }\n    0\n}\n",
+            "pub fn f(x: Option<i32>) -> i32 {\n    let Some(key) = x else { return 0 };\n    key\n}\n",
+            "pub fn f(x: i32) -> String {\n    let key = x;\n    format!(\"{key} and {}\", key)\n}\n",
+            "pub fn f<Money>(x: Money) -> Money {\n    x\n}\n",
+            "pub fn f(x: i32) -> i32 {\n    let _said = stringify! {\n        mod key {}\n        struct Shape;\n        enum Role {}\n        trait Told {}\n        fn key() -> i32 {\n            1\n        }\n    };\n    x\n}\n",
+            "pub fn f(x: i32) -> i32 {\n    const LIMIT: i32 = 1;\n\n    x * LIMIT\n}\n",
+            "pub fn test() {}\n\n#[test]\nfn f() {\n    assert!(true);\n}\n",
+            "pub struct f {\n    pub key: i32,\n}\n\nimpl f {\n    pub fn more(&self) -> i32 {\n        self.key\n    }\n}\n",
+        ],
+        constant: &[
+            "pub fn f(x: i32) -> bool {\n    x > ~LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    x + ~LIMIT * ~LIMIT\n}\n",
+            "pub struct Line;\n\nimpl Line {\n    pub fn many(&self, x: i32) -> bool {\n        x > ~LIMIT\n    }\n\n    pub fn few(&self, x: i32) -> bool {\n        x < ~LIMIT\n    }\n}\n",
+        ],
+        kept: "use std::sync::Mutex;\n\nstatic SEEN: Mutex<Vec<i32>> = Mutex::new(vec![]);\n\npub fn tell(x: i32) {\n    SEEN.lock().unwrap().push(x);\n}\n\npub fn f() -> usize {\n    SEEN.lock().unwrap().len()\n}\n",
+    },
+    Reads {
+        language: "typescript",
+        file: "src/{}.tsx",
+        by_name: "import { {} } from \"./base.js\";\n\n",
+        by_module: ("import * as base from \"./base.js\";\n\n", "base."),
+        around: &[("package.json", "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n")],
+        base: "export const LIMIT = 3;\nexport type Money = number;\n\nexport class Bad extends Error {}\n\nexport class Shape {\n  constructor(readonly side: number) {}\n}\n\nexport enum Role {\n  Admin,\n  Guest,\n}\n\nexport function key(x: number): number {\n  return -x;\n}\n\nexport function traced(of: unknown): void {\n  console.log(of);\n}\n",
+        forms: &[
+            ("export function f(x: number): boolean {\n  return x > ~LIMIT;\n}\n", &["LIMIT"]),
+            ("@~traced\nexport class f {\n  side = 1;\n}\n", &["traced"]),
+            ("export function f(x: number): string {\n  return `${x} of ${~LIMIT}`;\n}\n", &["LIMIT"]),
+            ("export function f(x: number = ~LIMIT): number {\n  return x;\n}\n", &["LIMIT"]),
+            ("export function f(xs: number[]): number[] {\n  return xs.filter((x) => x < ~LIMIT);\n}\n", &["LIMIT"]),
+            ("export const f = (x: number): number => x * ~LIMIT;\n", &["LIMIT"]),
+            ("export function f(x: number): object {\n  return { x, limit: ~LIMIT };\n}\n", &["LIMIT"]),
+            ("export function f(x: ~Money): number {\n  return x;\n}\n", &["Money"]),
+            ("export function f(x: Map<~Money, number>): number {\n  return x.size;\n}\n", &["Money"]),
+            ("export function f(x: number): number {\n  const y: ~Money = x;\n  return y;\n}\n", &["Money"]),
+            ("export function f(x: unknown): number {\n  return x as ~Money;\n}\n", &["Money"]),
+            ("export function f(x: unknown): boolean {\n  return x instanceof ~Shape;\n}\n", &["Shape"]),
+            ("export function f(x: number): number {\n  try {\n    return x;\n  } catch (why) {\n    return why instanceof ~Bad ? 1 : 0;\n  }\n}\n", &["Bad"]),
+            ("export function f(x: number): boolean {\n  return x === ~Role.Admin;\n}\n", &["Role"]),
+            ("export function f(x: number): boolean {\n  switch (x) {\n    case ~Role.Guest:\n      return true;\n  }\n  return false;\n}\n", &["Role"]),
+            ("export function f(xs: number[]): number[] {\n  return xs.map(~key);\n}\n", &["key"]),
+            ("export function f(xs: number[]): object {\n  return { by: ~key, first: ~key(xs[0]) };\n}\n", &["key"]),
+            ("export function f(x: unknown): object {\n  return [new ~Shape(1), x instanceof ~Shape];\n}\n", &["Shape"]),
+            ("export type f = ~Shape | ~Bad;\n", &["Bad", "Shape"]),
+            ("export class f {\n  readonly top = ~LIMIT;\n}\n", &["LIMIT"]),
+            ("export function f(x: number): number {\n  return ~key(x);\n}\n\nexport default ~key;\n", &["key"]),
+        ],
+        hidden: &[
+            "export function f(LIMIT: number): number {\n  return LIMIT;\n}\n",
+            "export function f(x: number): number {\n  const LIMIT = x;\n  return LIMIT;\n}\n",
+            "export function f(xs: number[]): number {\n  for (const LIMIT of xs) return LIMIT;\n  return 0;\n}\n",
+            "export function f(xs: number[]): number[] {\n  return xs.map((LIMIT) => LIMIT + 1);\n}\n",
+            "export function f(xs: number[]): number[] {\n  return xs.map(LIMIT => LIMIT + 1);\n}\n",
+            "export function f(x: number): number {\n  if (x > 1) {\n    var LIMIT = x;\n  }\n  return LIMIT;\n}\n",
+            "export function div(x: number): number {\n  return x / 2;\n}\n\nexport function f(x: number) {\n  return <div>{x}</div>;\n}\n",
+            "export function f(LIMIT: number): (x: number) => number {\n  return (x) => x + LIMIT;\n}\n",
+            "export function f({ LIMIT }: { LIMIT: number }): number {\n  return LIMIT;\n}\n",
+            "export function f(x: { LIMIT: number }): number {\n  const { LIMIT } = x;\n  return LIMIT;\n}\n",
+            "export function f(x: number): string {\n  try {\n    return `${x}`;\n  } catch (LIMIT) {\n    return `${LIMIT}`;\n  }\n}\n",
+            "export function f(x: number): string {\n  function key(y: number): number {\n    return y;\n  }\n  return typeof key;\n}\n",
+            "export function f<Money>(x: Money): Money {\n  return x;\n}\n",
+            "export function f(x: { LIMIT: number }): object {\n  return { LIMIT: x.LIMIT };\n}\n",
+        ],
+        constant: &[
+            "export function f(x: number): boolean {\n  return x > ~LIMIT;\n}\n\nexport function g(x: number): string {\n  return `${x + ~LIMIT} of ${~LIMIT}`;\n}\n",
+            "export class Line {\n  many(x: number): boolean {\n    return x > ~LIMIT;\n  }\n\n  few(x: number): boolean {\n    return x < ~LIMIT;\n  }\n}\n",
+            "export const TOP = ~LIMIT + 1;\n\nexport function f(x: number): number {\n  return x * ~LIMIT;\n}\n",
+        ],
+        kept: "const SEEN: number[] = [];\n\nexport function tell(x: number): void {\n  SEEN.push(x);\n}\n\nexport function f(): number {\n  return SEEN.length;\n}\n",
+    },
+];
+
+/// Where a definition stands that uses names of `base`: beside them, or in a module of its own, `work`, which takes each by its name or
+/// the whole module.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Stands {
+    Beside,
+    ByName,
+    ByModule,
+}
+
+impl Reads {
+    /// The program `pack` with `code` where it `stands`, and `names` the names of `base` it writes.
+    fn program(&self, base: &str, code: &str, names: &[&str], stands: Stands) -> Graph {
+        let plain = code.replace('~', "");
+        let (base, work) = match stands {
+            Stands::Beside => (format!("{base}\n\n{plain}"), String::new()),
+            Stands::ByName => (base.to_string(), format!("{}{plain}", self.by_name.replace("{}", &names.join(", ")))),
+            Stands::ByModule => (base.to_string(), format!("{}{}", self.by_module.0, code.replace('~', self.by_module.1))),
+        };
+        self.beside(&[("base", base), ("work", work)].map(|(name, text)| (self.file.replace("{}", name), text)))
+    }
+
+    /// The program of the modules `files`, each by its path and its text, in the package `pack`.
+    fn beside(&self, files: &[(String, String)]) -> Graph {
+        let modules: String = files
+            .iter()
+            .filter_map(|(file, _)| file.strip_prefix("src/")?.strip_suffix(".rs"))
+            .map(|m| format!("pub mod {m};\n"))
+            .collect();
+        let around = self
+            .around
+            .iter()
+            .map(|(file, text)| (*file, *text))
+            .chain(Some(("src/lib.rs", modules.as_str())).filter(|_| !modules.is_empty()));
+        written(&around.chain(files.iter().map(|(file, text)| (file.as_str(), text.as_str()))).collect::<Vec<_>>())
+    }
+}
+
+/// What the code of the piece that goes by `name`, or of what is written in it, uses of the module `base`, by the names `base` gives
+/// it, each as often as it counts.
+fn used_of_base(g: &Graph, name: &str) -> Vec<String> {
+    let of = |id: &str| id.strip_prefix("pack.base.").or(id.strip_prefix("pack.work.")).and_then(|own| own.split('.').next()) == Some(name);
+    let own = |id: &str| id.strip_prefix("pack.base.").map(|own| own.split('.').next().unwrap_or_default().to_string());
+    let uses = g.dependences(true).into_iter().filter(|u| of(u.src) && (u.dst == "pack.base" || own(u.dst).is_some_and(|to| to != name)));
+    let mut used: Vec<String> =
+        uses.map(|u| u.via.filter(|_| u.dst == "pack.base").map(str::to_string).or(own(u.dst)).unwrap_or_default()).collect();
+    used.sort();
+    used
+}
+
+/// A body that reads a name of the program uses it, whatever stands around the name: a constant, an alias, a class that is caught or
+/// asked about, a member of an enum, a function that decorates or is handed on. It uses it once, however often it reads it and
+/// whatever else it does with it. A definition moved to another module, with the import it then needs, has the uses it had: beside the
+/// names, by their names, and through their module. The import is the trace of those uses, and is no use beside them.
+#[test]
+fn a_definition_has_the_uses_it_had_wherever_it_is_written() {
+    let mut broken = vec![];
+    for reads in &READS {
+        for (code, names) in reads.forms {
+            for stands in [Stands::Beside, Stands::ByName, Stands::ByModule] {
+                let g = reads.program(reads.base, code, names, stands);
+                let used = used_of_base(&g, "f");
+                if used != *names {
+                    broken.push(format!("{}, {stands:?}, uses {used:?} and not {names:?}:\n{code}", reads.language));
+                }
+                let module: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src == "pack.work").collect();
+                if !module.is_empty() {
+                    broken.push(format!("{}, {stands:?}, the module beside it uses {module:?}:\n{code}", reads.language));
+                }
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// An attribute is read by the item it stands on, as a decorator is by its definition: in Rust a macro of another crate of the workspace.
+#[test]
+fn an_attribute_is_read_by_what_it_stands_on() {
+    let g = written(&[
+        ("Cargo.toml", "[workspace]\nmembers = [\"marks\", \"app\"]\n"),
+        ("marks/Cargo.toml", "[package]\nname = \"marks\"\nversion = \"0.1.0\"\n\n[lib]\nproc-macro = true\n"),
+        (
+            "marks/src/lib.rs",
+            "use proc_macro::TokenStream;\n\n#[proc_macro_attribute]\npub fn traced(_: TokenStream, item: TokenStream) -> TokenStream {\n    item\n}\n",
+        ),
+        ("app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.1.0\"\n\n[dependencies]\nmarks = { path = \"../marks\" }\n"),
+        ("app/src/lib.rs", "use marks::traced;\n\n#[traced]\npub fn f(x: i32) -> i32 {\n    x\n}\n"),
+    ]);
+    let uses: Vec<_> = g.dependences(false).into_iter().map(|u| (u.src, u.kind, u.dst)).collect();
+    assert_eq!(uses, [("app.f", EdgeKind::Reads, "marks.traced")]);
+}
+
+/// What an import in a body gives a name is meant in that body, and the innermost first: the body beside it takes the name from another
+/// module, the module around it writes one of its own or takes one, and a parameter of the function around it has it.
+#[test]
+fn a_use_in_a_body_names_for_that_body() {
+    let work = [
+        "def f(x):\n    from pack.near import LIMIT\n\n    return x * LIMIT\n\n\ndef g(x):\n    from pack.far import LIMIT\n\n    return x * LIMIT\n\n\ndef h(x):\n    return x * LIMIT\n\n\ndef i(LIMIT):\n    def more():\n        from pack.near import LIMIT\n\n        return LIMIT\n\n    return more() * LIMIT\n",
+        "pub fn f(x: i32) -> i32 {\n    use crate::near::LIMIT;\n\n    x * LIMIT\n}\n\npub fn g(x: i32) -> i32 {\n    use crate::far::LIMIT;\n\n    x * LIMIT\n}\n\npub fn h(x: i32) -> i32 {\n    x * LIMIT\n}\n\npub fn i(LIMIT: i32) -> i32 {\n    let more = {\n        use crate::near::LIMIT;\n\n        LIMIT\n    };\n    more * LIMIT\n}\n",
+        "export async function f(x: number) {\n  const { LIMIT } = await import(\"./near.js\");\n  return x * LIMIT;\n}\n\nexport async function g(x: number) {\n  const { LIMIT } = await import(\"./far.js\");\n  return x * LIMIT;\n}\n\nexport function h(x: number) {\n  return x * LIMIT;\n}\n\nexport function i(LIMIT: number) {\n  const more = async () => {\n    const { LIMIT } = await import(\"./near.js\");\n    return LIMIT;\n  };\n  return [more, LIMIT];\n}\n",
+    ];
+    let constant = ["LIMIT = 3\n", "pub const LIMIT: i32 = 3;\n", "export const LIMIT = 3;\n"];
+    for ((reads, work), constant) in READS.iter().zip(work).zip(constant) {
+        let taken = reads.by_name.replace("{}", "LIMIT");
+        for (own, home) in [(constant, "pack.work"), (taken.trim_end(), "pack.base")] {
+            let written = |name: &str, text: String| (reads.file.replace("{}", name), text);
+            let mut files = vec![written("work", format!("{own}\n\n\n{work}"))];
+            files.extend(["base", "near", "far"].map(|name| written(name, constant.to_string())));
+            let g = reads.beside(&files);
+            let mut uses: Vec<_> = g.dependences(false).into_iter().map(|u| (u.src, u.dst, u.via)).collect();
+            uses.sort();
+            let of = [("pack.work.f", "pack.near"), ("pack.work.g", "pack.far"), ("pack.work.h", home), ("pack.work.i", "pack.near")];
+            assert_eq!(uses, of.map(|(by, of)| (by, of, Some("LIMIT"))), "{}, {own}", reads.language);
+        }
+    }
+}
+
+/// What a module binds by a name is what the name means there, also where a piece of the program has the path of the module and that name:
+/// a module below the package, or a function a module of tests writes in place. A name bound to a library's is none of the program's.
+#[test]
+fn a_name_is_what_its_module_binds_before_a_piece_of_that_path() {
+    let (python, rust, typescript) = (&READS[0], &READS[1], &READS[2]);
+    let titled = "import { expect, test } from \"vitest\";\n\ntest(\"test\", () => {\n  expect(1).toBe(1);\n});\n\ntest(\"other\", () => {\n  expect([test]).toBe(2);\n});\n";
+    let cases: [(&Reads, &[(&str, &str)], &[(&str, &str, Option<&str>)]); 4] = [
+        (
+            python,
+            &[
+                ("pack/base.py", "LIMIT = 3\n"),
+                ("pack/work/__init__.py", "from pack import base\n\n\ndef f(x):\n    return x * base.LIMIT\n"),
+                ("pack/work/base.py", "LIMIT = 2\n"),
+            ],
+            &[("pack.work.f", "pack.base", Some("LIMIT"))],
+        ),
+        (
+            rust,
+            &[
+                ("src/base.rs", "pub const LIMIT: i32 = 3;\n"),
+                ("src/work.rs", "use crate::base;\n\npub fn f(x: i32) -> i32 {\n    x * base::LIMIT\n}\n\n#[cfg(test)]\nmod tests {\n    fn base() -> i32 {\n        1\n    }\n}\n"),
+            ],
+            &[("pack.work.f", "pack.base", Some("LIMIT"))],
+        ),
+        (
+            rust,
+            &[
+                ("src/base.rs", ""),
+                ("src/work.rs", "use std::task::ready;\n\npub fn f(x: std::task::Poll<i32>) -> std::task::Poll<i32> {\n    let y = ready!(x);\n    std::task::Poll::Ready(y)\n}\n\n#[cfg(test)]\nmod tests {\n    fn ready() -> i32 {\n        1\n    }\n}\n"),
+            ],
+            &[],
+        ),
+        (typescript, &[("src/work.test.ts", titled)], &[]),
+    ];
+    for (reads, files, said) in cases {
+        let g = reads.beside(&files.iter().map(|(file, text)| (file.to_string(), text.to_string())).collect::<Vec<_>>());
+        let uses: Vec<_> = g.dependences(true).into_iter().map(|u| (u.src, u.dst, u.via)).collect();
+        assert_eq!(uses, said, "{}: {files:?}", reads.language);
+    }
+}
+
+/// A path goes on through what only holds modules and has no code of its own: a folder is one whether an empty file stands for it or none
+/// does, and a module written in place is, as the graph has it, the module around it. So the code uses what it did, by whatever path.
+#[test]
+fn a_path_goes_on_through_what_has_no_code_of_its_own() {
+    let uses = |files: &[(&str, &str)]| {
+        let mut uses: Vec<_> = written(files)
+            .dependences(true)
+            .into_iter()
+            .map(|u| (u.src.to_string(), u.dst.to_string(), u.via.unwrap_or_default().to_string()))
+            .collect();
+        uses.sort();
+        uses
+    };
+    let of = |said: &[(&str, &str, &str)]| {
+        let mut said: Vec<_> = said.iter().map(|(by, of, name)| (by.to_string(), of.to_string(), name.to_string())).collect();
+        said.sort();
+        said
+    };
+    let manifest = ("pyproject.toml", "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n");
+    let limits = "LIMIT = 3\n\n\ndef key(x):\n    return x\n";
+    for work in [
+        "from pack.core.deep import limits\n\n\ndef f():\n    return limits.LIMIT\n\n\ndef g():\n    return [limits.key]\n",
+        "from .core.deep import limits\n\n\ndef f():\n    return limits.LIMIT\n\n\ndef g():\n    return [limits.key]\n",
+        "import pack.core.deep.limits\n\n\ndef f():\n    return pack.core.deep.limits.LIMIT\n\n\ndef g():\n    return [pack.core.deep.limits.key]\n",
+        "import pack.core.deep.limits as by\n\n\ndef f():\n    return by.LIMIT\n\n\ndef g():\n    return [by.key]\n",
+        "def f():\n    from pack.core.deep import limits\n    return limits.LIMIT\n\n\ndef g():\n    from pack.core.deep.limits import key\n    return [key]\n",
+    ] {
+        let said = of(&[("pack.work.f", "pack.core.deep.limits", "LIMIT"), ("pack.work.g", "pack.core.deep.limits.key", "")]);
+        let files = [manifest, ("pack/__init__.py", ""), ("pack/core/deep/limits.py", limits), ("pack/work.py", work)];
+        for stand in [&[][..], &["pack/core/__init__.py"], &["pack/core/deep/__init__.py"], &["pack/core/__init__.py", "pack/core/deep/__init__.py"]] {
+            let files: Vec<_> = files.into_iter().chain(stand.iter().map(|file| (*file, ""))).collect();
+            assert_eq!(uses(&files), said, "{stand:?}: {work}");
+        }
+    }
+
+    let manifest = ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    let code = "pub const LIMIT: i32 = 3;\n\npub trait Key {\n    fn by(&self) -> i32;\n}\n";
+    for work in [
+        "use crate::core::limits;\n\npub fn f() -> i32 {\n    limits::LIMIT\n}\n\npub fn g<K: limits::Key>(k: K) -> K {\n    k\n}\n",
+        "use crate::core::limits::{Key, LIMIT};\n\npub fn f() -> i32 {\n    LIMIT\n}\n\npub fn g<K: Key>(k: K) -> K {\n    k\n}\n",
+        "pub fn f() -> i32 {\n    crate::core::limits::LIMIT\n}\n\npub fn g<K: crate::core::limits::Key>(k: K) -> K {\n    k\n}\n",
+    ] {
+        // the module `limits` in a file of its own, below a module in a file and below one written in place, and itself in place
+        let inner = format!("pub mod limits {{\n{code}}}\n");
+        let whole = format!("pub mod work;\npub mod core {{\n{inner}}}\n");
+        for (home, files) in [
+            (
+                "pack.core.limits",
+                vec![("src/lib.rs", "pub mod work;\npub mod core;\n"), ("src/core.rs", "pub mod limits;\n"), ("src/core/limits.rs", code)],
+            ),
+            (
+                "pack.core.limits",
+                vec![("src/lib.rs", "pub mod work;\npub mod core {\n    pub mod limits;\n}\n"), ("src/core/limits.rs", code)],
+            ),
+            ("pack.core", vec![("src/lib.rs", "pub mod work;\npub mod core;\n"), ("src/core.rs", inner.as_str())]),
+            ("pack", vec![("src/lib.rs", whole.as_str())]),
+        ] {
+            let said = of(&[("pack.work.f", home, "LIMIT"), ("pack.work.g", &format!("{home}.Key"), "")]);
+            let files: Vec<_> = files.into_iter().chain([manifest, ("src/work.rs", work)]).collect();
+            assert_eq!(uses(&files), said, "{files:?}");
+        }
+    }
+    // and what the module around it hands on of it
+    for (hands, core) in [("pub use self::limits::{Key, LIMIT};\n", ""), ("pub use self::limits::*;\n", ""), ("", "limits::")] {
+        let core_file = format!("{hands}pub mod limits {{\n{code}}}\n\npub fn own() -> i32 {{\n    {core}LIMIT\n}}\n");
+        let work = "use crate::core::Key;\n\npub fn g<K: Key>(k: K) -> K {\n    k\n}\n";
+        let files =
+            [manifest, ("src/lib.rs", "pub mod work;\npub mod core;\n"), ("src/core.rs", core_file.as_str()), ("src/work.rs", work)];
+        let by_hand = [("pack.core.own", "pack.core", "LIMIT"), ("pack.work.g", "pack.core.Key", "")];
+        let said = if hands.is_empty() { &by_hand[..1] } else { &by_hand[..] };
+        let got: Vec<_> = uses(&files).into_iter().filter(|(by, ..)| !hands.is_empty() || by.starts_with("pack.core")).collect();
+        assert_eq!(got, of(said), "{core_file}");
+    }
+}
+
+/// What code uses: each by the piece or the module, and the name where that is no piece.
+type Uses = BTreeSet<(String, String)>;
+
+/// The three names of a module, a constant, a class and a function, as uses of the module `home` that the graph keeps them in.
+fn all_of(home: &str) -> Uses {
+    [(home.to_string(), "LIMIT".to_string()), (format!("{home}.Kind"), String::new()), (format!("{home}.key"), String::new())].into()
+}
+
+fn one(of: &str, name: &str) -> Uses {
+    [(of.to_string(), name.to_string())].into()
+}
+
+/// The modules that ask for names, each by its code and what the function in it uses, asked of the program of `files`: each uses what it
+/// names, and nothing beside.
+fn asks(files: &[(String, String)], file: &str, asks: Vec<(String, Uses)>) {
+    let modules = asks.iter().enumerate().map(|(i, (code, _))| (file.replace("{}", &format!("ask{i}")), code.clone()));
+    let mut files: Vec<(String, String)> = files.iter().cloned().chain(modules).collect();
+    if let Some((_, root)) = files.iter_mut().find(|(file, _)| file == "src/lib.rs") {
+        root.push_str(&(0..asks.len()).map(|i| format!("pub mod ask{i};\n")).collect::<String>());
+    }
+    let g = written(&files.iter().map(|(file, text)| (file.as_str(), text.as_str())).collect::<Vec<_>>());
+    let uses = g.dependences(true);
+    for (i, (code, said)) in asks.iter().enumerate() {
+        let of = uses.iter().filter(|u| u.src == format!("pack.ask{i}.f"));
+        let got: Uses = of.map(|u| (u.dst.to_string(), u.via.unwrap_or_default().to_string())).collect();
+        let all =
+            files.iter().filter(|(file, _)| !file.contains("ask")).map(|(file, text)| format!("--- {file}\n{text}")).collect::<String>();
+        assert_eq!(&got, said, "{code}\nin the program\n{all}");
+    }
+}
+
+/// A name is what its language says it is, whatever else in the program goes by it: a function and a module of one name, a module in a
+/// file of its own or written in place, one that hands on all it has from elsewhere, a folder with a file that stands for it or without.
+/// Every program in which `sign` of `home` is any of those that the language lets stand together, asked in every way a module is asked.
+#[test]
+fn a_name_is_what_its_language_says_whatever_else_goes_by_it() {
+    let code = "pub const LIMIT: i32 = 3;\n\npub struct Kind;\n\npub fn key() -> i32 {\n    1\n}\n";
+    let far = format!("{code}\npub fn sign() -> i32 {{\n    2\n}}\n");
+    let whole = |at: &str| {
+        format!("pub fn f() -> usize {{\n    let one: [fn() -> i32; 1] = [{at}key];\n    one.len() + std::mem::size_of::<{at}Kind>() + {at}LIMIT as usize\n}}\n")
+    };
+    // the module `sign` of `home`: how `home` writes it, the files below it, the path of its names, and where they are written
+    let modules = [
+        ("", vec![], "", ""),
+        ("pub mod sign;\n", vec![("src/home/sign.rs", code.to_string())], "sign", "pack.home.sign"),
+        ("pub mod sign {\n{code}}\n", vec![], "sign", "pack.home"),
+        ("pub use crate::far as sign;\n", vec![], "sign", "pack.far"),
+        ("pub mod sign {\n    pub use crate::far::{key, Kind, LIMIT};\n}\n", vec![], "sign", "pack.far"),
+        ("pub mod sign {\n    pub use crate::far::*;\n}\n", vec![], "sign", "pack.far"),
+        ("pub mod sign {\n    pub mod deep;\n}\n", vec![("src/home/sign/deep.rs", code.to_string())], "sign::deep", "pack.home.sign.deep"),
+        ("pub mod sign {\n    pub mod deep {\n{code}}\n}\n", vec![], "sign::deep", "pack.home"),
+        (
+            "#[cfg(windows)]\npub mod sign {\n    pub use crate::far::{key, Kind, LIMIT};\n}\n\n#[cfg(not(windows))]\npub mod sign {\n{code}}\n",
+            vec![],
+            "sign",
+            "pack.home",
+        ),
+    ];
+    let functions = [
+        ("", ""),
+        ("pub fn sign() -> i32 {\n    1\n}\n", "pack.home.sign"),
+        ("pub use crate::far::sign;\n", "pack.far.sign"),
+        ("pub use crate::wide::*;\n", "pack.wide.sign"),
+        ("macro_rules! sign {\n    () => {\n        1\n    };\n}\n", ""),
+    ];
+    for (module, below, path, home) in &modules {
+        for (function, value) in &functions {
+            // one name given by two `use`s of one module
+            if module.starts_with("pub use") && function.ends_with("sign;\n") {
+                continue;
+            }
+            let module = module.replace("{code}", code);
+            let mut files = vec![
+                ("Cargo.toml".to_string(), "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n".to_string()),
+                ("src/lib.rs".to_string(), "pub mod far;\npub mod home;\npub mod wide;\n".to_string()),
+                ("src/far.rs".to_string(), far.clone()),
+                ("src/wide.rs".to_string(), "pub mod sign;\n\npub fn sign() -> i32 {\n    3\n}\n".to_string()),
+                ("src/wide/sign.rs".to_string(), format!("{code}\npub mod deep {{\n{code}}}\n")),
+                ("src/home.rs".to_string(), format!("{function}\n{module}")),
+            ];
+            files.extend(below.iter().map(|(file, text)| (file.to_string(), text.clone())));
+            let mut said = vec![];
+            if !path.is_empty() {
+                let last = path.rsplit("::").next().unwrap_or_default();
+                for code in [
+                    whole(&format!("crate::home::{path}::")),
+                    format!("use crate::home;\n\n{}", whole(&format!("home::{path}::"))),
+                    format!("use crate::home::{path};\n\n{}", whole(&format!("{last}::"))),
+                    format!("use crate::home::{path} as by;\n\n{}", whole("by::")),
+                    format!("use crate::home::*;\n\n{}", whole(&format!("{path}::"))),
+                    format!("use crate::home::{path}::{{key, Kind, LIMIT}};\n\n{}", whole("")),
+                    format!("use crate::home::{path}::*;\n\n{}", whole("")),
+                    whole("").replace("    let one", &format!("    use crate::home::{path}::{{key, Kind, LIMIT}};\n    let one")),
+                ] {
+                    said.push((code, all_of(home)));
+                }
+            }
+            if !value.is_empty() {
+                let whole = |at: &str| format!("pub fn f() -> [fn() -> i32; 1] {{\n    [{at}sign]\n}}\n");
+                for code in [
+                    whole("crate::home::"),
+                    format!("use crate::home;\n\n{}", whole("home::")),
+                    format!("use crate::home::sign;\n\n{}", whole("")),
+                ] {
+                    said.push((code, one(value, "")));
+                }
+            }
+            // a module is no value, so what reads a value of its name, among a macro's tokens, reads none of it
+            if function.is_empty() {
+                said.push(("use crate::home::*;\n\npub fn f() -> bool {\n    cfg!(sign)\n}\n".to_string(), Uses::new()));
+            }
+            asks(&files, "src/{}.rs", said);
+        }
+    }
+
+    let code = "LIMIT = 3\n\n\nclass Kind:\n    pass\n\n\ndef key(x):\n    return x\n";
+    let whole = |at: &str| format!("def f():\n    return [{at}LIMIT, {at}Kind, {at}key]\n");
+    // what `home` binds `sign` to: where names asked of it are written, or that it is a value or a function
+    let bindings = [
+        ("", None, None),
+        ("def sign(x):\n    return x\n", Some(one("pack.home.sign", "")), Some(("pack.home.sign", ""))),
+        ("class Box:\n    LIMIT = Kind = key = 1\n\n\nsign = Box()\n", Some(one("pack.home", "sign")), Some(("pack.home", "sign"))),
+        ("from pack import far as sign\n", Some(all_of("pack.far")), None),
+        ("from pack.far import key as sign\n", Some(one("pack.far.key", "")), Some(("pack.far.key", ""))),
+        ("import json as sign\n", Some(one("pack.home", "sign")), None),
+        ("import typing\n\nif typing.TYPE_CHECKING:\n    from pack.home import sign\nelse:\n    sign = object()\n", None, None),
+    ];
+    let folders: [(&[(&str, &str)], &str); 5] = [
+        (&[], ""),
+        (&[("pack/home/sign.py", code)], "sign"),
+        (&[("pack/home/sign/__init__.py", code)], "sign"),
+        (&[("pack/home/sign/limits.py", code)], "sign.limits"),
+        (&[("pack/home/sign/__init__.py", ""), ("pack/home/sign/limits.py", code)], "sign.limits"),
+    ];
+    for (binding, names, value) in &bindings {
+        // whether `sign` of `home` is the module below it: nothing else has the name, or `home` takes that module by it
+        let is_below = binding.is_empty() || binding.contains("from pack.home import sign\n");
+        for (below, path) in &folders {
+            let mut files = vec![
+                ("pyproject.toml".to_string(), "[project]\nname = \"pack\"\nversion = \"0.1.0\"\n".to_string()),
+                ("pack/__init__.py".to_string(), String::new()),
+                ("pack/far.py".to_string(), code.to_string()),
+                ("pack/home/__init__.py".to_string(), binding.to_string()),
+            ];
+            files.extend(below.iter().map(|(file, text)| (file.to_string(), text.to_string())));
+            let mut said = vec![];
+            if !path.is_empty() {
+                // the module of an import statement is found by its files, whatever the package binds
+                let (above, last) =
+                    path.rsplit_once('.').map_or(("pack.home".to_string(), *path), |(above, last)| (format!("pack.home.{above}"), last));
+                for work in [
+                    format!("from pack.home.{path} import LIMIT, Kind, key\n\n\n{}", whole("")),
+                    format!("from .home.{path} import LIMIT, Kind, key\n\n\n{}", whole("")),
+                    whole("").replace("    return", &format!("    from pack.home.{path} import LIMIT, Kind, key\n    return")),
+                ] {
+                    said.push((work, all_of(&format!("pack.home.{path}"))));
+                }
+                if is_below || path.contains('.') {
+                    said.push((
+                        format!("from {above} import {last}\n\n\n{}", whole(&format!("{last}."))),
+                        all_of(&format!("pack.home.{path}")),
+                    ));
+                }
+                if is_below {
+                    for work in [
+                        format!("import pack.home.{path}\n\n\n{}", whole(&format!("pack.home.{path}."))),
+                        format!("import pack.home.{path} as by\n\n\n{}", whole("by.")),
+                        format!("from pack import home\n\n\n{}", whole(&format!("home.{path}."))),
+                    ] {
+                        said.push((work, all_of(&format!("pack.home.{path}"))));
+                    }
+                }
+            }
+            if let Some(names) = names {
+                for work in [
+                    format!("from pack.home import sign\n\n\n{}", whole("sign.")),
+                    format!("from pack import home\n\n\n{}", whole("home.sign.")),
+                ] {
+                    said.push((work, names.clone()));
+                }
+            }
+            if let Some((of, name)) = value {
+                for work in [
+                    "from pack.home import sign\n\n\ndef f():\n    return [sign]\n",
+                    "from pack import home\n\n\ndef f():\n    return [home.sign]\n",
+                ] {
+                    said.push((work.to_string(), one(of, name)));
+                }
+            }
+            asks(&files, "pack/{}.py", said);
+        }
+    }
+
+    let code = "export const LIMIT = 3;\n\nexport class Kind {}\n\nexport function key(x: number) {\n  return x;\n}\n";
+    let whole = |at: &str| format!("export function f() {{\n  return [{at}LIMIT, {at}Kind, {at}key];\n}}\n");
+    let bindings = [
+        ("export const none = 1;\n", None, None),
+        ("export function sign(x: number) {\n  return x;\n}\n", Some(one("pack.home.sign", "")), Some(("pack.home.sign", ""))),
+        ("export const sign = { LIMIT: 1, Kind: 1, key: 1 };\n", Some(one("pack.home", "sign")), Some(("pack.home", "sign"))),
+        ("export * as sign from \"../far.js\";\n", Some(all_of("pack.far")), None),
+        ("import * as far from \"../far.js\";\nexport { far as sign };\n", Some(all_of("pack.far")), None),
+        ("import * as sign from \"../far.js\";\nexport { sign };\n", Some(all_of("pack.far")), None),
+        ("export { key as sign } from \"../far.js\";\n", Some(one("pack.far.key", "")), Some(("pack.far.key", ""))),
+    ];
+    let folders =
+        [("", ""), ("src/home/sign.ts", "sign"), ("src/home/sign/index.ts", "sign/index"), ("src/home/sign/limits.ts", "sign/limits")];
+    for (binding, names, value) in &bindings {
+        for (below, path) in &folders {
+            let mut files = vec![
+                ("package.json".to_string(), "{ \"name\": \"pack\", \"version\": \"0.1.0\", \"type\": \"module\" }\n".to_string()),
+                ("src/far.ts".to_string(), code.to_string()),
+                ("src/hub.ts".to_string(), "export * from \"./home/index.js\";\nexport * as home from \"./home/index.js\";\n".to_string()),
+                ("src/home/index.ts".to_string(), binding.to_string()),
+            ];
+            files.extend(Some((below.to_string(), code.to_string())).filter(|_| !below.is_empty()));
+            let mut said = vec![];
+            if !path.is_empty() {
+                let of = format!("pack.home.{}", path.trim_end_matches("/index").replace('/', "."));
+                said.push((format!("import {{ LIMIT, Kind, key }} from \"./home/{path}.js\";\n\n{}", whole("")), all_of(&of)));
+                said.push((format!("import * as by from \"./home/{path}.js\";\n\n{}", whole("by.")), all_of(&of)));
+            }
+            let by = |whole: &dyn Fn(&str) -> String| {
+                [
+                    format!("import {{ sign }} from \"./home/index.js\";\n\n{}", whole("sign")),
+                    format!("import {{ sign as by }} from \"./home/index.js\";\n\n{}", whole("by")),
+                    format!("import * as home from \"./home/index.js\";\n\n{}", whole("home.sign")),
+                    format!("import {{ sign }} from \"./hub.js\";\n\n{}", whole("sign")),
+                    format!("import {{ home }} from \"./hub.js\";\n\n{}", whole("home.sign")),
+                    format!("const {{ sign }} = await import(\"./home/index.js\");\n\n{}", whole("sign")),
+                ]
+            };
+            if let Some(names) = names {
+                said.extend(by(&|at| whole(&format!("{at}."))).map(|work| (work, names.clone())));
+            }
+            if let Some((of, name)) = value {
+                said.extend(by(&|at| format!("export function f() {{\n  return [{at}];\n}}\n")).map(|work| (work, one(of, name))));
+            }
+            asks(&files, "src/{}.ts", said);
+        }
+    }
+}
+
+/// What a language and its libraries have goes by its own name beside a module of the program that has it too: a primitive type where the
+/// module writes none of the names after it, and a crate that is named as one. And in a module written in place a path starts at the
+/// modules in that one, before those that the file takes.
+#[test]
+fn a_name_is_the_nearest_that_has_it() {
+    let code = "pub const LIMIT: i32 = 3;\n\npub struct Kind;\n\npub fn key() -> i32 {\n    1\n}\n";
+    let files = [
+        ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("src/lib.rs", "pub mod home;\n"),
+        ("src/home.rs", "pub mod mem;\npub mod str;\n"),
+        ("src/home/mem.rs", code),
+        ("src/home/str.rs", code),
+    ];
+    let files = files.map(|(file, text)| (file.to_string(), text.to_string()));
+    let said = [
+        ("use crate::home::*;\n\npub fn f() -> [fn(&str) -> String; 1] {\n    [str::to_owned]\n}\n", Uses::new()),
+        ("use crate::home::*;\n\npub fn f() -> i32 {\n    str::LIMIT\n}\n", one("pack.home.str", "LIMIT")),
+        ("use crate::home::str;\n\npub fn f() -> i32 {\n    str::LIMIT\n}\n", one("pack.home.str", "LIMIT")),
+        (
+            "extern crate core as mem;\nuse crate::home::*;\n\npub fn f() -> [fn() -> usize; 1] {\n    [mem::mem::size_of::<i32>]\n}\n",
+            Uses::new(),
+        ),
+        ("use crate::home::*;\n\npub fn f() -> i32 {\n    mem::LIMIT\n}\n", one("pack.home.mem", "LIMIT")),
+    ];
+    asks(&files, "src/{}.rs", said.map(|(code, uses)| (code.to_string(), uses)).to_vec());
+
+    let inner = format!(
+        "use crate::home::mem;\n\nmod inner {{\n    mod mem {{\n{code}}}\n\n    pub fn f() -> i32 {{\n        mem::LIMIT\n    }}\n}}\n"
+    );
+    let whole = format!("{}pub mod work;\n", files[1].1);
+    let files = files.iter().map(|(file, text)| (file.as_str(), if file == "src/lib.rs" { whole.as_str() } else { text.as_str() }));
+    let g = written(&files.chain([("src/work.rs", inner.as_str())]).collect::<Vec<_>>());
+    let of = g.dependences(true).into_iter().filter(|u| u.src == "pack.work.f");
+    assert_eq!(of.map(|u| (u.dst.to_string(), u.via.unwrap_or_default().to_string())).collect::<Uses>(), one("pack.work", "LIMIT"));
+}
+
+/// A module is used alike in a file of its own and written in place in another: by what the code takes of it, and, where all of that is
+/// written elsewhere, by the import that names it, which is then the only trace of it.
+#[test]
+fn a_module_is_used_alike_in_a_file_and_in_place() {
+    let code = "pub const LIMIT: i32 = 3;\n\npub fn key() -> i32 {\n    1\n}\n";
+    let f = |at: &str| format!("pub fn f() -> i32 {{\n    let one: [fn() -> i32; 1] = [{at}key];\n    one.len() as i32 + {at}LIMIT\n}}\n");
+    let none = "pub fn f() -> i32 {\n    1\n}\n".to_string();
+    for sign in [
+        code.to_string(),
+        "pub use crate::far::{key, LIMIT};\n".to_string(),
+        "pub use crate::far::*;\n".to_string(),
+        "pub use crate::far::key;\n\npub const LIMIT: i32 = 1;\n".to_string(),
+    ] {
+        for (import, body) in [
+            ("use crate::home::sign;", f("sign::")),
+            ("use crate::home::sign::*;", f("")),
+            ("use crate::home::sign::{key, LIMIT};", f("")),
+            ("use crate::home::sign::*;\nuse crate::home::other;", f("").replace("LIMIT", "LIMIT + other()")),
+            ("use crate::home::sign::*;\nuse crate::home::other;", none.replace("    1", "    other()")),
+            ("use crate::home::sign as _;", none.clone()),
+            ("", f("crate::home::sign::")),
+        ] {
+            let work = format!("{import}\n\n{body}");
+            let uses = |home: &str, more: &[(&str, &str)]| -> BTreeSet<(String, String)> {
+                let files = [
+                    ("Cargo.toml", "[package]\nname = \"pack\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+                    ("src/lib.rs", "pub mod far;\npub mod home;\npub mod work;\n"),
+                    ("src/far.rs", code),
+                    ("src/home.rs", home),
+                    ("src/work.rs", &work),
+                ];
+                let g = written(&files.into_iter().chain(more.iter().copied()).collect::<Vec<_>>());
+                let uses = g.dependences(true).into_iter().filter(|u| u.src.starts_with("pack.work"));
+                uses.map(|u| (u.src.to_string(), u.dst.replace("pack.home.sign", "pack.home"))).collect()
+            };
+            let other = "pub fn other() -> i32 {\n    1\n}\n";
+            let in_a_file = uses(&format!("pub mod sign;\n\n{other}"), &[("src/home/sign.rs", &sign)]);
+            let in_place = uses(&format!("pub mod sign {{\n{sign}}}\n\n{other}"), &[]);
+            assert_eq!(in_a_file, in_place, "{work}\nof\n{sign}");
+        }
+    }
+}
+
+/// The name a TypeScript module exports something under is one others take it by, and none of its own: its code goes by what it writes. And
+/// `export * as ns` gives others the module by that name, and none of the names in it.
+#[test]
+fn a_name_exported_under_is_asked_from_outside() {
+    let g = READS[2].beside(
+        &[
+            ("src/base.ts", "export const LIMIT = 3;\nexport const side = 1;\n"),
+            ("src/work.ts", "const LIMIT = 2;\nconst most = 9;\n\nexport { most as LIMIT };\n\nexport function f(x: number) {\n  return x * LIMIT;\n}\n"),
+            ("src/index.ts", "export * as sizes from \"./base.js\";\nexport * from \"./work.js\";\n"),
+            (
+                "src/desk.ts",
+                "import * as all from \"./index.js\";\nimport { LIMIT, sizes } from \"./index.js\";\n\nexport function g(x: number) {\n  return x * LIMIT;\n}\n\nexport function h(x: number) {\n  return x * all.LIMIT;\n}\n\nexport function i(x: number) {\n  return x * all.sizes.LIMIT * sizes.side;\n}\n",
+            ),
+        ]
+        .map(|(file, text)| (file.to_string(), text.to_string())),
+    );
+    let mut uses: Vec<_> = g.dependences(false).into_iter().map(|u| (u.src, u.dst, u.via.unwrap_or_default())).collect();
+    uses.sort();
+    let said = [
+        ("pack.desk.g", "pack.work", "most"),
+        ("pack.desk.h", "pack.work", "most"),
+        ("pack.desk.i", "pack.base", "LIMIT"),
+        ("pack.desk.i", "pack.base", "side"),
+        ("pack.work.f", "pack.work", "LIMIT"),
+    ];
+    assert_eq!(uses, said);
+}
+
+/// A body that reads a module as a value uses that module where it uses nothing written in it; where it does, it names the module on the
+/// way there, and that is the one use. What every module has (`__file__`) is written in none, so to read it is to read the module.
+#[test]
+fn a_module_that_is_read_is_used_where_nothing_in_it_is() {
+    let codes = [("vars(base)", ""), ("base.__file__", ""), ("[vars(base), base.LIMIT]", "LIMIT"), ("[vars(base), base.key(1)]", "key")];
+    for (code, used) in codes {
+        let g = READS[0].program(READS[0].base, &format!("def f() -> object:\n    return {code}\n"), &[], Stands::ByModule);
+        assert_eq!(used_of_base(&g, "f"), [used], "{code}");
+    }
+    // and one that is taken as the program runs gives the names it is taken apart by
+    let code =
+        "export async function f(x: number): Promise<number> {\n  const { LIMIT } = await import(\"./base.js\");\n  return x * LIMIT;\n}\n";
+    let taken = |(file, text): &(&'static str, &'static str)| (*file, *text);
+    let mut files: Vec<(&str, &str)> = READS[2].around.iter().map(taken).collect();
+    files.extend([("src/base.ts", READS[2].base), ("src/work.ts", code)]);
+    assert_eq!(used_of_base(&written(&files), "f"), ["LIMIT"]);
+}
+
+/// A name that a parameter, a local or a pattern of a body binds is not the module's: such a body uses nothing of `base`, also where it is
+/// written beside the constant of that name. Neither does a label: a field, a keyword, a key.
+#[test]
+fn a_name_the_body_binds_is_not_the_module_s() {
+    let mut broken = vec![];
+    for reads in &READS {
+        for code in reads.hidden {
+            let used = used_of_base(&reads.program(reads.base, code, &[], Stands::Beside), "f");
+            if !used.is_empty() {
+                broken.push(format!("{}, uses {used:?}:\n{code}", reads.language));
+            }
+        }
+    }
+    // of a name that Python's `global` gives back to the module, the function around it says nothing
+    let given = "def f(x: int) -> int:\n    LIMIT = x\n\n    def more() -> int:\n        global LIMIT\n        return LIMIT\n\n    return more() + LIMIT\n";
+    assert_eq!(used_of_base(&READS[0].program(READS[0].base, given, &[], Stands::Beside), "f"), ["LIMIT"]);
+    assert!(broken.is_empty(), "{} broken:\n{}", broken.len(), broken.join("\n"));
+}
+
+/// A name that is only imported counts once, for the module that imports it: in the languages whose imports the graph has, whether the
+/// name is of a constant, a class or a function, and also where a definition of the module hides it.
+#[test]
+fn a_name_that_is_only_imported_counts_once() {
+    for reads in READS.iter().filter(|reads| reads.language != "typescript") {
+        for name in ["LIMIT", "Money", "Shape", "key"] {
+            for code in ["", reads.hidden[0], reads.hidden[1]] {
+                let g = reads.program(reads.base, code, &[name], Stands::ByName);
+                let uses: Vec<_> = g.dependences(false).into_iter().filter(|u| u.src.starts_with("pack.work")).collect();
+                let [one] = uses.as_slice() else { panic!("{}, `{name}`: {uses:?}", reads.language) };
+                let named = one.via.map_or(one.dst.to_string(), |via| format!("{}.{via}", one.dst));
+                assert_eq!((one.src, one.kind, named), ("pack.work", EdgeKind::Imports, format!("pack.base.{name}")), "{}", reads.language);
+            }
+        }
+    }
+}
+
+/// A value a module keeps and its functions change is a place where data rests: who reads it takes from that place, and uses no name of
+/// the module by it.
+#[test]
+fn a_value_the_functions_change_is_a_place() {
+    for reads in &READS {
+        let g = reads.program(reads.base, reads.kept, &[], Stands::Beside);
+        assert!(g.nodes.iter().any(|n| n.touches.iter().any(|t| t.artifact.ends_with("base.SEEN"))), "{}: the place", reads.language);
+        assert_eq!(used_of_base(&g, "f"), Vec::<String>::new(), "{}", reads.language);
+    }
+}
+
+/// What the page says one module uses of another (`Graph::between_modules`) is what counts between the pieces of the two, each use by its
+/// kind: the uses the outline and `layers` weigh, with the tests among them.
+#[test]
+fn a_module_uses_what_its_pieces_use() {
+    for (name, g) in graphs() {
+        let module = |id: &str| g.node(id).map(|n| if n.kind == NodeKind::Module { n.id.clone() } else { n.module.clone() });
+        let own = |id: &str| g.node(id).is_some_and(|n| !n.library);
+        let mut said: Vec<(EdgeKind, &str, &str)> = vec![];
+        for of in g.between_modules() {
+            said.extend(
+                of.by.iter().flat_map(|(kind, us)| us.iter().map(|(a, b)| (*kind, g.nodes[*a].id.as_str(), g.nodes[*b].id.as_str()))),
+            );
+        }
+        said.retain(|(_, a, b)| own(a) && own(b));
+        let written = |id: &str| module(id).is_some_and(|m| !m.is_empty());
+        let across = |u: &atlas_engine::model::Reliance| module(u.src) != module(u.dst) && written(u.src) && written(u.dst);
+        let mut counted: Vec<_> = g.dependences(true).into_iter().filter(across).map(|u| (u.kind, u.src, u.dst)).collect();
+        said.sort_by_key(|(kind, a, b)| (format!("{kind:?}"), *a, *b));
+        counted.sort_by_key(|(kind, a, b)| (format!("{kind:?}"), *a, *b));
+        assert_eq!(said, counted, "{name}");
+    }
+}
+
+/// A constant is a function without parameters (`mathematics.md`, "The terminal object"): a program with a constant, and the same with
+/// the function that gives it in its place, called where the constant was read, have one outline at every level, but for the function
+/// they count. The function is a block of its own in its module, where the constant stands in the module's own code. So the interface
+/// of the block that holds it names the constant with who uses it, a class and a function of the same module among them.
+#[test]
+fn a_constant_is_a_function_without_parameters() {
+    let mut told = 0;
+    for reads in &READS {
+        let (constant, function) = match reads.language {
+            "python" => ("LIMIT = 3\n", "def limit() -> int:\n    return 3\n"),
+            "rust" => ("pub const LIMIT: i32 = 3;\n", "pub const fn limit() -> i32 {\n    3\n}\n"),
+            _ => ("export const LIMIT = 3;\n", "export function limit(): number {\n  return 3;\n}\n"),
+        };
+        // every outline by what it is of: its blocks with their interfaces, its lines, its layers and its cycles
+        let outlines = |g: &Graph| -> BTreeMap<String, serde_json::Value> {
+            let says = |name: &str| if name.eq_ignore_ascii_case("limit") { "base itself".to_string() } else { name.to_string() };
+            let whole = |o: Outline| {
+                let offers = |b: &Outlined| -> Vec<_> {
+                    let by = |n: &atlas_engine::outline::Name| n.by.iter().map(|u| (says(&u.block), u.uses)).collect::<BTreeMap<_, _>>();
+                    b.interface.iter().map(|n| (n.name.to_lowercase(), n.uses, by(n))).collect()
+                };
+                let blocks: BTreeMap<String, _> = o.blocks.iter().map(|b| (says(&b.name), offers(b))).collect();
+                let names = |l: &atlas_engine::outline::Line| l.names.iter().map(|n| (n.name.to_lowercase(), n.uses)).collect::<Vec<_>>();
+                let lines: BTreeMap<String, _> =
+                    o.lines.iter().map(|l| (format!("{} {}", says(&l.from), says(&l.to)), (l.uses, names(l)))).collect();
+                let set = |names: &[String]| names.iter().map(|n| says(n)).collect::<BTreeSet<_>>();
+                let cycles: BTreeSet<_> =
+                    o.cycles.iter().map(|c| (set(&c.blocks), c.links.iter().map(|l| l.uses).collect::<Vec<_>>())).collect();
+                serde_json::json!([blocks, lines, o.layers.iter().map(|l| set(l)).collect::<Vec<_>>(), cycles])
+            };
+            let h = Hierarchy::of(g);
+            let levels = h.levels();
+            let ids: BTreeSet<&String> = levels.iter().flat_map(|l| l.blocks()).flat_map(|b| &b.holds).collect();
+            let inside: Vec<Blocks> = ids.iter().filter_map(|id| h.inside(id).ok()).collect();
+            let named = |blocks: &Blocks| format!("{}, the rest around it: {}", blocks.of(), blocks.rest().is_some());
+            levels.iter().chain(&inside).map(|blocks| (named(blocks), whole(Outline::of(g, blocks)))).collect()
+        };
+        for code in reads.constant {
+            // the module's own code that reads a constant beside it is one piece with it, and uses a function beside it
+            let beside = [Stands::Beside].into_iter().filter(|_| !code.contains("TOP"));
+            for stands in beside.chain([Stands::ByName, Stands::ByModule]) {
+                let kept = reads.program(constant, code, &["LIMIT"], stands);
+                let given = reads.program(function, &code.replace("~LIMIT", "~limit()"), &["limit"], stands);
+                let (kept, given) = (outlines(&kept), outlines(&given));
+                assert_eq!(kept, given, "{}, {stands:?}:\n{code}", reads.language);
+                told += kept.values().filter(|o| o.to_string().contains("[[\"limit\",")).count();
+            }
+        }
+    }
+    assert!(told > 20, "the interfaces name the constant: {told}");
+}
+
+/// Atlas tells a constant kept where it is used from one another module's class reaches for, once the module is opened, in each
+/// language. On the clean side the rate stands with the tariff that alone reads it, and the heaviest parcel in a module that the
+/// parcels and the tariff both take it from. In the shortcut the parcels' class reaches into the tariff's constants for both. Closed,
+/// the lines say how much, and opened, who.
+#[test]
+fn a_constant_kept_where_it_is_used_is_told_from_one_reached_for() {
+    for language in ["python", "rust", "typescript"] {
+        let p = common::pair(&format!("outline/kept/{language}"));
+        let opened = |g: &Graph, module: &str| Outline::of(g, &Hierarchy::of(g).inside(module).expect("a module of the post office"));
+        // who reads each constant of the tariff, the tariff's module opened
+        let readers = |g: &Graph| -> BTreeMap<String, BTreeSet<String>> {
+            let o = opened(g, "tariff");
+            let own = &block(&o, "tariff itself").interface;
+            own.iter().map(|n| (n.name.clone(), n.by.iter().map(|u| u.block.clone()).collect())).collect()
+        };
+        let who = |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
+        assert_eq!(readers(&p.clean), BTreeMap::from([("PER_KILO".to_string(), who(&["Tariff"]))]), "{language}");
+        let (rate, heaviest) =
+            (("PER_KILO".to_string(), who(&["Tariff", "the rest"])), ("HEAVIEST".to_string(), who(&["Tariff", "the rest"])));
+        assert_eq!(readers(&p.shortcut), BTreeMap::from([rate, heaviest]), "{language}");
+        // and the one that reaches is the class, not the module around it
+        let reaches = |g: &Graph| -> BTreeMap<String, usize> {
+            let o = opened(g, "parcels");
+            o.lines.iter().filter(|l| l.to == "the rest").map(|l| (l.from.clone(), l.uses)).collect()
+        };
+        assert_eq!(reaches(&p.clean), BTreeMap::from([("Parcel".to_string(), 1)]), "{language}: the heaviest");
+        assert_eq!(reaches(&p.shortcut), BTreeMap::from([("Parcel".to_string(), 2)]), "{language}: the heaviest and the rate");
     }
 }
 
@@ -737,7 +1696,9 @@ fn graphs() -> &'static [(String, Graph)] {
 
 /// The program of `files`, each by its path and its text, read from a folder of its own.
 fn written(files: &[(&str, &str)]) -> Graph {
-    let root = std::env::temp_dir().join(format!("atlas-outline-{}", std::process::id()));
+    static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let nth = MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("atlas-outline-{}-{nth}", std::process::id()));
     for (file, text) in files {
         let file = root.join(file);
         std::fs::create_dir_all(file.parent().expect("has a folder")).expect("makes the folder");
@@ -995,7 +1956,7 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
             if from == to {
                 continue;
             }
-            let value = via.filter(|_| kind == EdgeKind::Imports).map(|v| format!("{dst}.{v}"));
+            let value = via.filter(|_| by_name(kind)).map(|v| format!("{dst}.{v}"));
             let class = g.node(&dst).and_then(|n| n.cls.clone()).filter(|c| home(g, blocks, c) == Some(to));
             let rank = rank(kind);
             let most = ranks.entry((value.or(class).unwrap_or(dst), from)).or_insert(rank);
@@ -1053,7 +2014,12 @@ fn an_interface_is_the_image_of_the_lines_into_a_block() {
     });
 }
 
-/// How little a use says: what is called, built or extended says most, then a type that is taken, given or held, then what only an
+/// Whether a use of this kind says of a module which name of it is meant, where the graph holds no piece of that name (`Reliance::value`).
+fn by_name(kind: EdgeKind) -> bool {
+    matches!(kind, EdgeKind::Imports | EdgeKind::Reads)
+}
+
+/// How little a use says: what is called, built, extended or read says most, then a type that is taken, given or held, then what only an
 /// import names.
 fn rank(kind: EdgeKind) -> u8 {
     match kind {
@@ -1065,13 +2031,15 @@ fn rank(kind: EdgeKind) -> u8 {
 
 /// The uses that count, worked out apart from the engine: by kind, both ends the program's own code and no test (but where
 /// `tests` asks for it), and of the names an import brings those the module does not only hand on (`Edge::hands_on`) and no code
-/// of it uses. Of a constant or an alias the graph holds no use, so its import counts wherever it is not handed on.
+/// of it uses: a constant or an alias where none reads it, by the module that writes it and its name.
 fn counted(g: &Graph, tests: bool) -> Vec<Use> {
     let nodes: HashMap<&str, &Node> = g.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
     let module = |id: &str| nodes.get(id).map_or("", |n| if n.kind == NodeKind::Module { n.id.as_str() } else { n.module.as_str() });
     let own = |id: &str| nodes.get(id).is_some_and(|n| !n.library && n.kind != NodeKind::External);
     let test = |id: &str| !tests && atlas_engine::test_code(nodes[id], |x| nodes.get(x).copied());
     let all: Vec<_> = g.uses().into_iter().filter(|u| own(u.src) && own(u.dst) && u.kind != EdgeKind::Mutates).collect();
+    // a constant is told from what the graph has a node of: `LIMIT` of `shop.lines` is `shop.lines LIMIT`
+    let end = |u: &atlas_engine::Reliance| u.value().map_or(u.dst.to_string(), |value| format!("{} {value}", u.dst));
     // what a name stands for: itself and what is in it, and for a package what its module imports from below it
     fn names(target: &str, used: &str, module: &dyn Fn(&str) -> String, imports: &dyn Fn(&str) -> Vec<String>, deep: usize) -> bool {
         let below = format!("{target}.");
@@ -1081,18 +2049,17 @@ fn counted(g: &Graph, tests: bool) -> Vec<Use> {
         module(used) == target
             || (deep > 0 && imports(target).iter().any(|x| x.starts_with(&below) && names(x, used, module, imports, deep - 1)))
     }
-    let pieces = |m: &str| -> Vec<String> {
-        all.iter().filter(|u| u.kind == EdgeKind::Imports && u.src == m && u.via.is_none()).map(|u| u.dst.to_string()).collect()
-    };
-    let named = |target: &str, used: &str| names(target, used, &|x| module(x).to_string(), &pieces, 9);
-    let does = |m: &str, target: &str| all.iter().any(|u| u.kind != EdgeKind::Imports && module(u.src) == m && named(target, u.dst));
+    let home = |x: &str| x.split_once(' ').map_or_else(|| module(x), |(module, _)| module).to_string();
+    let brought = |m: &str| -> Vec<String> { all.iter().filter(|u| u.kind == EdgeKind::Imports && u.src == m).map(end).collect() };
+    let named = |target: &str, used: &str| names(target, used, &home, &brought, 9);
+    let does = |m: &str, target: &str| all.iter().any(|u| u.kind != EdgeKind::Imports && module(u.src) == m && named(target, &end(u)));
     let import = |u: &atlas_engine::Reliance, e: &atlas_engine::Edge| {
         e.kind == EdgeKind::Imports && e.src == u.src && e.dst == u.dst && e.via.as_deref() == u.via
     };
     let hands_on = |u: &atlas_engine::Reliance| g.edges.iter().any(|e| import(u, e) && e.hands_on);
     all.iter()
         .filter(|u| !test(u.src) && !test(u.dst))
-        .filter(|u| u.kind != EdgeKind::Imports || !hands_on(u) && (u.via.is_some() || !does(module(u.src), u.dst)))
+        .filter(|u| u.kind != EdgeKind::Imports || !hands_on(u) && !does(module(u.src), &end(u)))
         .map(|u| (u.src.to_string(), u.dst.to_string(), u.kind, u.via.map(str::to_string)))
         .collect()
 }
@@ -1579,14 +2546,16 @@ fn links_are_told(g: &Graph, blocks: &Blocks, o: &Outline) -> Result<(usize, usi
             imports += usize::from(only_imports);
             let tells = |(src, dst, kind, via): &Use| {
                 let (user, used) = (g.node(src).unwrap(), g.node(dst).unwrap());
-                let named = if *kind == EdgeKind::Imports { via.clone() } else { None }.unwrap_or_else(|| last(dst));
+                let named = via.clone().filter(|_| by_name(*kind)).unwrap_or_else(|| last(dst));
                 let says = |said: &str, name: &str, n: &Node| {
                     said.contains(name) || n.cls.as_ref().is_some_and(|c| said.contains(&last(c))) || said.contains(&n.name)
                 };
-                // an import is written on the line its edge says, and other code within the piece that uses
-                let imports = |e: &&atlas_engine::Edge| e.kind == EdgeKind::Imports && (&e.src, &e.dst, &e.via) == (src, dst, via);
+                // a name that is imported or read is written on the line its edge says, and other code within the piece that uses
+                let edge = |e: &&atlas_engine::Edge| e.kind == *kind && (&e.src, &e.dst, &e.via) == (src, dst, via);
                 let (from, to) = match kind {
-                    EdgeKind::Imports => g.edges.iter().find(imports).and_then(|e| e.line).map_or((0, 0), |line| (line, line)),
+                    EdgeKind::Imports | EdgeKind::Reads => {
+                        g.edges.iter().find(edge).and_then(|e| e.line).map_or((0, 0), |line| (line, line))
+                    }
                     _ => user.span.unwrap_or((1, u32::MAX)),
                 };
                 (only_imports || *kind != EdgeKind::Imports)

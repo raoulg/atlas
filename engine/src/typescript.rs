@@ -22,6 +22,7 @@ mod body;
 mod compiled;
 mod libraries;
 mod module;
+mod names;
 mod passes;
 mod paths;
 

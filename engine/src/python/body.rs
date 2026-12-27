@@ -74,12 +74,14 @@ fn changed_types(
 /// `for x in v` to each element of `v`.
 const BINDS: BindSyntax = BindSyntax {
     binds: |n, src, looked| {
+        let n = Some(n).filter(|n| n.kind() == "assignment")?;
         let (l, v) = (n.child_by_field_name("left")?, n.child_by_field_name("right")?);
-        (n.kind() == "assignment" && l.kind() == "identifier").then(|| (text(l, src), held_by(v, src, looked)))
+        (l.kind() == "identifier").then(|| (text(l, src), held_by(v, src, looked)))
     },
     loops: |n, src| {
+        let n = Some(n).filter(|n| n.kind() == "for_statement")?;
         let (l, v, b) = (n.child_by_field_name("left")?, n.child_by_field_name("right")?, n.child_by_field_name("body")?);
-        (n.kind() == "for_statement" && l.kind() == "identifier").then(|| (text(l, src), root_name(v, src), b))
+        (l.kind() == "identifier").then(|| (text(l, src), root_name(v, src), b))
     },
 };
 

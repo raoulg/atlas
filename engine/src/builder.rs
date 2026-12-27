@@ -9,6 +9,7 @@ use crate::model::{
     ext, sum, type_label, type_name, Bucket, Dir, Edge, EdgeKind, Entry, EntryKind, Graph, Held, Lang, Node, NodeKind, Shared, Signature,
     Site, Slot, Spelled, Stats, Touch, Unresolved, World,
 };
+use crate::names::{Names, Read};
 
 /// Per-class facts that only matter during resolution.
 #[derive(Default, Clone, Debug)]
@@ -184,49 +185,133 @@ impl GraphBuilder {
         self.add_call(src, dst, kind, via, vec![]);
     }
 
-    /// The import `import` by the module `src`, as a line to where what it names is written (`written`); the first import of a
+    /// The import `import` by the module `src`, as a line to where what it names is written (`follow`); the first import of a
     /// name is the one kept. Where the module does no more than give it to others (`gives`), it hands it on, but for what has
-    /// that address already: `from . import views` names the module `views` by its own.
-    pub fn add_import(&mut self, src: &str, import: &Import, gives: bool, handed: &dyn Fn(&str, &str) -> Option<String>) {
-        let Some((dst, value)) = self.written(&import.path, handed) else { return };
-        let address = value.as_ref().map_or(dst.clone(), |value| format!("{dst}.{value}"));
-        let hands_on = gives && import.given.as_ref().is_some_and(|given| format!("{src}.{given}") != address);
-        self.add(src, &dst, EdgeKind::Imports, value, vec![], Some((import.line, hands_on)));
+    /// that address already: `from . import views` names the module `views` by its own. And a definition of its own that it only names
+    /// anew is no import: a module written in place is kept in the module around it (`mod imp { .. } pub use imp::Exec;`). `names` are
+    /// the names the code of the module reads.
+    pub fn add_import(&mut self, src: &str, import: &Import, gives: bool, names: Option<&Names>, binds: &dyn Binds) {
+        let Some((at, first)) = start(&import.path, binds) else { return };
+        let end = self.follow(&at, &first, false, &mut vec![], binds);
+        if !self.nodes.contains_key(&end.piece) {
+            return;
+        }
+        // a place that is no piece is named in vain where the code takes something by it that is written there or below it
+        if let Some(place) = &end.place {
+            let below = |id: &str, of: &str| id == of || id.strip_prefix(of).is_some_and(|rest| rest.starts_with('.'));
+            let is_by = |read: &&Read| {
+                let from = read.taken.clone().or_else(|| binds.bound(src, read.path[0]));
+                from.is_some_and(|from| below(from.trim_end_matches(".*"), place))
+            };
+            let is_there = |e: End| self.nodes.get(&e.piece).is_some_and(|n| n.module == end.piece || below(&n.module, place));
+            if names.iter().flat_map(|n| &n.reads).filter(is_by).filter_map(|read| self.end_of(src, read, binds)).any(is_there) {
+                return;
+            }
+        }
+        let address = end.name.as_ref().map_or(end.piece.clone(), |name| format!("{}.{name}", end.piece));
+        let has = import.given.as_ref().is_some_and(|given| format!("{src}.{given}") == address);
+        if has && self.nodes.get(&end.piece).is_some_and(|n| n.kind != NodeKind::Module) {
+            return;
+        }
+        let hands_on = gives && import.given.is_some() && !has;
+        self.add(src, &end.piece, EdgeKind::Imports, end.name, vec![], Some((import.line, hands_on)));
     }
 
-    /// Where the program writes what `path` names: the module or the definition it is, or, for a name the graph holds no piece
-    /// of (a constant, an alias), the module that writes it and the name. A name a module hands on (`handed`: what it binds the
-    /// name to) is one name with the one it hands on, so it is followed to where that is written, through however many hand it
-    /// on, and before the module that has the same name (`shop.core.settings`, where the package hands on `settings` of the
-    /// module `settings`); a path into a definition (a variant, a member) names the definition.
-    fn written(&self, path: &str, handed: &dyn Fn(&str, &str) -> Option<String>) -> Option<(String, Option<String>)> {
-        let whole = path.strip_suffix(".*");
-        let mut at = whole.unwrap_or(path).to_string();
-        let mut asked: HashSet<String> = HashSet::new();
-        loop {
-            if let Some(node) = self.nodes.get(&at) {
-                let named = at.rsplit_once('.').filter(|_| whole.is_none() && node.kind == NodeKind::Module);
-                let Some(next) = named.and_then(|(package, name)| handed(package, name)).filter(|next| !asked.contains(next)) else {
-                    return Some((at, None));
-                };
-                if next == at {
-                    return Some((at, None));
-                }
-                asked.insert(std::mem::replace(&mut at, next));
-                continue;
+    /// The names the code of the module `m` reads (`names`), each as a line from the piece that reads it, one of `ids` or the module, to
+    /// where what it names is written (`follow`): a use, whatever stands around the name. A name bound to a library's is none of the
+    /// program's.
+    pub fn add_reads(&mut self, m: &str, (names, ids): &(Names, Vec<String>), binds: &dyn Binds) {
+        // what a module reads again ends where it did
+        let mut ends: HashMap<(Option<&str>, &[&str]), Option<End>> = HashMap::new();
+        for read in &names.reads {
+            let end = ends.entry((read.taken.as_deref(), &read.path)).or_insert_with(|| {
+                let own = |e: &End| e.piece != m || e.place.is_none() && e.name.as_deref().is_some_and(|name| names.own.contains(name));
+                self.end_of(m, read, binds).filter(own)
+            });
+            if let Some(End { piece, name, .. }) = end.clone() {
+                let src = read.by.map_or(m, |by| ids[by].as_str());
+                self.add(src, &piece, EdgeKind::Reads, name, vec![], Some((read.line, false)));
             }
-            let above = std::iter::successors(at.rsplit_once('.'), |(above, _)| above.rsplit_once('.')).map(|(above, _)| above);
-            let holder = above.into_iter().find_map(|above| self.nodes.get(above))?;
-            if holder.kind != NodeKind::Module {
-                return Some((holder.id.clone(), None));
+        }
+    }
+
+    /// Where what the code of the module `m` reads by `read` is written: nowhere where that is a module that is no value, or what the
+    /// language itself has by a name that stands for a module too (`str::to_owned` beside `mod str;`).
+    fn end_of(&self, m: &str, read: &Read, binds: &dyn Binds) -> Option<End> {
+        let said = |names: &[&str]| names.iter().rev().map(|name| name.to_string()).collect::<Vec<_>>();
+        let end = match &read.taken {
+            Some(from) => {
+                let (at, first) = start(from, binds)?;
+                self.follow(&at, &[said(&read.path[1..]), first].concat(), false, &mut vec![], binds)
             }
-            let below = &at[holder.id.len() + 1..];
-            let (name, member) = below.split_once('.').map_or((below, None), |(name, member)| (name, Some(member)));
-            let Some(next) = handed(&holder.id, name).filter(|_| !asked.contains(&at)) else {
-                return Some((holder.id.clone(), Some(name.to_string())));
+            // a library's name is none of the program's
+            None if binds.bound(m, read.path[0]).is_some_and(|from| start(&from, binds).is_none()) => return None,
+            None => self.follow(m, &said(&read.path), true, &mut vec![], binds),
+        };
+        let is_builtin = read.path.len() > 1 && binds.is_builtin(read.path[0]);
+        let is_module = |end: &End| self.nodes.get(&end.piece).is_none_or(|n| n.kind == NodeKind::Module);
+        Some(end).filter(|end| self.nodes.contains_key(&end.piece) && !(end.is_past && is_module(end)) && (end.is_found || !is_builtin))
+    }
+
+    /// Where the program writes what `names`, the last first, name one after the other from the place `at` (`Binds`), as its own code has
+    /// them (`own`) or as others do. A name is what the place binds it to: what an import gives it, which is one name with what it names
+    /// and is followed to where that is written, through however many hand it on; what the place writes itself; or the place below it that
+    /// has the name. The path is followed whole: where a module and a function are no values with names of their own (`Binds::is_value`), a
+    /// name that is both is on the way to another the module (`mod price; use price::price; price::CENT`), and at its end the function. `asked` are the names that are being followed.
+    fn follow(&self, at: &str, names: &[String], own: bool, asked: &mut Vec<String>, binds: &dyn Binds) -> End {
+        let home = binds.home(at).unwrap_or(at);
+        let below = |path: &str| path.strip_prefix(home).map_or(path, |rest| rest.trim_start_matches('.')).to_string();
+        let Some((name, rest)) = names.split_last() else {
+            let place = Some(at.to_string()).filter(|at| at != home);
+            return End { piece: home.to_string(), name: place.as_deref().map(below), place, is_past: !binds.is_value(), is_found: true };
+        };
+        let path = format!("{at}.{name}");
+        let written = |is_found: bool| End { piece: home.to_string(), name: Some(name.clone()), place: None, is_past: false, is_found };
+        let is_asked = asked.contains(&path);
+        // where what gives the place the name has it from; what gives it to the place of that name means that place (`from . import views`)
+        let given = |target: String, asked: &mut Vec<String>| {
+            let (place, first) = start(&target, binds)?;
+            asked.push(path.clone());
+            let end = match target == path && binds.holds(at, name) {
+                true => self.follow(&path, rest, false, asked, binds),
+                false => self.follow(&place, &[rest, &first].concat(), false, asked, binds),
             };
-            let next = member.map_or(next.clone(), |member| format!("{next}.{member}"));
-            asked.insert(std::mem::replace(&mut at, next));
+            asked.pop();
+            Some(end)
+        };
+        // the first that can be meant stands, else the first
+        let mut past: Option<End> = None;
+        let bound = if own { binds.bound(at, name) } else { binds.taken(at, name) };
+        if let Some(target) = bound.filter(|_| !is_asked) {
+            // a library's name is written past the program
+            let Some(end) = given(target, asked) else { return written(true) };
+            if !end.is_past {
+                return end;
+            }
+            past = Some(end);
+        }
+        let beneath = binds.beneath(at, name).filter(|_| !is_asked);
+        let piece = format!("{home}.{name}");
+        if let Some(n) = self.nodes.get(&piece).filter(|n| n.kind != NodeKind::Module) {
+            let is_past = n.kind == NodeKind::Function && !rest.is_empty() && !binds.is_value();
+            let end = End { piece, name: None, place: None, is_past, is_found: true };
+            if !end.is_past {
+                return end;
+            }
+            past = past.or(Some(end));
+        } else if binds.writes(at, name, !rest.is_empty()) {
+            return written(true);
+        }
+        if binds.holds(at, name) {
+            let end = self.follow(&path, rest, false, asked, binds);
+            if !end.is_past {
+                return end;
+            }
+            past = past.or(Some(end));
+        }
+        match beneath.and_then(|target| given(target, asked)) {
+            Some(end) if !end.is_past || past.is_none() => end,
+            _ => past.unwrap_or_else(|| written(false)),
         }
     }
 
@@ -280,16 +365,16 @@ impl GraphBuilder {
         self.add(src, dst, kind, via, arms, None);
     }
 
-    /// An edge as `add_call` draws it; `import` is, of an import, its line and whether it only hands on. What a module both hands
-    /// on and imports for itself it uses.
-    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, import: Option<(u32, bool)>) {
+    /// An edge as `add_call` draws it; `named` is, of a name that is imported or read, its line and whether the module only hands it on.
+    /// What a module both hands on and imports for itself it uses.
+    fn add(&mut self, src: &str, dst: &str, kind: EdgeKind, via: Option<String>, arms: Vec<(u32, u32)>, named: Option<(u32, bool)>) {
         if src == dst {
             return;
         }
         let spelled = if sum::is(dst) { Spelled::InPlace } else { Spelled::ByName };
         let dst = self.names_of_sums.get(dst).map_or(dst, String::as_str).to_string();
-        let input = via.clone().filter(|_| matches!(kind, EdgeKind::Mutates | EdgeKind::Imports));
-        let (line, hands_on) = import.unzip();
+        let input = via.clone().filter(|_| matches!(kind, EdgeKind::Mutates | EdgeKind::Imports | EdgeKind::Reads));
+        let (line, hands_on) = named.unzip();
         let hands_on = hands_on.unwrap_or_default();
         if self.edge_set.insert((src.to_string(), dst.clone(), kind, input)) {
             self.edges.push(Edge { src: src.into(), dst, kind, via, weight: None, arms, uses: false, spelled, line, hands_on });
@@ -476,6 +561,7 @@ impl GraphBuilder {
         fill_nested(&mut nodes);
         let mut edges = self.edges;
         compositions(&mut nodes, &mut edges, &self.containers, &self.runs_on_call, &self.gives_when_called);
+        settle_reads(&nodes, &mut edges);
         settle_parameters(&mut nodes, &edges);
         mark_doors(&mut nodes, &edges);
         mark_options(&mut nodes);
@@ -1373,6 +1459,92 @@ fn settle_fails(nodes: &mut IndexMap<String, Node>, edges: &[Edge]) {
             s.fails = e;
         }
     }
+}
+
+/// The names the code reads that are uses of their own (`mathematics.md`, "Uses"): of what the program writes, but for a value a module
+/// keeps and its functions change, which is a place (`World::Global`). A name is read where a piece calls, builds or extends what it
+/// names too, or takes it as a type, and that is the one use: the reading is no second beside it.
+fn settle_reads(nodes: &IndexMap<String, Node>, edges: &mut Vec<Edge>) {
+    let own = |id: &str| nodes.get(id).is_some_and(|n| !n.library && n.kind != NodeKind::External);
+    let kept: HashSet<&str> =
+        nodes.values().flat_map(|n| &n.touches).filter(|t| t.kind == World::Global).map(|t| t.artifact.as_str()).collect();
+    let mut used: HashMap<&str, HashSet<&str>> = HashMap::new();
+    for e in edges.iter().filter(|e| e.kind.is_dependence() && (e.kind != EdgeKind::Reads || e.via.is_some())) {
+        used.entry(e.src.as_str()).or_default().insert(e.dst.as_str());
+    }
+    let counts = |e: &Edge| {
+        let below = |id: &&str| id.strip_prefix(e.dst.as_str()).is_some_and(|rest| rest.starts_with('.'));
+        let counts = match &e.via {
+            Some(value) => !kept.contains(format!("{}.{value}", e.dst).as_str()),
+            None => !used.get(e.src.as_str()).into_iter().flatten().any(|id| *id == e.dst || below(id)),
+        };
+        e.kind != EdgeKind::Reads || own(&e.src) && own(&e.dst) && counts
+    };
+    let mut counts = edges.iter().map(counts).collect::<Vec<bool>>().into_iter();
+    edges.retain(|_| counts.next().unwrap_or_default());
+}
+
+/// What the names of a program stand for, as its language has it. A place is where a path of the program can stand: a module, and what
+/// holds modules or names and is no piece of the graph, a folder that no file stands for or a module written in place in another.
+pub trait Binds {
+    /// The module the graph keeps what is written at the place `at` in: the module itself, or the one around it, which is empty where a
+    /// folder has none. None where `at` is no place.
+    fn home(&self, at: &str) -> Option<&str>;
+    /// What an import at the place `at` gives others the name `name` for: the path of what it names, as the import writes it, a
+    /// library's among them.
+    fn taken(&self, at: &str, name: &str) -> Option<String>;
+    /// What an import gives the code of the module `at` itself the name for.
+    fn bound(&self, at: &str, name: &str) -> Option<String> {
+        self.taken(at, name)
+    }
+    /// What the place would take the name for, had it none of its own: a glob of it brings one that its own stands before.
+    fn beneath(&self, _at: &str, _name: &str) -> Option<String> {
+        None
+    }
+    /// Whether the place writes `name` itself, as something that a path can go on below where it does (`goes_on`): a constant or an
+    /// alias, of which the graph holds no piece.
+    fn writes(&self, at: &str, name: &str, goes_on: bool) -> bool;
+    /// Whether a module and a function are values with names of their own: what is read can be the one, and goes on below the other.
+    fn is_value(&self) -> bool {
+        true
+    }
+    /// Whether the language itself has something by the name that has names below it.
+    fn is_builtin(&self, _name: &str) -> bool {
+        false
+    }
+    /// Whether the place below `at` that has the name `name` goes by it there.
+    fn holds(&self, at: &str, name: &str) -> bool {
+        self.home(&format!("{at}.{name}")).is_some()
+    }
+}
+
+/// Where a path ends (`GraphBuilder::follow`).
+#[derive(Clone)]
+struct End {
+    /// The definition it names, or the module that writes what it names.
+    piece: String,
+    /// The name of that, where it is no piece.
+    name: Option<String>,
+    /// The place it names, where that is no piece.
+    place: Option<String>,
+    /// Whether the path cannot be meant so: it goes on below a function, or ends at a module, where neither is a value.
+    is_past: bool,
+    /// Whether something in the program is seen to write it, or give it.
+    is_found: bool,
+}
+
+/// Where the path of an import starts: the place of the program whose address it is (`shop.core.*`), or that it takes a name of
+/// (`shop.core.price`), with the names that follow, the last first. A library's path starts in none.
+fn start(path: &str, binds: &dyn Binds) -> Option<(String, Vec<String>)> {
+    let whole = path.strip_suffix(".*");
+    if let Some(place) = whole.filter(|whole| binds.home(whole).is_some()) {
+        return Some((place.to_string(), vec![]));
+    }
+    let path = whole.unwrap_or(path);
+    let above = std::iter::successors(path.rsplit_once('.'), |(above, _)| above.rsplit_once('.')).map(|(above, _)| above);
+    let place = above.chain([path]).find(|at| binds.home(at).is_some())?;
+    let names = path[place.len()..].rsplit('.').filter(|name| !name.is_empty());
+    Some((place.to_string(), names.map(str::to_string).collect()))
 }
 
 /// An import as a module writes it.

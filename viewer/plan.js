@@ -216,7 +216,7 @@ const partRank = n => Math.max(0, PARTS.findIndex(p => p.id === partOf(n)));
 // sets the blocks in focus beside one another in the outline
 const V = {route: null, kind: null, part: null, focus: new Set(), tests: false, errors: false, receivers: false, compact: false, outline: false, beside: false, groups: null, open: {parts: new Set(), units: new Set(), steps: new Set(), functions: new Set(), families: new Set(), places: new Set(), dirs: new Set(), classes: new Set(), bases: new Set(), flat: new Set(), libraries: new Set()}};
 const short = id => id.startsWith(ROOT) ? id.slice(ROOT.length) : id.replace(/^ext:/, "");
-const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", mutates:"types", variant:"types", inherits:"inherits"};
+const KG = {imports:"imports", calls:"calls", requests:"calls", instantiates:"calls", takes:"types", returns:"types", has:"types", variant:"types", inherits:"inherits", reads:"reads"};
 
 // ---------- indexes ----------
 // a library read as code is drawn where a route steps into it, not as code of the project
@@ -232,7 +232,7 @@ const modOf = n => n.kind === "module" ? n.id : n.module;
 // lines of the graph do not say it by themselves: a signature that writes a sum in place uses its variants, and no module
 // that names that sum
 const USES = (D.uses || []).map(({from, to, by}) => {
-  const items = by.flatMap(([kind, us]) => us.map(([a, b]) => ({kind, src: D.nodes[a].id, dst: D.nodes[b].id}))), counts = {calls: 0, types: 0, imports: 0, inherits: 0};
+  const items = by.flatMap(([kind, us]) => us.map(([a, b]) => ({kind, src: D.nodes[a].id, dst: D.nodes[b].id}))), counts = {calls: 0, types: 0, imports: 0, inherits: 0, reads: 0};
   for (const u of items) counts[KG[u.kind]]++;
   return {src: D.nodes[from].id, dst: D.nodes[to].id, counts, items};
 });
@@ -4070,9 +4070,9 @@ const namesOf = () => {
   // the own code of a module is a block where it holds something, or where the module holds nothing else
   const others = [...new Set(modules.flatMap(m => writtenAt(m.id + "$")))].filter(id => !id.endsWith("$") || (own(id) && (known.has(id) || !CODE?.inside[id.slice(0, -1)]))).sort(byText);
   const code = OWN.filter(n => !["module", "external"].includes(n.kind)), held = code.filter(n => writtenAt(n.id).filter(id => kindIs(id, "class", "function")).join() === n.id);
-  // a constant and an alias the graph has by what imports them, what sets them and what a function changes
+  // a constant and an alias the graph has by what reads or imports them, what sets them and what a function changes
   const values = [
-    ...D.edges.filter(e => e.kind === "imports" && e.via).map(e => [e.dst, e.via]),
+    ...D.edges.filter(e => ["imports", "reads"].includes(e.kind) && e.via).map(e => [e.dst, e.via]),
     ...D.nodes.flatMap(n => n.touches || []).filter(t => t.kind === "global" && t.artifact.includes(".")).map(t => [t.artifact.slice(0, t.artifact.lastIndexOf(".")), t.artifact.split(".").pop()]),
     ...modules.flatMap(m => [...(m.binds || []), ...(m.sites || []).flatMap(s => s.gives || [])].filter(b => b.name).map(b => [m.id, b.name])),
   ].filter(([m]) => byId.has(m) && !byId.get(m).library && !kindIs(m, "external"));

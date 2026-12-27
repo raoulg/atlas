@@ -84,8 +84,9 @@ const laysOut = async ({name, data, views}) => {
     for (let deeper = opens(P).slice(0, 4), depth = 0; deeper.length && depth < 2; depth++, deeper = opens(P).slice(0, 4)) { const Q = await draw(view, open = [...open, ...deeper]); kept(P, Q); P = Q; }
   };
   for (const view of views) {
-    // all the blocks of the place; and one of them beside what stands in the next, and beside what stands in itself
-    const ids = placed(view), first = id => [...M.withinOutline(id)].filter(k => k !== id && !M.CUT.bare.has(k) && !M.CUT.tests.has(k)).at(-1);
+    // all the blocks of the place; and one of them beside what stands in the next, and beside what stands in itself, but for the own code
+    // of a module, which beside other blocks goes by the name of the module
+    const ids = placed(view), first = id => [...M.withinOutline(id)].filter(k => M.askedAs(k) !== M.askedAs(id) && !M.CUT.bare.has(k) && !M.CUT.tests.has(k)).at(-1);
     await columns(ids.slice(0, 18), view.groups);
     if (ids.length > 1 && first(ids[1])) await columns([ids[0], first(ids[1])], view.groups);
     const holds = ids.find(id => first(id));

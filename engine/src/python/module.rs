@@ -18,6 +18,7 @@ use tree_sitter::{Node as TsNode, Parser, Tree};
 use crate::builder::{Declared, Import, SigInfo};
 use crate::knowledge;
 use crate::model::{ext, Node, NodeKind, Param, Resolved, Returns};
+use crate::names::Taken;
 use crate::tree::{field_children, first_sentence, named_children, text, unquote, walk, Wrappers};
 
 /// What hands on the value inside it: parentheses and `await`.
@@ -61,7 +62,11 @@ pub(super) struct Module {
     pub(super) src: Vec<u8>,
     pub(super) tree: Tree,
     pub(super) package: String,
+    /// What its names stand for, a call's among them: its imports, those in its bodies too, a second name of a definition, and what a
+    /// star brings.
     pub(super) bindings: HashMap<String, String>,
+    /// What its imports give names, by where each is meant: its own first, then those in its bodies.
+    pub(super) taken: Vec<Taken>,
     pub(super) symbols: HashMap<String, String>,
     /// The modules it imports every public name of: `from .core import *`.
     pub(super) stars: Vec<String>,
@@ -440,6 +445,7 @@ pub(super) fn load_module(parser: &mut Parser, id: &str, path: &Path, is_pkg: bo
         tree,
         package,
         bindings: HashMap::new(),
+        taken: Taken::none(),
         symbols: HashMap::new(),
         stars: vec![],
         imports: vec![],

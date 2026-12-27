@@ -322,7 +322,7 @@ fn root(v: TsNode) -> Option<TsNode> {
 }
 
 /// Rust's types, as written, that name no value of a program or a library: its primitives.
-const PRIMITIVES: &[&str] =
+pub(super) const PRIMITIVES: &[&str] =
     &["bool", "char", "str", "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32", "f64"];
 
 /// How Rust writes a type (`body::Written`): a reference (`&'a mut T`) is the type beneath it, a slice or an array (`[T]`,

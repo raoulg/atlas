@@ -185,6 +185,9 @@ sees everything the function runs. A route is such an arrow where its code, as t
 changes nothing, writes, sends or runs nothing and raises nothing: it ends at 1, which is no place, and that is a finding
 of the program, never a fault of the picture. A sketch's body that only says it is unbuilt (`...`, `todo!()`) raises no
 error of the code's.
+
+An arrow out of it, `1 → A`, is a value of A. So a constant is a function without parameters: `LIMIT` and `limit()` say one
+thing, and who reads the one uses it as who calls the other does (Uses).
 **Where.** Principle `nothing`; `Node::unseen`, `Node::declared` (`body.rs`, `Steps::dropped`); for a route, `codeGives`
 in `engine/tests/plans.mjs`, read from the graph and never from a plan.
 
@@ -2037,24 +2040,50 @@ line writes (`Eval::folders`); `pytypes/beside.rs`, the search paths ty reads wi
 
 ### Uses
 **What.** A relation between the pieces of the program's own code: `a` uses `b` where the code of `a` names `b`.
-**In Atlas.** What the code calls, builds, extends and requests, and the types it takes, gives and holds; a sum written
-in place is its variants, so what writes it uses them (Coproducts). Each use is one element of the relation, however
-often the code of `a` repeats it, so the weight of a set of uses is a count of elements, and weights add under a
-quotient. Two fibers are taken before anything is counted: library code is not the program's, and test code is a way in
+**In Atlas.** What the code calls, builds, extends and requests, the types it takes, gives and holds, and what it reads by
+its name; a sum written in place is its variants, so what writes it uses them (Coproducts). Each use is one element of the
+relation, however often the code of `a` repeats it, so the weight of a set of uses is a count of elements, and weights add
+under a quotient. Two fibers are taken before anything is counted: library code is not the program's, and test code is a way in
 from outside, which counts only where the place asked about holds nothing else (`Graph::own_code`).
+
+A name that is read is used, whatever stands around it. A constant is an arrow from the terminal object, a function without
+parameters (The terminal object), so a body that reads `LIMIT` uses it exactly as one that calls `limit()` uses that. A class
+or a function read as a value is such an arrow too (Currying): `except Bad`, `isinstance(x, Shape)`, `sorted(xs, key=key)`
+and `Role.ADMIN`, which reads the enum, use what they name, and so does a signature that names an alias. The use is of the
+piece whose body reads the name, a function, a method or a class, and of the module where its own code does, in the module
+that writes the name as in any other; a decorator is read by what it stands on. What a piece calls, builds or extends, or
+takes as a type, it names too, and that is the one use: to read the name is no second beside it. A name is what is meant where
+it stands: one that a parameter, a local or a pattern of the body binds is not the module's, one that an import in the body
+gives is what that import names, there alone, and of two the innermost says; and a label (a field, a keyword, a key) names
+nothing of the module. The graph holds a constant, an alias and a member of neither as a piece: the use ends at the module
+that writes it, with its name (`orders.lines.LIMIT`). A value a module keeps and its functions change is a place where data
+rests, and to read it is to take from that place, and no use of the module.
 
 An import is not a use but the trace of one, and it is asked of each name it brings. Where code of the importing module uses
 what a name names, the use is an element already, and the import would count it twice; where none does, the import is the
 only trace the graph holds, and it is counted. A name a module hands on is one name with the one it hands on
 (`orders.price` is `orders.lines.price`, where `orders/__init__.py` imports it), so an import ends where what it names is
-written, through however many modules hand it on, by its name or by a star or a glob that takes every name. A package may
-hand on a name that one of its modules has too (`settings`, from `orders/settings.py`): the path `orders.settings` then names
-what the package hands on, as it does where the program runs, and not the module. What an import names is then one of three
-things: a definition with what it holds; a constant or an alias, by its own name in the module that writes it
-(`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a module, for what is written in it
-and what it hands on from below it. Of a constant or an alias the graph holds no piece and so no use, so it counts by the
-modules that import it, however often their code reads it. The rule is about the module that imports and what the import
-names, and about no block, so it is settled before any quotient is taken.
+written, through however many modules hand it on, by its name or by a star or a glob that takes every name.
+
+A path is followed whole, one name after the other, from the place it starts in. A place is what holds names: a module, a
+folder that no file stands for, a module written in place in another (`mod imp { .. }`). The last two are no piece, and
+what is written in them is kept in the module around them. At each place a name is the first of these that the rest of the
+path can mean: what an import of the place gives it, a library's among them, also where a module of the place has that
+name (`settings`, from `orders/settings.py`); what the place writes itself; the place below it that has the name; what a
+glob brings, which in Rust the place's own names stand before. What can be meant is the language's to say. In Python and
+TypeScript a module and a function are values with names of their own: what is read can be the module, and
+`send.cache_clear` goes on below the function. In Rust neither is a value: a path goes on below a module or a type and
+never below a function, and what is read is never a module. So there `price::CENT` is of the module and `price::price` the
+function where both go by `price` (`mod price; pub use price::price;`). What the language itself has by a name comes last
+(`str::to_owned` beside `mod str;`). An import that gives the place its own module by the name it has (`from . import
+views`) means that module.
+
+A name a module exports something under (`export { price as cost }`) is one it gives others, and its own code goes by what
+it writes. What an import names is then one of three things: a definition with what it holds; a constant or an alias, by its
+own name in the module that writes it (`orders.lines.LIMIT`); or, where the import names no more (`from shop import orders`), a
+module, for what is written in it and what it hands on from below it. A place that is no piece is named by the module around
+it, with its name (`use crate::prelude::*`), and that import is counted where the code takes nothing by it. The rule is about the
+module that imports and what the import names, and about no block, so it is settled before any quotient is taken.
 
 Handing on is no use either. A name a module hands on is one with the one it hands on, and an identity is one on both
 sides: for who imports the name, whose use ends where it is written, and for the module that hands it on, whose import
@@ -2078,9 +2107,14 @@ ends in the module that hands it on.
 The relation holds the uses Atlas follows. What it does not follow (a name looked up as the program runs, a call into a part
 of the program it reads apart) is no element of it. So a line says that one block uses another, and where none is drawn
 Atlas follows no use between them, which is not to say that there is none.
-**Where.** `GraphBuilder::add_import`, where an import ends, with the name of a constant or an alias (`Edge::via`), and
-whether it only hands on (`Edge::hands_on`); `Graph::uses`; the uses that count, `Graph::dependences`, which `layers` and the
-outline both read.
+**Where.** Which names a module's code reads, `names.rs`: one walk of the module, the same for each language, which says by a
+table (`Syntax`, in the reader's own `names.rs`) how it writes a name and what binds one. `GraphBuilder::add_import` and
+`add_reads`, where an import and a name that is read end, with the name of a constant or an alias (`Edge::via`), and whether
+an import only hands on (`Edge::hands_on`); `GraphBuilder::follow`, the path, by what a reader says of its language's places
+(`Binds`); `settle_reads`, which names are uses of their own. `Graph::uses`; the uses that
+count, `Graph::counted`: `Graph::dependences` between the program's own code, which `layers` and the outline read, and
+`Graph::between_modules`, which the page's module panel reads. The laws are in `engine/tests/outline.rs`, the pair is
+`engine/tests/pairs/outline/kept`.
 
 ### Outline
 **What.** The quotient of a relation by a partition: a block uses another where a piece of the one uses a piece of the
@@ -2111,7 +2145,7 @@ starts or ends (Uses), so it is no block, and nothing is lost by opening its pac
 code and not of the uses, so it draws no box for a module without code (`flow::units`).
 
 A module opens by the same rule. Its own code (`table itself`) is a block beside its classes and functions where it holds
-something: a use starts or ends in it (a constant others import, an import that is the only trace of a use), it does something as
+something: a use starts or ends in it (a constant others read, an import that is the only trace of a use), it does something as
 it runs (a call at its top, a place it touches), or it writes a method of another module's class. Where it holds none of these it
 is no block, and no use is lost. A module of neither classes nor functions is its own code: two names for one piece, which is one
 block, the module.
@@ -2238,10 +2272,8 @@ is told by what stands in each part, so a group that stands in a part is one of 
 
 And what Atlas says of a proposal holds of the code that carries it out: a program with a function grouped into another module, and
 the program in which it is written there, have the same pieces and the same uses between them, so their quotients are one. That law
-asks that each use stands where the code that has it stands. Some uses the graph has only as the import of a module (Uses): of a
-constant, of a class that is caught or asked about, of a member of an enum, of a function that decorates or is handed on as a value.
-Such a use stays with the module when the function that has it is grouped elsewhere, so of that function the law does not hold
-(#526).
+asks that each use stands where the code that has it stands, which it does (Uses): what a function calls and what it reads go with it.
+A constant stays with the module that writes it, so a module that keeps one is a block also where groups took its functions.
 **Where.** `Grouping` (`outline/grouping.rs`), as it is given; `Tree` (`outline/tree.rs`), where each block stands, the one place a
 grouping changes anything; `Hierarchy::grouped`. `atlas-code outline --groups`, `groups` of the MCP tool `outline`, and `Sight::groups`, of a
 view; in the page `regroup` (`viewer/plan.js`; An outline as a picture). The laws are in `engine/tests/grouping.rs`, those of the page
@@ -2250,16 +2282,16 @@ in `engine/tests/outlines.rs`, the pair is `engine/tests/pairs/grouping`.
 ### Interface of a block
 **What.** The image of the lines into a block: which of its elements something outside it uses.
 **In Atlas.** Each use that crosses into a block names one thing the block holds: a method, a constructor or a field its
-class (Currying: a class is the arrow it carries), a function or a class itself, a constant or an alias by the name an
-import brings, and a module only where an import that names no more is all the graph has. A method written in another block
+class (Currying: a class is the arrow it carries), a function or a class itself, a constant or an alias by its own name, and
+a module only where an import that names no more is all the graph has. A method written in another block
 than its class (`impl Shape` in `draw`) is what that block holds of it, so it goes by itself, `Shape.draw`. The interface
 of a block is the set of those names, each with how often it is used and by whom. It belongs to the block and not to a line:
 two blocks that use the same name use one name of it. A block's interface is empty exactly where no line ends at it. Opened,
 a block offers the rest of the program what it offers closed, each name by the one block inside that holds it.
 
 The names stand in one order, for whoever reads them, as text or in the picture: by how often they are used; among those used
-equally often, by how much a use of them says, what is called, built or extended first, then a type that is taken, given or
-held, then what only an import names (`cells` before `BLUE`); and then by name. A link is told by the use that says most in
+equally often, by how much a use of them says, what is called, built, extended or read first, then a type that is taken, given
+or held, then what only an import names; and then by name. A link is told by the use that says most in
 the same sense. Of uses that say as much it is the first, by the modules and the classes they stand in, a module's functions with
 its own code, and then as the code has them: what a function is called says nothing of it, so the finer cut changes nothing the
 coarser one says.
@@ -2296,8 +2328,7 @@ uses it, so every line runs down. The blocks of a cycle have no order among them
 quotient and stand side by side, in one layer. A cycle is named with its links, the thinnest first, since the link with
 the least in it is the likeliest to run against the flow, each with one use and where it is written. `layers` and the
 outline take the same quotient of the same relation, so a cycle one of them says on a level is a cycle the other says,
-and a link weighs the same in both. What the page says one module uses of another is `Graph::uses` with every kind
-named, before any is left out.
+and a link weighs the same in both. What the page says one module uses of another are the same uses, each by its kind.
 **Where.** Principle `layers`; `Quotient::cycles` (`outline.rs`), which `layers` and `Outline::of` read; `Graph::between_modules`,
 which the page's module panel reads (`moduleSays` in `viewer/plan.js`).
 

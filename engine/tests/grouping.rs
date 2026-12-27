@@ -838,6 +838,7 @@ fn a_group_and_what_it_took_are_told() {
         let h = grouped(g, grouping);
         let apart = Grouped::of(g, grouping);
         let named: Vec<&str> = apart.groups.values().flatten().map(String::as_str).filter(|id| !id.starts_with("group:")).collect();
+        let keeps: HashSet<&str> = g.dependences(true).iter().filter(|u| u.value().is_some()).map(|u| u.dst).collect();
         for blocks in asked(&h, g) {
             let o = Outline::of(g, &blocks);
             let (text, diagram) = (o.text(&Look::plain()), o.mermaid());
@@ -920,8 +921,9 @@ fn a_group_and_what_it_took_are_told() {
                 // a module that groups took nothing from is there, whatever it holds: a table does nothing
                 let took = |m: &Node| gone.iter().any(|x| apart.code.above(&[x]).iter().any(|up| *up == m.id));
                 let whole = |m: &&Node| m.kind == NodeKind::Module && !m.library && (blocks.tests() || !m.test) && stands(m) && !took(m);
-                if !used && !g.nodes.iter().any(|m| whole(&m)) && !g.own_code(blocks.tests()).into_values().filter(stands).any(|n| does(n))
-                {
+                // a module keeps a constant as it holds a function, also where a test alone reads it
+                let left = |n: &Node| does(n) || keeps.contains(n.id.as_str());
+                if !used && !g.nodes.iter().any(|m| whole(&m)) && !g.own_code(blocks.tests()).into_values().filter(stands).any(left) {
                     return wrong("has nothing left in it".into());
                 }
             }
@@ -1280,7 +1282,8 @@ fn a_refusal_is_plain_words() {
 /// several blocks of, is named beside the outline with its group, and the rest is drawn.
 #[test]
 fn a_name_is_understood_where_it_is_of_one_block() {
-    for language in ["python", "rust", "typescript"] {
+    let table = ("table itself", "post.tariff.table$");
+    for (language, own) in [("python", table), ("rust", table), ("typescript", ("counter itself", "post.desk.counter$"))] {
         let g = post(language);
         let holds = |name: &str| -> Vec<String> {
             let h = grouped(&g, &one("Runs", &[name]));
@@ -1290,7 +1293,7 @@ fn a_name_is_understood_where_it_is_of_one_block() {
         for (name, id) in [
             ("tariff", "post.tariff"),
             ("tariff.table", "post.tariff.table"),
-            ("counter itself", "post.desk.counter$"),
+            own,
             ("Tariff", "post.tariff.table.Tariff"),
             ("surcharge", "post.tariff.table.surcharge"),
         ] {
@@ -1439,12 +1442,9 @@ fn twice(language: &str) -> Graph {
 
 // ---------- a proposal, and the code that carries it out ----------
 
-/// A program drawn by its definitions, each a function or a class in one of its modules, with what it uses of the others and whether
-/// it writes a file; and where some of them are to stand.
-///
-/// None of them has a use of which the graph has only the import of the module: a constant that is read, a class that is caught or asked
-/// about, a member of an enum, a function that decorates or is handed on as a value. Such a use stays with the module when the function
-/// that has it is grouped elsewhere, and goes along when it is written there, so of that function the law does not hold (#526).
+/// A program drawn by its definitions, each a function or a class in one of its modules, with what it runs of the others, what it reads of
+/// them and of the constants the modules keep, and whether it writes a file; and where some of them are to stand. A constant stays with
+/// its module, also one that every definition leaves.
 #[derive(Clone, Debug)]
 struct Sketch {
     defs: Vec<Def>,
@@ -1459,6 +1459,9 @@ struct Def {
     writes: bool,
     module: usize,
     uses: BTreeSet<usize>,
+    /// The definitions it reads as a value, and the constants, each by its module.
+    reads: BTreeSet<usize>,
+    constants: BTreeSet<usize>,
 }
 
 const MODULES: usize = 4;
@@ -1533,13 +1536,17 @@ impl Sketch {
     fn read(&self, language: &str, at: &[usize]) -> Graph {
         let mut files = manifest(language);
         let mut write = |file: &str, text: String| files.push((file.to_string(), text));
-        let modules: BTreeSet<usize> = at.iter().copied().collect();
+        let kept: BTreeSet<usize> = self.defs.iter().flat_map(|d| d.constants.iter().copied()).collect();
+        let modules: BTreeSet<usize> = at.iter().chain(&kept).copied().collect();
         for &module in &modules {
             let here = |d: &&usize| at[**d] == module;
             let defs: Vec<usize> = (0..at.len()).collect();
             let mut asks: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
-            for used in defs.iter().filter(here).flat_map(|d| &self.defs[*d].uses).filter(|used| at[**used] != module) {
-                asks.entry(at[*used]).or_default().insert(self.defs[*used].name(*used));
+            for def in defs.iter().filter(here).map(|d| &self.defs[*d]) {
+                let used = def.uses.iter().chain(&def.reads).map(|u| (at[*u], self.defs[*u].name(*u)));
+                for (from, name) in used.chain(def.constants.iter().map(|m| (*m, format!("K{m}")))).filter(|(from, _)| *from != module) {
+                    asks.entry(from).or_default().insert(name);
+                }
             }
             let imports: String = asks.iter().map(|(from, names)| self.import(language, module, *from, names)).collect();
             let body: Vec<String> = defs.iter().filter(here).map(|&d| self.definition(language, d)).collect();
@@ -1549,7 +1556,13 @@ impl Sketch {
                 "rust" => (format!("src/{}.rs", self.path(module).join("/")), "use std::fs;\n"),
                 _ => (format!("src/{}.ts", self.path(module).join("/")), "import { writeFileSync } from \"node:fs\";\n"),
             };
-            write(&file, format!("{}{imports}\n{}", if writes { disk } else { "" }, body.join("\n")));
+            let constant = match language {
+                _ if !kept.contains(&module) => String::new(),
+                "python" => format!("K{module} = 3\n\n"),
+                "rust" => format!("pub const K{module}: i32 = 3;\n\n"),
+                _ => format!("export const K{module} = 3;\n\n"),
+            };
+            write(&file, format!("{}{imports}\n{constant}{}", if writes { disk } else { "" }, body.join("\n")));
         }
         let packages: BTreeSet<String> = modules.iter().filter(|_| self.packages).map(|m| self.path(*m)[0].clone()).collect();
         match language {
@@ -1582,7 +1595,7 @@ impl Sketch {
         }
     }
 
-    /// The definition `d`: it runs each it uses, a class by building a value and running its method.
+    /// The definition `d`: it runs each it uses, a class by building a value and running its method, and reads the others by their names.
     fn definition(&self, language: &str, d: usize) -> String {
         let def = &self.defs[d];
         let name = def.name(d);
@@ -1592,7 +1605,13 @@ impl Sketch {
             (true, "rust") => format!(" + C{u}::new(x).run{u}(x)"),
             (true, _) => format!(" + new C{u}(x).run{u}(x)"),
         });
-        let runs: String = runs.collect();
+        let reads = def.reads.iter().map(|&u| match (self.defs[u].name(u), language) {
+            (of, "python") => format!(" + len([{of}])"),
+            (of, "rust") if self.defs[u].class => format!(" + std::mem::size_of::<{of}>() as i32"),
+            (of, "rust") => format!(" + [{of}].len() as i32"),
+            (of, _) => format!(" + [{of}].length"),
+        });
+        let runs: String = runs.chain(reads).chain(def.constants.iter().map(|m| format!(" + K{m}"))).collect();
         let writes = |text: String| if def.writes { text } else { String::new() };
         match (language, def.class) {
             ("python", false) => {
@@ -1630,15 +1649,14 @@ impl Sketch {
 }
 
 fn sketch() -> impl Strategy<Value = Sketch> {
-    let def = (any::<bool>(), prop::bool::weighted(0.3), 0..MODULES, prop::collection::btree_set(0..8usize, 0..4));
+    let some = |of: usize, most: usize| prop::collection::btree_set(0..of, 0..most);
+    let def = (any::<bool>(), prop::bool::weighted(0.3), 0..MODULES, some(8, 4), some(8, 2), some(MODULES, 2));
     let moves = prop::collection::vec((0..8usize, 0..MODULES), 1..4);
     (prop::collection::vec(def, 3..8), any::<bool>(), moves).prop_map(|(defs, packages, moves)| {
         let many = defs.len();
-        let of = |(i, (class, writes, module, uses)): (usize, (bool, bool, usize, BTreeSet<usize>))| Def {
-            class,
-            writes,
-            module,
-            uses: uses.into_iter().map(|u| u % many).filter(|u| *u != i).collect(),
+        let of = |(i, (class, writes, module, uses, reads, constants))| {
+            let others = |of: BTreeSet<usize>| of.into_iter().map(|u| u % many).filter(|u| *u != i).collect();
+            Def { class, writes, module, uses: others(uses), reads: others(reads), constants }
         };
         Sketch { defs: defs.into_iter().enumerate().map(of).collect(), packages, moves }
     })
