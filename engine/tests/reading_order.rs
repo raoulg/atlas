@@ -222,8 +222,6 @@ const WORDS: [&str; 5] = ["Frame", "Rows", "Paid", "Refused", "Outcome"];
 /// file of a module, and each form in it.
 struct Syntax {
     language: &'static str,
-    /// Whether an import is a line of the graph: where it is none, a module that names another name of a type names the type.
-    imported: bool,
     beside: &'static [(&'static str, &'static str)],
     file: fn(&str) -> String,
     /// What a module that declares overloads imports for them.
@@ -245,7 +243,6 @@ struct Syntax {
 const LANGUAGES: [Syntax; 2] = [
     Syntax {
         language: "python",
-        imported: true,
         beside: &[
             ("pyproject.toml", "[project]\nname = \"flat\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\n"),
             ("src/flat/__init__.py", ""),
@@ -267,7 +264,6 @@ const LANGUAGES: [Syntax; 2] = [
     },
     Syntax {
         language: "typescript",
-        imported: false,
         beside: &[(
             "package.json",
             "{\n  \"name\": \"flat\",\n  \"version\": \"0.1.0\",\n  \"private\": true,\n  \"type\": \"module\"\n}\n",
@@ -449,21 +445,9 @@ fn says(g: &Graph) -> (BTreeMap<String, serde_json::Value>, BTreeSet<String>) {
     (g.nodes.iter().map(node).collect(), g.edges.iter().map(|e| serde_json::to_string(e).unwrap()).collect())
 }
 
-/// What each module reaches by naming what others hold, and so on through them, as `syntax` shows it.
-fn reaches(p: &Drawn, syntax: &Syntax) -> Vec<BTreeSet<usize>> {
-    let types = |m: usize| {
-        let own = |o: &usize| *o == m;
-        let unions = p.defines.iter().filter(|(o, _, is)| own(o) && matches!(is, Is::Union(_))).flat_map(|(_, _, is)| match is {
-            Is::Union(ds) => ds.clone(),
-            _ => vec![],
-        });
-        let signatures = p.functions.iter().filter(|(o, _)| own(o)).flat_map(|(_, ss)| ss);
-        let said = signatures.flat_map(|(takes, gives)| takes.iter().chain([gives]).flatten().copied());
-        let through = |d: usize| if let Is::Alias(t) = p.defines[d].2 { t } else { d };
-        unions.chain(said).map(through).collect::<BTreeSet<_>>()
-    };
-    let named = |m: usize| if syntax.imported { p.named(m) } else { types(m) };
-    let of = |m: usize| named(m).into_iter().map(|d| p.defines[d].0).filter(|o| *o != m && *o < MODULES.len()).collect();
+/// What each module reaches by naming what others hold, and so on through them.
+fn reaches(p: &Drawn) -> Vec<BTreeSet<usize>> {
+    let of = |m: usize| p.named(m).into_iter().map(|d| p.defines[d].0).filter(|o| *o != m && *o < MODULES.len()).collect();
     let direct: Vec<BTreeSet<usize>> = (0..MODULES.len()).map(of).collect();
     let mut out = direct.clone();
     for _ in 0..MODULES.len() {
@@ -498,13 +482,13 @@ proptest! {
     /// union written in place names what it writes, and no module that writes it too or gives it a name.
     #[test]
     fn a_cycle_is_one_of_what_the_modules_name(p in drawn()) {
+        let reach = reaches(&p);
+        let both = |a: usize, b: usize| a == b || (reach[a].contains(&b) && reach[b].contains(&a));
+        let cycles: BTreeSet<BTreeSet<String>> = (0..MODULES.len())
+            .map(|a| (0..MODULES.len()).filter(|b| both(a, *b)).map(|m| format!("flat.{}", MODULES[m])).collect::<BTreeSet<_>>())
+            .filter(|c| c.len() > 1)
+            .collect();
         for syntax in &LANGUAGES {
-            let reach = reaches(&p, syntax);
-            let both = |a: usize, b: usize| a == b || (reach[a].contains(&b) && reach[b].contains(&a));
-            let cycles: BTreeSet<BTreeSet<String>> = (0..MODULES.len())
-                .map(|a| (0..MODULES.len()).filter(|b| both(a, *b)).map(|m| format!("flat.{}", MODULES[m])).collect::<BTreeSet<_>>())
-                .filter(|c| c.len() > 1)
-                .collect();
             let g = p.read(syntax, &MODULES);
             let found: BTreeSet<BTreeSet<String>> = check(&g)
                 .into_iter()
